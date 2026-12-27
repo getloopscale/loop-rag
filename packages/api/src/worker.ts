@@ -57,6 +57,7 @@ import { resolveAnalyticsSink } from './server/providers/analytics-selection.js'
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
+import { startTrashPurge } from './server/queue/trash-purge.js';
 import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
@@ -463,6 +464,8 @@ interface SetupWorkerDeps {
   readonly startWebhooks?: () => Promise<{ readonly stop: () => void }>;
   /** Starts the sign of life the health check reads (#420). Called once the consumers are registered. */
   readonly startHeartbeat?: () => { readonly stop: () => void };
+  /** Starts the removal of what has been in the trash for too long (#345). It spans every workspace. */
+  readonly startTrashPurge?: () => { readonly stop: () => void };
 }
 
 /**
@@ -539,6 +542,7 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   // equivalent at the same cost and clearer at the call site.
   const webhooks = deps.startWebhooks === undefined ? undefined : await deps.startWebhooks();
   const heartbeat = deps.startHeartbeat?.();
+  const trashPurge = deps.startTrashPurge?.();
   const drain = deps.setupDrain ?? setupGracefulDrain;
   drain({
     drainables: [
@@ -548,6 +552,14 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
         : [
             (): Promise<void> => {
               webhooks.stop();
+              return Promise.resolve();
+            },
+          ]),
+      ...(trashPurge === undefined
+        ? []
+        : [
+            (): Promise<void> => {
+              trashPurge.stop();
               return Promise.resolve();
             },
           ]),
@@ -1165,6 +1177,12 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     logger,
     ...(connectorSync !== undefined ? { connectorSync } : {}),
     startWebhooks: () => startWebhookBackgroundWork({ pool, queue, env: deps.env, logger: webhookLogger }),
+    startTrashPurge: () =>
+      startTrashPurge({
+        pool,
+        info: (message) => log.info(`[worker] ${message}`),
+        warn: (message) => log.warn(`[worker] ${message}`),
+      }),
     startHeartbeat: () =>
       startWorkerHeartbeat({
         file: workerHeartbeatFile(deps.env),

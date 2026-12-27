@@ -253,6 +253,13 @@
       "when": 1798317334249,
       "tag": "0035_page_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798318289429,
+      "tag": "0036_trash",
+      "breakpoints": true
     }
   ]
 }

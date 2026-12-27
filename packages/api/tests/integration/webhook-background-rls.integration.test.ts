@@ -18,6 +18,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 
 import { runMigrate } from '../../src/migrate.js';
 import { JOB_NAMES } from '../../src/server/queue/queue.js';
+import { purgeExpiredTrash } from '../../src/server/queue/trash-purge.js';
 import { createPostgresWebhookEndpointsRepository } from '../../src/server/store/webhook-endpoints-store-pg.js';
 import { runReconcileOnce } from '../../src/server/webhooks/webhook-reconciler.js';
 
@@ -163,6 +164,36 @@ describeIntegration('webhook background work under row level security (#243)', (
     for (const ws of WORKSPACES) {
       const endpoint = await repo.getInternalById(`ep-${ws}`);
       expect(endpoint?.workspace_id).toBe(ws);
+    }
+  });
+
+  it('as rag_worker, the expired trash of every workspace is removed', async () => {
+    const owner = new pg.Client({ connectionString: uriFor(database) });
+    await owner.connect();
+    try {
+      for (const ws of WORKSPACES) {
+        await owner.query(
+          `INSERT INTO collections (id, workspace_id, name, deleted_at) VALUES ($1, $2, $1, now() - interval '31 days')`,
+          [`col-${ws}`, ws],
+        );
+        await owner.query(
+          `INSERT INTO documents (id, workspace_id, collection_id, status, name, source_type, deleted_at)
+           VALUES ($1, $2, $3, 'ready', $1, 'wiki', now() - interval '31 days')`,
+          [`doc-${ws}`, ws, `col-${ws}`],
+        );
+        await owner.query(
+          `INSERT INTO document_contents (workspace_id, document_id, version, content) VALUES ($1, $2, 1, 'text')`,
+          [ws, `doc-${ws}`],
+        );
+      }
+      expect(await purgeExpiredTrash(workerPool)).toBe(4);
+      const { rows } = await owner.query<{ left: number }>(
+        `SELECT (SELECT count(*) FROM collections)::int + (SELECT count(*) FROM documents)::int
+              + (SELECT count(*) FROM document_contents)::int AS left`,
+      );
+      expect(rows[0]?.left).toBe(0);
+    } finally {
+      await owner.end();
     }
   });
 });

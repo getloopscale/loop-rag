@@ -207,3 +207,27 @@ export interface PageDiff {
     readonly lines: readonly string[];
   }[];
 }
+
+export interface DeleteOptions {
+  /** Remove it at once instead of moving it to the trash. */
+  readonly permanent?: boolean;
+}
+/** A deleted wiki page or collection. */
+export interface TrashedItem {
+  readonly id: string;
+  readonly kind: 'page' | 'collection';
+  readonly name: string | null;
+  readonly collection_id: string | null;
+  readonly deleted_at: string;
+  /** When it is removed for good. */
+  readonly expires_at: string;
+}
+export interface TrashList {
+  readonly items: readonly TrashedItem[];
+  readonly has_more: boolean;
+}
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type TrashQuery = {
+  readonly limit?: number;
+  readonly offset?: number;
+};

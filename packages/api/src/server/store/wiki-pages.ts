@@ -19,6 +19,7 @@ export function createWikiPagesReader(pool: Pick<Pool, 'query'>): WikiPagesReade
                LEFT JOIN document_contents t
                  ON t.workspace_id = d.workspace_id AND t.document_id = d.id AND t.version = d.version
               WHERE d.workspace_id = $1 AND d.collection_id = $2 AND d.source_type = 'wiki' AND d.status <> 'deleting'
+                AND d.deleted_at IS NULL
            ) pages
           ORDER BY name, id`,
         [workspaceId, collectionId],

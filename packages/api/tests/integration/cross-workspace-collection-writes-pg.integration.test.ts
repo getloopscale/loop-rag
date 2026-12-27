@@ -81,8 +81,8 @@ describeIntegration('writes into a collection of another workspace', () => {
     ).rejects.toMatchObject({ code: '23503', constraint: 'connections_workspace_collection_fk' });
   });
 
-  it('still deletes the documents of a collection with it', async () => {
-    expect((await owner('DELETE', `/v1/collections/${COL}`)).status).toBe(204);
+  it('still removes the documents of a collection removed for good', async () => {
+    expect((await owner('DELETE', `/v1/collections/${COL}?permanent=true`)).status).toBe(204);
     const pool = await getPool();
     const { rows } = await pool.query('SELECT id FROM documents WHERE workspace_id = $1', [OWNER]);
     expect(rows).toEqual([]);

@@ -55,6 +55,10 @@ const ALL_V1_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/v1/wiki/pages/{id}/versions/{version}'],
   ['get', '/v1/wiki/pages/{id}/diff'],
   ['post', '/v1/wiki/pages/{id}/restore'],
+  // the trash (3)
+  ['get', '/v1/trash'],
+  ['post', '/v1/trash/{id}/restore'],
+  ['delete', '/v1/trash/{id}'],
   // retrievals (1) + answers (2: sync + SSE stream)
   ['post', '/v1/retrievals'],
   ['post', '/v1/answers'],

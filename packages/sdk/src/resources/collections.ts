@@ -7,7 +7,7 @@ import type {
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';
-import type { ListQuery } from '../types.js';
+import type { DeleteOptions, ListQuery } from '../types.js';
 
 
 export class Collections extends APIResource {
@@ -23,7 +23,8 @@ export class Collections extends APIResource {
   update(id: string, params: UpdateCollectionParams): Promise<Collection> {
     return this.client.patch<Collection>(`/v1/collections/${id}`, { body: params });
   }
-  del(id: string): Promise<void> {
-    return this.client.delete<void>(`/v1/collections/${id}`);
+  /** The collection and its documents stay in the trash for 30 days. `permanent` removes it at once. */
+  del(id: string, options?: DeleteOptions): Promise<void> {
+    return this.client.delete<void>(`/v1/collections/${id}`, options ? { query: { permanent: options.permanent } } : {});
   }
 }

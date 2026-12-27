@@ -724,8 +724,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       }
     }
 
+    const toTrash = deps.trash !== undefined && doc.source_type === 'wiki' && c.req.query('permanent') !== 'true';
     // EC-3 + F-db-2 fix: atomic transition + delete via deleteAtomic.
-    const ok = await deps.repository.deleteAtomic(getPrincipal(c).workspaceId, id, cancellable);
+    const ok = toTrash
+      ? await deps.trash.deletePage(getPrincipal(c).workspaceId, id)
+      : await deps.repository.deleteAtomic(getPrincipal(c).workspaceId, id, cancellable);
     if (!ok) return notFound(c, id);
     // M9: the corpus shrank → bump the collection epoch so cached answers that
     // may reference the deleted document are invalidated. Fail-soft.

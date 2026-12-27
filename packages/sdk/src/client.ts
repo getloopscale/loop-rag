@@ -19,6 +19,7 @@ import { Documents } from './resources/documents.js';
 import { Elements } from './resources/elements.js';
 import { Members } from './resources/members.js';
 import { Retrievals } from './resources/retrievals.js';
+import { Trash } from './resources/trash.js';
 import { WebhookEndpoints } from './resources/webhooks.js';
 import { Wiki } from './resources/wiki.js';
 import { DEFAULT_MAX_RETRIES, realRetryDeps, withRetry, type RetryDeps } from './retry.js';
@@ -155,6 +156,7 @@ export class RagClient {
   readonly members: Members;
   readonly analytics: Analytics;
   readonly wiki: Wiki;
+  readonly trash: Trash;
 
   constructor(opts: RagClientOptions) {
     this.apiKey = opts.apiKey;
@@ -185,6 +187,7 @@ export class RagClient {
     this.members = new Members(this);
     this.analytics = new Analytics(this);
     this.wiki = new Wiki(this);
+    this.trash = new Trash(this);
   }
 
   /** Build the `[url, init]` for a call — exposed for testing the request shape. */

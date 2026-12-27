@@ -85,7 +85,7 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
             + ts_rank(c.text_search, asked.query)) / (cardinality(asked.words) + 1) AS score
         FROM asked
         JOIN chunks c ON c.text_search @@ asked.query
-        JOIN documents d ON d.id = c.document_id
+        JOIN documents d ON d.id = c.document_id AND d.deleted_at IS NULL
         ${conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''}
         ORDER BY score DESC, c.id
         LIMIT ${limitPh}
