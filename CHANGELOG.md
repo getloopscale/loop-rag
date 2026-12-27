@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Indexing a document takes about a third of the processor time it took: the worker built the table of the tokenizer twice for each one. The writes of the worker no longer wait for the disk, and what a crash of the database takes from them is indexed again. (#422)
 - Workspaces take turns in the queue of documents, and pages go before imported files. A large import no longer delays the other workspaces. (#422)
 - A worker indexes four documents at once. `LOOPRAG_INGEST_CONCURRENCY` changes that number. (#422)
 - The upgrade builds an index on the documents that are being indexed. Documents cannot be written while it does. (#347)

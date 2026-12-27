@@ -656,10 +656,12 @@ export interface BootWorkerDeps {
     resolveQueue: (deps: {
       env: NodeJS.ProcessEnv;
       warn: (msg: string) => void;
+      pool?: Pool;
     }) => PgBoss | undefined;
     resolvePool: (deps: {
       env: NodeJS.ProcessEnv;
       warn: (msg: string) => void;
+      asynchronousCommit?: boolean;
     }) => Pool | undefined;
     createPostgresDocumentsRepository: (pool: Pool) => DocumentsRepository;
     createPostgresCheckpointsRepository: (pool: Pool) => CheckpointsRepository;
@@ -899,8 +901,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // will match zero rows. That failure is quiet by nature: the worker keeps
   // draining jobs and reports success while persisting nothing, so this is the
   // deployment detail to verify first if ingestion goes silent.
-  const pool = modules.resolvePool({ env: deps.env, warn });
-  const queue = modules.resolveQueue({ env: deps.env, warn });
+  // What a crash of the database takes from it is done again: the job is still there.
+  const pool = modules.resolvePool({ env: deps.env, warn, asynchronousCommit: true });
+  const queue = modules.resolveQueue({ env: deps.env, warn, ...(pool === undefined ? {} : { pool }) });
 
   if (pool === undefined || queue === undefined) {
     log.error(
