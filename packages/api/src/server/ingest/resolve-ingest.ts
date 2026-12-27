@@ -14,7 +14,7 @@
 import type PgBoss from 'pg-boss';
 
 import { isForeignKeyViolation, isUniqueViolation } from '../persistence/pg-errors.js';
-import { sendIngestJob } from '../queue/ingest-recovery.js';
+import { sendIngestJob, type IngestLane } from '../queue/ingest-jobs.js';
 import { createJsonLogger } from '../shared/logger.js';
 import {
   CollectionNotFoundError,
@@ -67,8 +67,9 @@ export async function enqueueIngestJob(
   queue: PgBoss,
   repository: DocumentsRepository,
   doc: Pick<Document, 'id' | 'version' | 'metadata'>,
+  lane: IngestLane,
 ): Promise<void> {
-  const jobId = await sendIngestJob(queue, workspaceId, doc.id);
+  const jobId = await sendIngestJob(queue, workspaceId, doc.id, { lane });
   if (jobId !== null) {
     const observed = doc.metadata['job_id'];
     await repository.updateIfUnchanged(
@@ -99,7 +100,7 @@ async function applyVersionBump(
   const bumped = await deps.repository.updateWithVersionBump(workspaceId, documentId, input);
   if (bumped === undefined) return undefined;
   if (deps.queue !== undefined) {
-    await enqueueIngestJob(workspaceId, deps.queue, deps.repository, bumped);
+    await enqueueIngestJob(workspaceId, deps.queue, deps.repository, bumped, 'import');
   }
   if (deps.afterCreate !== undefined) await deps.afterCreate(bumped.id);
   if (deps.emitVersionCreated !== undefined) {
@@ -165,7 +166,8 @@ export async function resolveIngest(
     const created = await repository.create(
       workspaceId,
       input,
-      queue === undefined ? undefined : (documentId, db) => sendIngestJob(queue, workspaceId, documentId, { db }),
+      queue === undefined ? undefined : (documentId, db) => 
+        sendIngestJob(queue, workspaceId, documentId, { db, lane: input.source_type === 'wiki' ? 'edit' : 'import' }),
     );
     if (deps.afterCreate !== undefined) await deps.afterCreate(created.id);
     return { kind: 'created', document: created };

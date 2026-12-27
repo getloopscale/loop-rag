@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
 import { createInMemoryDocumentsRepository } from '../../src/server/store/documents-store.js';
+import { queueDatabase } from '../support/queue-database.js';
 
 describe('GET /v1/documents/:id/content (M1)', () => {
   function makeApp() { return createApp({}); }
@@ -82,6 +83,7 @@ describe('PUT /v1/documents/:id/file (M1)', () => {
   it('enqueues job with doc_id key (regression: was document_id — code review #62)', async () => {
     let capturedPayload: Record<string, unknown> | undefined;
     const mockQueue = {
+      ...queueDatabase,
       send: async (_name: string, data: Record<string, unknown>) => {
         capturedPayload = data;
         return 'job_123';
@@ -129,7 +131,7 @@ describe('PUT /v1/documents/:id/file (M1)', () => {
 
   // ROADMAP-v2 M4 — PUT /file honors the ingest tier; an invalid mode is rejected (422).
   it('M4: PUT /file with an invalid ingest_mode → 422 invalid_ingest_mode', async () => {
-    const mockQueue = { send: async () => 'job_1' };
+    const mockQueue = { ...queueDatabase, send: async () => 'job_1' };
     const app = makeApp({ queue: mockQueue as never });
     const colRes = await app.request('/v1/collections', {
       method: 'POST',
@@ -158,7 +160,7 @@ describe('PUT /v1/documents/:id/file (M1)', () => {
     const repo = createInMemoryDocumentsRepository();
     const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'raw', sha256_hash: 'h' });
     await repo.update('default', doc.id, { status: 'deleting' }); // legal pending→deleting
-    const app = makeApp({ queue: { send: async () => 'j' } as never, documentsRepository: repo });
+    const app = makeApp({ queue: { ...queueDatabase, send: async () => 'j' } as never, documentsRepository: repo });
     const form = new FormData();
     form.append('file', new Blob(['updated'], { type: 'text/plain' }), 'u.txt');
     const res = await app.request(`/v1/documents/${doc.id}/file`, { method: 'PUT', body: form });
@@ -176,7 +178,7 @@ describe('PUT /v1/documents/:id/file (M1)', () => {
     await repo.update('default', doc.id, { status: 'ready' });
     vi.spyOn(repo, 'updateIfUnchanged').mockResolvedValue({ outcome: 'conflict' });
     const send = vi.fn(async () => 'j');
-    const app = makeApp({ queue: { send } as never, documentsRepository: repo });
+    const app = makeApp({ queue: { ...queueDatabase, send } as never, documentsRepository: repo });
     const form = new FormData();
     form.append('file', new Blob(['updated'], { type: 'text/plain' }), 'u.txt');
     const res = await app.request(`/v1/documents/${doc.id}/file`, { method: 'PUT', body: form });
@@ -192,7 +194,7 @@ describe('PUT /v1/documents/:id/file (M1)', () => {
     await repo.update('default', doc.id, { status: 'processing' });
     await repo.update('default', doc.id, { status: 'ready' });
     const send = vi.fn(async () => 'jfresh');
-    const app = makeApp({ queue: { send } as never, documentsRepository: repo });
+    const app = makeApp({ queue: { ...queueDatabase, send } as never, documentsRepository: repo });
     const form = new FormData();
     form.append('file', new Blob(['updated'], { type: 'text/plain' }), 'u.txt');
     const res = await app.request(`/v1/documents/${doc.id}/file`, { method: 'PUT', body: form });

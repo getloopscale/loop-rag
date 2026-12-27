@@ -4,6 +4,7 @@ import { createApp, type CreateAppOptions } from '../../../src/server/app.js';
 import type { AuthVerifier } from '../../../src/server/auth/auth-verifier.js';
 
 import { getPool } from './db.js';
+import { queueDatabase } from '../../support/queue-database.js';
 
 export interface TestResponse {
   readonly status: number;
@@ -36,6 +37,7 @@ export function createRecordingQueue(): {
   const sent: SentJob[] = [];
   let beforeReturn: (() => Promise<void>) | undefined;
   const queue = {
+    ...queueDatabase,
     send: async (_name: string, data: { doc_id: string }) => {
       const id = `job_${sent.length + 1}`;
       sent.push({ id, docId: data.doc_id });

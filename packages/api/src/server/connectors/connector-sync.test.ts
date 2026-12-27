@@ -38,6 +38,7 @@ import { createWebCrawlerConnector, parseWebConfig } from './web-crawler-connect
 import type { PageFetcher as WebPageFetcher } from './web-page-fetcher.js';
 import type { NotionBlockChildren, NotionClient, NotionSearchResult } from './notion-client.js';
 import type { OAuthCredential, OAuthTokenService } from './oauth-token-service.js';
+import { queueDatabase } from '../../../tests/support/queue-database.js';
 
 const WS = 'ws_a';
 const COL = 'col_1';
@@ -327,7 +328,7 @@ describe('connector-sync (M12 T4.2)', () => {
 
   it('enqueue pillar: a synced document is enqueued for chunking/embedding (INGEST_DOCUMENT)', async () => {
     const drive = fakeDrive({ listFiles: vi.fn(async () => [{ id: 'f1', name: 'a', mimeType: 'text/plain' }]) });
-    const queue = { send: vi.fn(async () => 'job-1') } as unknown as PgBoss;
+    const queue = { ...queueDatabase, send: vi.fn(async () => 'job-1') } as unknown as PgBoss;
     const { d, connectionsRepo } = deps({ connectorFactory: () => createGoogleDriveConnector(drive), queue });
     const id = await seedConnection(connectionsRepo);
     await syncConnection(d, WS, id);

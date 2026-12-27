@@ -761,7 +761,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // the exception and writes directly. Worker on pickup reads checkpoints and
     // skips completed stages.
     if (doc.status !== 'processing') await deps.repository.update(workspaceId, id, { status: 'processing' });
-    await enqueueIngestJob(workspaceId, deps.queue, deps.repository, doc);
+    await enqueueIngestJob(workspaceId, deps.queue, deps.repository, doc, 'edit');
     const updated = await deps.repository.get(workspaceId, id);
     return c.json(updated, 202);
   });

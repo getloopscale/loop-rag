@@ -932,6 +932,15 @@ export const provider_rate_limits = pgTable('provider_rate_limits', {
   spent_until: timestamp('spent_until', { withTimezone: true }).notNull(),
 });
 
+/**
+ * The turns of the jobs that index documents (#422): the last one each workspace took in a lane, and
+ * under the name of the lane, the last one a worker got to. Like the queue, it spans the workspaces.
+ */
+export const ingest_turns = pgTable('ingest_turns', {
+  key: text('key').primaryKey(),
+  turn: integer('turn').notNull(),
+});
+
 export type CollectionRow = typeof collections.$inferSelect;
 export type CacheEntryRow = typeof cache_entries.$inferSelect;
 export type DocumentRow = typeof documents.$inferSelect;

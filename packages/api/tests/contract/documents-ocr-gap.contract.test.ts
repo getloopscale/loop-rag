@@ -11,8 +11,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
+import { queueDatabase } from '../support/queue-database.js';
 
-const mockQueue = { send: async () => 'job_1' } as never;
+const mockQueue = { ...queueDatabase, send: async () => 'job_1' } as never;
 const fixture = (name: string): Buffer =>
   readFileSync(fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url)));
 const IMAGE_ONLY_PDF = (): Buffer => fixture('scanned-image-only.pdf');
