@@ -21,6 +21,7 @@ services:
       model-provider: { condition: service_healthy }
     environment:
       LOOPRAG_URL: http://api:8787
+      EMBEDDING_CALLS_URL: http://model-provider:8080/embedding-calls
       LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: isolation-bootstrap
       LOOPRAG_EMBED_RPM: ${LOOPRAG_EMBED_RPM:-900}
       DATABASE_URL: postgresql://looprag:looprag@pgvector:5432/looprag
