@@ -77,6 +77,8 @@ export type {
   ScoredChunk,
   AnswerParams,
   DocumentContent,
+  DocumentOriginal,
+  ReprocessParams,
   DocumentSummary,
   AnswerDelta,
   Citation,

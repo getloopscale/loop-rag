@@ -31,6 +31,8 @@ import { Pool, type PoolConfig } from 'pg';
 import type PgBoss from 'pg-boss';
 
 import { createApp } from './server/app.js';
+import { originalStorageFrom } from './server/originals/original-storage.js';
+import { createOriginals, type Originals } from './server/originals/originals.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { ensureQueues, resolveQueue } from './server/queue/queue.js';
 import { DatabaseRoleRefusal, assertRequestRoleContained } from './server/shared/db-role-guard.js';
@@ -184,13 +186,15 @@ async function bootServer(): Promise<void> {
   // v9-M1: the readiness verdict follows the BOOT DECISION, not pool presence — an
   // operator who sets both the URI and the opt-in gets a real Pool AND a 503, and that
   // precedence is deliberate (ADR 0008 D5).
-  const opts: { pool?: Pool; rawPool?: Pool; queue?: PgBoss; ephemeral: boolean } = {
+  const opts: { pool?: Pool; rawPool?: Pool; queue?: PgBoss; originals?: Originals; ephemeral: boolean } = {
     ephemeral: bootEnv.mode === 'ephemeral',
   };
   if (pool !== undefined) opts.pool = pool;
   // Credential resolution needs the unscoped handle — see CreateServerOptions.rawPool.
   if (rawPool !== undefined) opts.rawPool = rawPool;
   if (queue !== undefined) opts.queue = queue;
+  const originalStorage = originalStorageFrom(process.env);
+  if (pool !== undefined && originalStorage !== undefined) opts.originals = createOriginals(pool, originalStorage);
   const app = createApp(opts);
 
   // F-pipe-4 fix: await queue.start() BEFORE serve() — otherwise a POST

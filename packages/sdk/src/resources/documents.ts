@@ -10,7 +10,7 @@ import type {
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';
-import type { DeleteOptions, DocumentContent, DocumentSummary, ListQuery } from '../types.js';
+import type { DeleteOptions, DocumentContent, DocumentOriginal, DocumentSummary, ListQuery, ReprocessParams } from '../types.js';
 
 
 export class Documents extends APIResource {
@@ -57,6 +57,14 @@ export class Documents extends APIResource {
   }
   updateFile(id: string, form: FormData): Promise<Document> {
     return this.client.request<Document>('PUT', `/v1/documents/${id}/file`, { body: form, idempotent: true });
+  }
+  /** The file as it was uploaded. 404 when the service keeps no files, or the text came from elsewhere. */
+  original(id: string): Promise<DocumentOriginal> {
+    return this.client.get<DocumentOriginal>(`/v1/documents/${id}/original`);
+  }
+  /** Reads the text again from the uploaded file, and indexes it. */
+  reprocess(id: string, params: ReprocessParams = {}): Promise<Document> {
+    return this.client.post<Document>(`/v1/documents/${id}/reprocess`, { body: params, idempotent: true });
   }
   content(id: string): Promise<DocumentContent> {
     return this.client.get<DocumentContent>(`/v1/documents/${id}/content`);

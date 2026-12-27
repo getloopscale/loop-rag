@@ -353,6 +353,37 @@ export const document_contents = pgTable(
 );
 
 /**
+ * The files as they were uploaded (#423). The bytes are in the storage, under the workspace and the
+ * id. The document may be gone, or not be there yet: the row then tells the worker what to remove.
+ */
+export const original_files = pgTable(
+  'original_files',
+  {
+    workspace_id: text('workspace_id').notNull(),
+    id: text('id').notNull(),
+    document_id: text('document_id'),
+    name: text('name').notNull(),
+    mime: text('mime').notNull(),
+    size_bytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+    sha256: text('sha256').notNull(),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** When a document took it. Null while the upload runs. */
+    attached_at: timestamp('attached_at', { withTimezone: true }),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.workspace_id, table.id] }),
+    documentUnique: uniqueIndex('original_files_document').on(table.workspace_id, table.document_id),
+    leftOverIdx: index('original_files_left_over').on(table.created_at).where(sql`document_id IS NULL`),
+    /** The migration sets only `document_id` to null, which this schema cannot express. */
+    documentFk: foreignKey({
+      name: 'original_files_document_fk',
+      columns: [table.workspace_id, table.document_id],
+      foreignColumns: [documents.workspace_id, documents.id],
+    }).onDelete('set null'),
+  }),
+);
+
+/**
  * R4.1.3 T1.2: Per-stage Postgres checkpoint persistence per ADR D6 partial-
  * failure recovery. Worker writes one row per (doc_id, stage_name) AFTER the
  * stage completes; POST /retry reads checkpoints + skips completed stages

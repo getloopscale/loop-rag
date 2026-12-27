@@ -71,6 +71,20 @@ export interface AnswerParams {
 export type { RetrievalResponse, ScoredChunk };
 
 /** `GET /v1/documents/:id/content` response — `{ content }` only. */
+/** The file a document was uploaded as. */
+export interface DocumentOriginal {
+  /** Downloads the file without a key, until `expires_at`. */
+  url: string;
+  expires_at: string;
+  name: string;
+  mime: string;
+  size_bytes: number;
+  sha256: string;
+}
+export interface ReprocessParams {
+  /** The mode of the last time when absent. */
+  ingest_mode?: 'fast' | 'hi_res';
+}
 export interface DocumentContent {
   readonly content: string;
 }

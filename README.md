@@ -250,6 +250,21 @@ document is never lost.
 > `422 binary_document_unsupported` that points you at the multipart route instead of pretending
 > to succeed.
 
+### Keeping the uploaded files
+
+LoopRag stores the text of a file and drops the file. To keep it too, give the server and the worker a bucket that speaks the S3 protocol:
+
+| Variable | Value |
+| --- | --- |
+| `LOOPRAG_ORIGINALS_S3_BUCKET` | The bucket. Without it no file is kept. |
+| `LOOPRAG_ORIGINALS_S3_REGION` | `us-east-1` when absent. |
+| `LOOPRAG_ORIGINALS_S3_ENDPOINT` | The address of a storage other than AWS. The people who download the files have to reach it. |
+| `LOOPRAG_ORIGINALS_S3_ACCESS_KEY_ID`, `LOOPRAG_ORIGINALS_S3_SECRET_ACCESS_KEY` | Without them the AWS SDK looks for the credentials of the machine, such as an IAM role. |
+
+`GET /v1/documents/{id}/original` returns an address that downloads the file for five minutes. `POST /v1/documents/{id}/reprocess` reads the text again from the file, for example after an update that reads PDFs better. The worker removes a file up to about ten minutes after its document is gone for good.
+
+The files that a connector brings are not kept: they are still where the connector found them.
+
 ## REST API
 
 Built on [Hono](https://hono.dev) with an auto-generated [OpenAPI 3.1](https://www.openapis.org/)
@@ -282,6 +297,8 @@ spec at `GET /v1/openapi.json`. **70 routes** under `/v1`, plus `/v1/healthz` an
 | `PATCH` | `/v1/documents/:id` | Update metadata |
 | `DELETE` | `/v1/documents/:id` | Delete (cancels the job, cascades chunks) |
 | `POST` | `/v1/documents/:id/retry` | Re-enqueue a failed document |
+| `GET` | `/v1/documents/:id/original` | An address to download the uploaded file, when files are kept |
+| `POST` | `/v1/documents/:id/reprocess` | Read the text again from the uploaded file and index it |
 | `PUT` | `/v1/documents/:id/raw` · `/url` · `/file` | Replace the source and re-ingest |
 | `GET` | `/v1/documents/:id/content` | Fetch the stored raw content |
 | `GET` | `/v1/documents/:id/summary` | Generate an LLM summary |

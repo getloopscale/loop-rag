@@ -10,7 +10,6 @@ import type { Pool } from 'pg';
 
 /** An insert in the index takes milliseconds, and the rows stay locked until the batch ends. */
 const BATCH = 500;
-const DEFAULT_INTERVAL_MS = 10 * 60 * 1000;
 
 export interface IndexVectorsOptions {
   /** A workspace goes to the index when it has more passages than this outside it. */
@@ -44,36 +43,4 @@ export async function indexLargeWorkspaces(
     }
   }
   return indexed;
-}
-
-export function startVectorIndexing(options: {
-  readonly pool: Pick<Pool, 'query'>;
-  readonly info: (message: string) => void;
-  readonly warn: (message: string) => void;
-  readonly intervalMs?: number;
-}): { readonly stop: () => void } {
-  let running = false;
-  let stopped = false;
-  const index = async (): Promise<void> => {
-    if (running) return;
-    running = true;
-    try {
-      const indexed = await indexLargeWorkspaces(options.pool, { stopped: () => stopped });
-      if (indexed > 0) options.info(`vector index: ${String(indexed)} passages added`);
-    } catch (error) {
-      // The next run finds the same rows, and the search ranks them one by one until then.
-      options.warn(`vector index: could not add passages: ${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      running = false;
-    }
-  };
-  void index();
-  const timer = setInterval(() => void index(), options.intervalMs ?? DEFAULT_INTERVAL_MS);
-  timer.unref();
-  return {
-    stop: () => {
-      stopped = true;
-      clearInterval(timer);
-    },
-  };
 }

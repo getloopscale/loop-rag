@@ -25,13 +25,14 @@
  * @see T3.1 documents-store.ts (interface + in-memory sibling)
  */
 import { createId } from '@paralleldrive/cuid2';
-import { and, asc, count, eq, getTableColumns, isNull, ne, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, eq, getTableColumns, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { parseWikilinks } from 'looprag-core/pipeline';
 import {
   collections,
   document_contents as contents,
   documents,
+  original_files as originals,
   type DocumentRow,
 } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
@@ -120,6 +121,32 @@ interface TextWrite {
   readonly previous?: Document;
   readonly author?: Author | undefined;
   readonly separate_version?: boolean | undefined;
+  readonly original_id?: string | undefined;
+}
+
+/** Gives the document the file its new text came from, and lets go of the one it had. */
+async function replaceOriginal(
+  tx: Pick<NodePgDatabase, 'update'>,
+  row: DocumentRow,
+  originalId: string | undefined,
+): Promise<void> {
+  const ofWorkspace = eq(originals.workspace_id, row.workspace_id);
+  if (row.version > 1) {
+    await tx
+      .update(originals)
+      .set({ document_id: null })
+      .where(
+        and(ofWorkspace, eq(originals.document_id, row.id), originalId === undefined ? undefined : ne(originals.id, originalId)),
+      );
+  }
+  if (originalId === undefined) return;
+  const { rowCount } = await tx
+    .update(originals)
+    .set({ document_id: row.id, attached_at: new Date() })
+    .where(
+      and(ofWorkspace, eq(originals.id, originalId), or(isNull(originals.document_id), eq(originals.document_id, row.id))),
+    );
+  if (rowCount !== 1) throw new Error(`the uploaded file ${originalId} is gone: the upload took too long`);
 }
 
 /**
@@ -127,11 +154,12 @@ interface TextWrite {
  * versions before it. Any other document keeps only this one.
  */
 async function writeText(
-  tx: Pick<NodePgDatabase, 'select' | 'insert' | 'delete'>,
+  tx: Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>,
   row: DocumentRow,
   metadata: Readonly<Record<string, unknown>>,
-  { previous, author, separate_version: separate = false }: TextWrite,
+  { previous, author, separate_version: separate = false, original_id: originalId }: TextWrite,
 ): Promise<void> {
+  if (row.source_type !== 'wiki' && previous?.version !== row.version) await replaceOriginal(tx, row, originalId);
   const ofDocument = and(eq(contents.workspace_id, row.workspace_id), eq(contents.document_id, row.id));
   const content = metadata['raw_content'];
   if (typeof content !== 'string') {
@@ -209,7 +237,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
 
   /** A transaction that also takes the queries of the queue. */
   const inTransaction = async <T>(
-    work: (tx: Pick<NodePgDatabase, 'select' | 'insert' | 'delete'>, sql: TransactionSql) => Promise<T>,
+    work: (tx: Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>, sql: TransactionSql) => Promise<T>,
   ): Promise<T> => {
     const client = await pool.connect();
     try {
@@ -279,6 +307,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         previous: existing,
         author: input.author,
         separate_version: input.separate_version,
+        original_id: input.original_id,
       });
     }
     return _mapRow(updated);
@@ -351,7 +380,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         if (row === undefined) {
           throw new Error('PostgresDocumentsRepository.create: INSERT returned no row');
         }
-        await writeText(tx, row, metadata, { author: input.author });
+        await writeText(tx, row, metadata, { author: input.author, original_id: input.original_id });
         return _mapRow(row);
       });
     },
@@ -613,7 +642,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
           .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
           .returning();
         if (updated === undefined) return undefined;
-        await writeText(tx, updated, metadata, { previous: existing, author: input.author });
+        await writeText(tx, updated, metadata, { previous: existing, author: input.author, original_id: input.original_id });
         return _mapRow(updated);
       });
     },

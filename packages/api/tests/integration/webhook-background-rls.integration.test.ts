@@ -17,6 +17,7 @@ import PgBoss from 'pg-boss';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 import { runMigrate } from '../../src/migrate.js';
+import { sweepOriginals } from '../../src/server/originals/originals.js';
 import { JOB_NAMES } from '../../src/server/queue/queue.js';
 import { purgeExpiredTrash } from '../../src/server/queue/trash-purge.js';
 import { indexLargeWorkspaces } from '../../src/server/queue/vector-index.js';
@@ -221,6 +222,26 @@ describeIntegration('webhook background work under row level security (#243)', (
         );
       }
       expect(await indexLargeWorkspaces(workerPool, { above: 2 })).toBe(6);
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it('as rag_worker, the files no document has are removed in every workspace', async () => {
+    const owner = new pg.Client({ connectionString: uriFor(database) });
+    await owner.connect();
+    try {
+      for (const ws of WORKSPACES) {
+        await owner.query(
+          `INSERT INTO original_files (workspace_id, id, name, mime, size_bytes, sha256, attached_at)
+           VALUES ($1, 'orig', 'a.txt', 'text/plain', 1, 'hash', now())`,
+          [ws],
+        );
+      }
+      const removed: string[] = [];
+      const storage = { remove: (key: string) => Promise.resolve(void removed.push(key)) };
+      expect(await sweepOriginals(workerPool, storage)).toBe(2);
+      expect(removed.sort()).toEqual(WORKSPACES.map((ws) => `${ws}/orig`));
     } finally {
       await owner.end();
     }

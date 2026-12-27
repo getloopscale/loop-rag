@@ -94,6 +94,12 @@ services:
       # injected here too so an operator can run integration tests inside
       # the api container if needed.
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # Where the uploaded files are kept. Empty, only their text is.
+      LOOPRAG_ORIGINALS_S3_BUCKET: ${LOOPRAG_ORIGINALS_S3_BUCKET:-}
+      LOOPRAG_ORIGINALS_S3_REGION: ${LOOPRAG_ORIGINALS_S3_REGION:-}
+      LOOPRAG_ORIGINALS_S3_ENDPOINT: ${LOOPRAG_ORIGINALS_S3_ENDPOINT:-}
+      LOOPRAG_ORIGINALS_S3_ACCESS_KEY_ID: ${LOOPRAG_ORIGINALS_S3_ACCESS_KEY_ID:-}
+      LOOPRAG_ORIGINALS_S3_SECRET_ACCESS_KEY: ${LOOPRAG_ORIGINALS_S3_SECRET_ACCESS_KEY:-}
     ports:
       - "${API_PORT_HOST:-8787}:${API_PORT:-8787}"
 
@@ -114,6 +120,12 @@ services:
     environment:
       LOOPRAG_PG_URI: ${LOOPRAG_WORKER_PG_URI:-postgresql://rag_worker:rag_worker@pgvector:5432/looprag}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # The worker removes the files whose document is gone.
+      LOOPRAG_ORIGINALS_S3_BUCKET: ${LOOPRAG_ORIGINALS_S3_BUCKET:-}
+      LOOPRAG_ORIGINALS_S3_REGION: ${LOOPRAG_ORIGINALS_S3_REGION:-}
+      LOOPRAG_ORIGINALS_S3_ENDPOINT: ${LOOPRAG_ORIGINALS_S3_ENDPOINT:-}
+      LOOPRAG_ORIGINALS_S3_ACCESS_KEY_ID: ${LOOPRAG_ORIGINALS_S3_ACCESS_KEY_ID:-}
+      LOOPRAG_ORIGINALS_S3_SECRET_ACCESS_KEY: ${LOOPRAG_ORIGINALS_S3_SECRET_ACCESS_KEY:-}
     # Direct tsx, not `pnpm run worker`: the runtime image no longer ships a package
     # manager (see packages/api/Dockerfile — pnpm's vendored tar carried a CRITICAL).
     # `worker` resolves to exactly `tsx src/worker.ts`.
