@@ -78,6 +78,7 @@ export const ROUTES: readonly RouteEntry[] = [
   { method: 'get', path: '/v1/trash', handler: 'trash.list' },
   { method: 'post', path: '/v1/trash/{id}/restore', handler: 'trash.restore' },
   { method: 'delete', path: '/v1/trash/{id}', handler: 'trash.del' },
+  { method: 'get', path: '/v1/usage', handler: 'usage.retrieve' },
 ];
 
 /**

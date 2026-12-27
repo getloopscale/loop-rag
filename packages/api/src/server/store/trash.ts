@@ -11,6 +11,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
 import { _synthesizeName } from './collections-store-pg.js';
+import { type Limits, limitsFromEnv, withinLimits } from './workspace-usage.js';
 
 export const TRASH_DAYS = 30;
 
@@ -74,7 +75,7 @@ const RESTORED = sql`
   ingest_job_id = CASE WHEN status IN ('ready', 'failed') THEN ingest_job_id END,
   metadata = CASE WHEN status IN ('ready', 'failed') THEN metadata ELSE metadata - 'job_id' END`;
 
-export function createPostgresTrashRepository(pool: Pool): TrashRepository {
+export function createPostgresTrashRepository(pool: Pool, limits: Limits = limitsFromEnv(process.env)): TrashRepository {
   const db = drizzle(pool);
 
   return {
@@ -117,7 +118,7 @@ export function createPostgresTrashRepository(pool: Pool): TrashRepository {
     },
 
     async restore(workspaceId, id) {
-      return db.transaction(async (tx): Promise<RestoreOutcome> => {
+      const restore = async (tx: Pick<typeof db, 'execute'>): Promise<RestoreOutcome> => {
         const collection = await tx.execute<ItemRow & { taken: boolean; deleted_exactly: string }>(sql`
           SELECT c.id, 'collection' AS kind, c.name, NULL AS collection_id, c.deleted_at,
                  c.deleted_at::text AS deleted_exactly,
@@ -162,7 +163,16 @@ export function createPostgresTrashRepository(pool: Pool): TrashRepository {
         const { rows } = await tx.execute<{ id: string; status: string }>(sql`
           UPDATE documents SET ${RESTORED} WHERE workspace_id = ${workspaceId} AND id = ${id} RETURNING id, status`);
         return { outcome: 'restored', item: toItem(deleted), unindexed: unindexed(rows) };
-      });
+      };
+      // What comes back counts again, so it needs a free place.
+      const client = await pool.connect();
+      try {
+        return await drizzle(client).transaction((tx) =>
+          withinLimits((text, values) => client.query<Record<string, unknown>>(text, values), workspaceId, limits, () => restore(tx)),
+        );
+      } finally {
+        client.release();
+      }
     },
 
     async remove(workspaceId, id) {

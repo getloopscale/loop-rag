@@ -227,6 +227,21 @@ export interface DeleteOptions {
   readonly permanent?: boolean;
 }
 /** A deleted wiki page or collection. */
+export interface UsageCounts<T = number> {
+  /** Outside the trash. */
+  readonly documents: T;
+  /** Texts, with every version of the pages, and uploaded files. The trash counts. */
+  readonly stored_bytes: T;
+  /** Since the start of the month, in UTC. */
+  readonly questions_per_month: T;
+}
+
+export interface WorkspaceUsage {
+  readonly used: UsageCounts;
+  /** Null is no limit. */
+  readonly limits: UsageCounts<number | null>;
+}
+
 export interface TrashedItem {
   readonly id: string;
   readonly kind: 'page' | 'collection';

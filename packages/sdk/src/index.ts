@@ -101,4 +101,6 @@ export type {
   TrashedItem,
   TrashList,
   TrashQuery,
+  UsageCounts,
+  WorkspaceUsage,
 } from './types.js';

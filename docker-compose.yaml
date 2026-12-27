@@ -100,6 +100,10 @@ services:
       LOOPRAG_ORIGINALS_S3_ENDPOINT: ${LOOPRAG_ORIGINALS_S3_ENDPOINT:-}
       LOOPRAG_ORIGINALS_S3_ACCESS_KEY_ID: ${LOOPRAG_ORIGINALS_S3_ACCESS_KEY_ID:-}
       LOOPRAG_ORIGINALS_S3_SECRET_ACCESS_KEY: ${LOOPRAG_ORIGINALS_S3_SECRET_ACCESS_KEY:-}
+      # The limits of each workspace. Empty, there is none.
+      LOOPRAG_MAX_DOCUMENTS: ${LOOPRAG_MAX_DOCUMENTS:-}
+      LOOPRAG_MAX_STORED_BYTES: ${LOOPRAG_MAX_STORED_BYTES:-}
+      LOOPRAG_MAX_QUESTIONS_PER_MONTH: ${LOOPRAG_MAX_QUESTIONS_PER_MONTH:-}
     ports:
       - "${API_PORT_HOST:-8787}:${API_PORT:-8787}"
 
@@ -126,6 +130,10 @@ services:
       LOOPRAG_ORIGINALS_S3_ENDPOINT: ${LOOPRAG_ORIGINALS_S3_ENDPOINT:-}
       LOOPRAG_ORIGINALS_S3_ACCESS_KEY_ID: ${LOOPRAG_ORIGINALS_S3_ACCESS_KEY_ID:-}
       LOOPRAG_ORIGINALS_S3_SECRET_ACCESS_KEY: ${LOOPRAG_ORIGINALS_S3_SECRET_ACCESS_KEY:-}
+      # The limits of each workspace. Empty, there is none.
+      LOOPRAG_MAX_DOCUMENTS: ${LOOPRAG_MAX_DOCUMENTS:-}
+      LOOPRAG_MAX_STORED_BYTES: ${LOOPRAG_MAX_STORED_BYTES:-}
+      LOOPRAG_MAX_QUESTIONS_PER_MONTH: ${LOOPRAG_MAX_QUESTIONS_PER_MONTH:-}
     # Direct tsx, not `pnpm run worker`: the runtime image no longer ships a package
     # manager (see packages/api/Dockerfile — pnpm's vendored tar carried a CRITICAL).
     # `worker` resolves to exactly `tsx src/worker.ts`.
