@@ -1,0 +1,9 @@
+# Which version of LoopRag runs. Used by dev/isolation/rollback.sh on top of compose.yaml.
+services:
+  migrate: { image: "${LOOPRAG_IMAGE}" }
+  api: { image: "${LOOPRAG_IMAGE}" }
+  worker: { image: "${LOOPRAG_IMAGE}" }
+
+volumes:
+  pgdata:
+    name: looprag_rollback_pgdata

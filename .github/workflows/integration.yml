@@ -284,6 +284,21 @@ jobs:
           ISOLATION_INTERNAL: "false"
         run: dev/isolation/run.sh
 
+  # The last release and this version in turns on one database, so that an upgrade can be undone.
+  rollback:
+    name: rollback (the last release on the upgraded database)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # The last release is found by its tag.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Upgrade, go back and upgrade again
+        run: dev/isolation/rollback.sh
+
   # Four workers under load for the limits of the queue (dev/load/ingest.mjs). By hand only: it takes
   # long, and no change in most pull requests can move its numbers.
   ingest-load:
