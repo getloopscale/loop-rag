@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The upgrade creates two indexes on the table of documents. Documents cannot be written while it does. (#348)
 - The text of a document is stored in a table of its own, `document_contents`, by version. A change of status no longer rewrites it there. This release also keeps the copy in `metadata`, so that the previous one can still run on the same database; the next release removes the copy. The API answers are the same. The upgrade builds one more index on the table of documents. (#343)
 - The local database is the official pgvector image, on PostgreSQL 19, instead of LoopDB. It uses a new volume, `looprag_pgdata_19`, so a local installation starts empty after the update. The old volume is not removed. (#417)
+- The map of links and `GET /v1/wiki/drift` read the stored links of the pages instead of their texts. (#437)
 
 ### Deprecated
 
@@ -44,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Listing documents reads only the page that was asked for. The service loaded every document of the workspace or collection, with its text, to return one page. (#348)
 - The map of links (`GET /v1/collections/{id}/graph`) shows the pages as they are now. A link that was removed, and a page that was deleted or renamed, stayed on it. Spaces that already exist are right after the upgrade, with nothing to save again. (#415)
 - A relative link such as `[Travel](travel.md)` or `[Hours](../support/hours.md)` leads to the page in that folder, on the map and in `/v1/wiki/drift`. Only the file name counted, so the map had a page that does not exist. `[[name]]` also finds a page in another folder, and links inside code are not counted. (#415)
+- `GET /v1/wiki/drift` no longer counts an empty folder as a page without links. (#437)
 
 ## [0.0.0-rc.102] - 2026-12-25
 

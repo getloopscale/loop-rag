@@ -20,8 +20,8 @@ interface Capture {
 function stubPages(
   cap: Capture,
   pages: LinkedPage[] = [
-    { id: 'p1', name: 'start.md', content: '[[one]] [[later]]' },
-    { id: 'p2', name: 'one.md', content: '[Start](start.md)' },
+    { id: 'p1', name: 'start.md', links: [{ kind: 'name', target: 'one' }, { kind: 'name', target: 'later' }] },
+    { id: 'p2', name: 'one.md', links: [{ kind: 'path', target: 'start.md' }] },
   ],
 ): WikiPagesReader {
   return {

@@ -1,7 +1,7 @@
 /** The map of links and the drift check follow the pages as they are now (#415). */
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
-import { setupCleanDb } from './_helpers/db.js';
+import { getPool, setupCleanDb } from './_helpers/db.js';
 import { createRecordingQueue, createWorkspaceClient, seedWorkspaceCollection, type TestCall } from './_helpers/documents.js';
 import { describeIntegration } from './_helpers/env.js';
 
@@ -88,5 +88,35 @@ describeIntegration('links between wiki pages', () => {
 
     expect((await map()).nodes).toEqual(['one', 'start.md']);
     expect((await other('GET', `/v1/collections/${COL}/graph`)).status).toBe(404);
+  });
+
+  it('reads the stored links, and not the text of the pages', async () => {
+    const start = await create('start.md', '[[one]] and [Two](two.md)');
+    await create('one.md', 'One.');
+    await create('two.md', 'Two.');
+    // The text no longer says it, so only the stored links can.
+    const pool = await getPool();
+    await pool.query(`UPDATE document_contents SET content = 'no links' WHERE document_id = $1`, [start]);
+    await pool.query(`UPDATE documents SET metadata = metadata - 'raw_content' WHERE id = $1`, [start]);
+
+    expect((await map()).links).toEqual(['one.md - start.md', 'start.md - two.md']);
+    expect((await drift()).orphans).toEqual([]);
+  });
+
+  it('reads the text of a page saved by an earlier release', async () => {
+    const [start, before] = [await create('start.md', '[[one]]'), await create('before.md', '[[one]]')];
+    await create('one.md', 'One.');
+    const pool = await getPool();
+    // The release before the links, and the one before `document_contents`.
+    await pool.query('UPDATE document_contents SET links = NULL WHERE document_id = $1', [start]);
+    await pool.query('DELETE FROM document_contents WHERE document_id = $1', [before]);
+
+    expect((await map()).links).toEqual(['before.md - one.md', 'one.md - start.md']);
+    expect((await drift()).orphans).toEqual([]);
+  });
+
+  it('does not take an empty folder for a page without links', async () => {
+    await create('empty/.keep', 'Folder marker for empty');
+    expect(await drift()).toEqual({ page_count: 0, dangling: [], orphans: [] });
   });
 });

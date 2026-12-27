@@ -3,13 +3,14 @@
  * console applies the same rules when a page is open.
  */
 import { normalizeOkfPath } from './okf-path.js';
-import { parseWikilinks, slugifyWikiName, type WikiLink } from './wikilink-parser.js';
+import { slugifyWikiName, type WikiLink } from './wikilink-parser.js';
 
 export interface LinkedPage {
   readonly id: string;
   /** The path of the page in its collection, such as `policies/holidays.md`. */
   readonly name: string;
-  readonly content: string;
+  /** As the page writes them, from `parseWikilinks`. */
+  readonly links: readonly WikiLink[];
 }
 
 export interface ResolvedWikiLinks {
@@ -50,7 +51,7 @@ export function resolveWikiLinks(pages: readonly LinkedPage[]): ResolvedWikiLink
   for (const page of pages) {
     const reached = new Set<string>();
     const absent = new Set<string>();
-    for (const link of parseWikilinks(page.content)) {
+    for (const link of page.links) {
       const places = placesOf(link, page.name);
       const found = places.find((place) => byPath.has(place));
       const to =

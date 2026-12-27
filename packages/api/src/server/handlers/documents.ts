@@ -56,6 +56,7 @@ import {
   type DocumentsRepository,
 } from '../store/documents-store.js';
 import type { Author } from '../store/page-versions.js';
+import { wikiPagesOf } from '../store/wiki-pages.js';
 import {
   assertPublicUrlPinned,
   UrlSafetyError,
@@ -380,20 +381,13 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
     const ws = getPrincipal(c).workspaceId;
-    const docs = (await deps.repository.list(ws, { collection_id: collectionId })).filter(
-      (d) => d.source_type === 'wiki',
-    );
-    const names = new Map(docs.map((d) => [d.id, d.name]));
-    const { links, missing } = resolveWikiLinks(
-      docs.map((d) => {
-        const rc = (d.metadata as Record<string, unknown> | undefined)?.['raw_content'];
-        return { id: d.id, name: d.name, content: typeof rc === 'string' ? rc : '' };
-      }),
-    );
+    const pages = await (deps.wikiPages ?? wikiPagesOf(deps.repository)).list(ws, collectionId);
+    const names = new Map(pages.map((page) => [page.id, page.name]));
+    const { links, missing } = resolveWikiLinks(pages);
     const dangling = missing.map((m) => ({ page: names.get(m.from), target: m.target }));
     const linked = new Set(links.flatMap((link) => [link.from, link.to]));
-    const orphans = docs.filter((d) => !linked.has(d.id)).map((d) => d.name);
-    return c.json({ page_count: docs.length, dangling, orphans }, 200);
+    const orphans = pages.filter((page) => !linked.has(page.id)).map((page) => page.name);
+    return c.json({ page_count: pages.length, dangling, orphans }, 200);
   });
 
   // M26 — deterministic OKF index.md (progressive disclosure, generated purely from frontmatter).
