@@ -16,7 +16,6 @@ import type PgBoss from 'pg-boss';
 import { isForeignKeyViolation, isUniqueViolation } from '../persistence/pg-errors.js';
 import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
 import { createJsonLogger } from '../shared/logger.js';
-import type { ChunksRepository } from '../store/chunks-store.js';
 import {
   CollectionNotFoundError,
   type CreateDocumentInput,
@@ -52,7 +51,6 @@ export type IngestOutcome =
 export interface ResolveIngestDeps {
   readonly repository: DocumentsRepository;
   readonly queue?: PgBoss | undefined;
-  readonly chunksRepository?: ChunksRepository | undefined;
   readonly afterCreate?: ((documentId: string) => Promise<void>) | undefined;
   readonly emitVersionCreated?: DocumentVersionCreatedEmitter | undefined;
 }
@@ -104,10 +102,6 @@ async function applyVersionBump(
   }
   const bumped = await deps.repository.updateWithVersionBump(workspaceId, documentId, input);
   if (bumped === undefined) return undefined;
-  // BLOCKER fix (M11-DOM-01): purge stale chunks BEFORE re-processing (cascades embeddings).
-  if (deps.chunksRepository !== undefined) {
-    await deps.chunksRepository.deleteByDocumentId(workspaceId, bumped.id);
-  }
   if (deps.queue !== undefined) {
     await enqueueIngestJob(workspaceId, deps.queue, deps.repository, bumped);
   }

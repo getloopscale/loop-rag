@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A page or document that was saved again stays in search with its previous text until the new one is indexed, and also when the indexing fails. It was out of search during that time. (#346)
+- Indexing a document again sends to the model provider only the passages whose text changed. The others keep their id. (#346)
 - Workers share the limit of the model provider. Each one used the whole `LOOPRAG_EMBED_RPM`, so two workers sent up to twice the limit. `LOOPRAG_EMBED_BURST` now counts inside the limit, and not on top of it. (#330)
 - Listing documents reads only the page that was asked for. The service loaded every document of the workspace or collection, with its text, to return one page. (#348)
 - The map of links (`GET /v1/collections/{id}/graph`) shows the pages as they are now. A link that was removed, and a page that was deleted or renamed, stayed on it. Spaces that already exist are right after the upgrade, with nothing to save again. (#415)

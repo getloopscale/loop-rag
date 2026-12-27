@@ -31,6 +31,8 @@ export interface EmbedStageDeps {
   /** Required when tokenBucket is set (provider:model key for the
    * per-tier bucket). */
   readonly embedKey?: string;
+  /** The vectors already stored for some of the texts. Those are not sent to the provider again (#346). */
+  readonly storedVectors?: (texts: readonly string[]) => Promise<ReadonlyMap<string, number[]>>;
 }
 
 export interface EmbedStageOptions {
@@ -44,21 +46,28 @@ export async function embedStage(
   chunked: ChunkedDoc,
   opts?: EmbedStageOptions,
 ): Promise<EmbeddedDoc> {
-  if (deps.tokenBucket !== undefined && deps.embedKey !== undefined) {
-    await deps.tokenBucket.consume(deps.embedKey, 1);
+  const allTexts = chunked.fragments.map((f) => f.text);
+  const stored = (await deps.storedVectors?.(allTexts)) ?? new Map<string, number[]>();
+  const texts = allTexts.filter((text) => !stored.has(text));
+
+  let embedded: number[][] = [];
+  if (texts.length > 0 || allTexts.length === 0) {
+    if (deps.tokenBucket !== undefined && deps.embedKey !== undefined) {
+      await deps.tokenBucket.consume(deps.embedKey, 1);
+    }
+    embedded =
+      opts?.signal !== undefined
+        ? await deps.embedder.embedBatch(texts, { signal: opts.signal })
+        : await deps.embedder.embedBatch(texts);
   }
 
-  const texts = chunked.fragments.map((f) => f.text);
-  const vectors =
-    opts?.signal !== undefined
-      ? await deps.embedder.embedBatch(texts, { signal: opts.signal })
-      : await deps.embedder.embedBatch(texts);
-
-  if (vectors.length !== chunked.fragments.length) {
+  if (embedded.length !== texts.length) {
     throw new Error(
-      `embedStage parity invariant violated: vectors.length=${vectors.length} fragments.length=${chunked.fragments.length}`,
+      `embedStage parity invariant violated: vectors.length=${embedded.length} fragments.length=${texts.length}`,
     );
   }
+  let next = 0;
+  const vectors = allTexts.map((text) => stored.get(text) ?? embedded[next++]!);
 
   return {
     fragments: chunked.fragments,

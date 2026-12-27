@@ -650,7 +650,6 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const elementsRepo = resolveElementsRepository(options);
   const docsDeps: Parameters<typeof registerDocumentsRoutes>[1] = {
     repository: documentsRepo,
-    chunksRepository: chunksRepo,
     // r4-api-elements (D4): extract + persist elements on document create.
     elementIngest: { repository: elementsRepo },
     // M9: bump the collection epoch on document delete (corpus shrink).
@@ -831,7 +830,6 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // M1: document content endpoints (after pipeline construction)
   registerDocumentsContentRoutes(app, {
     repository: documentsRepo,
-    chunksRepository: chunksRepo,
     pipeline,
     queue: options.queue,
     // r4-api-elements T4.2: re-extract elements on PUT /file content replacement.

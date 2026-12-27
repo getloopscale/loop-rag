@@ -81,7 +81,6 @@ export async function saveWikiPage(
   }
 
   await tryCancelActiveJob(page.status, page.metadata, deps.queue);
-  if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(workspaceId, id);
   await enqueueFreshIngestJob(c, deps.repository, deps.queue, id);
   await reextractElements(deps, workspaceId, id, page.collection_id, next.content, 'text');
   const updated = await deps.repository.get(workspaceId, id);

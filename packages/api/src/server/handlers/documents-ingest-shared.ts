@@ -16,7 +16,6 @@ import {
   resolveIngest,
   type DocumentVersionCreatedEmitter,
 } from '../ingest/resolve-ingest.js';
-import type { ChunksRepository } from '../store/chunks-store.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 import type { CreateDocumentInput, DocumentsRepository } from '../store/documents-store.js';
 import type { TrashRepository } from '../store/trash.js';
@@ -51,8 +50,6 @@ export const MAX_FETCH_BYTES = Number(process.env['DOCUMENTS_MAX_FETCH_BYTES'] ?
 
 export interface DocumentsRoutesDeps {
   readonly repository: DocumentsRepository;
-  /** EC-2 (r4-api-documents-file-upload): needed for deleteByDocumentId before re-ingest. */
-  readonly chunksRepository?: ChunksRepository;
   /** Optional pg-boss queue. When absent, POST endpoints return 503. */
   readonly queue?: PgBoss;
   /** Test seam — production uses native fetch. */
@@ -162,10 +159,9 @@ export async function createOrReturnCached(
   queue: PgBoss | undefined,
   afterCreate?: (documentId: string) => Promise<void>,
   emitVersionCreated?: DocumentVersionCreatedEmitter,
-  chunksRepository?: ChunksRepository,
 ): Promise<Response> {
   const outcome = await resolveIngest(
-    { repository, queue, chunksRepository, afterCreate, emitVersionCreated },
+    { repository, queue, afterCreate, emitVersionCreated },
     workspaceId,
     input,
   );

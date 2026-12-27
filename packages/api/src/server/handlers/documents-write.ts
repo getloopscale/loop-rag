@@ -192,7 +192,6 @@ export function registerMultipartUploadRoute(app: OpenAPIHono, deps: DocumentsRo
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, parsed.collectionId, parsed.content, 'text'),
       deps.emitDocumentVersionCreated,
-      deps.chunksRepository,
     );
   });
 }
@@ -243,8 +242,6 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
     // below and the stale job fences itself out (worker #74).
     await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
 
-    // EC-2: delete old chunks before re-ingest
-    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
     // Issue #74: ALWAYS enqueue a fresh job. The winning re-ingest reset the doc
     // to `pending` and cancelled any prior job (above), so exactly one fresh job
     // is required — the old `skipEnqueue` optimization (pre-#70) stranded
@@ -317,8 +314,6 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
     // job (see PUT /raw — #74 CONC-02: a cancel failure never strands the doc).
     await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
 
-    // EC-2: delete old chunks before re-ingest
-    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
     // Issue #74: always enqueue one fresh job (see PUT /raw for the rationale).
     await enqueueFreshIngestJob(c, deps.repository, deps.queue, id);
     // T4.2: re-extract elements over the freshly-fetched content.

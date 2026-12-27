@@ -42,6 +42,8 @@ export async function insertChunksAndEmbeddings(
   // so the shipped filter-composer can constrain wiki-page chunks by okf type/tags.
   okfType?: string,
   okfTags?: readonly string[],
+  /** The ids the passages of the document had, by text. A passage with the same text keeps its id. */
+  previousIds?: ReadonlyMap<string, string[]>,
 ): Promise<void> {
   // issue #60 — resolve the chunk workspace from the authoritative parent document
   // ONCE (not a per-row subquery). If the doc was concurrently DELETE-d (EC-3), the
@@ -57,7 +59,7 @@ export async function insertChunksAndEmbeddings(
   for (let i = 0; i < fragments.length; i++) {
     const fragment = fragments[i]!;
     const vector = vectors[i]!;
-    const candidateChunkId = makeId('chk');
+    const candidateChunkId = previousIds?.get(fragment.text)?.shift() ?? makeId('chk');
     const candidateEmbeddingId = makeId('emb');
 
     // ON CONFLICT (document_id, index) DO UPDATE SET text = EXCLUDED.text

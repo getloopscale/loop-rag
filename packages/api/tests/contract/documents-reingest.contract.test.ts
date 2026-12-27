@@ -170,27 +170,6 @@ describe('M11 external_id re-ingest + version bump (ADR D2)', () => {
     expect(after?.status).toBe('deleting');
   });
 
-  it('purges stale chunks on a version bump (regression guard for the retrieval-correctness fix)', async () => {
-    // BLOCKER M11-DOM-01 regression guard: if the deleteByDocumentId call is ever
-    // removed, this spy assertion fails — old-content vectors would otherwise
-    // survive the re-ingest (embedding upsert is ON CONFLICT DO NOTHING).
-    const chunksRepository = createInMemoryChunksRepository();
-    const deleteSpy = vi.spyOn(chunksRepository, 'deleteByDocumentId');
-    const chunkApp = createApp({ queue: makeFakeQueue(), chunksRepository });
-
-    const first = (await (await postRaw(chunkApp, {
-      collection_id: COL, name: 'd.txt', content: 'v1', external_id: 'ext-C',
-    })).json()) as DocBody;
-
-    // a no-op re-ingest must NOT purge chunks
-    await postRaw(chunkApp, { collection_id: COL, name: 'd.txt', content: 'v1', external_id: 'ext-C' });
-    expect(deleteSpy).not.toHaveBeenCalled();
-
-    // a content-changing re-ingest MUST purge the old chunks before re-processing
-    await postRaw(chunkApp, { collection_id: COL, name: 'd.txt', content: 'v2 changed', external_id: 'ext-C' });
-    expect(deleteSpy).toHaveBeenCalledWith('default', first.id);
-  });
-
   it('fails-closed on the external_id race-recovery path for a deleting doc too', async () => {
     // A repo whose create() throws the external_id unique-violation (simulating a
     // concurrent first-time ingest) whose winner is already `deleting`. The
