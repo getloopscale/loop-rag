@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Workers share the limit of the model provider. Each one used the whole `LOOPRAG_EMBED_RPM`, so two workers sent up to twice the limit. `LOOPRAG_EMBED_BURST` now counts inside the limit, and not on top of it. (#330)
 - Listing documents reads only the page that was asked for. The service loaded every document of the workspace or collection, with its text, to return one page. (#348)
 - The map of links (`GET /v1/collections/{id}/graph`) shows the pages as they are now. A link that was removed, and a page that was deleted or renamed, stayed on it. Spaces that already exist are right after the upgrade, with nothing to save again. (#415)
 - A relative link such as `[Travel](travel.md)` or `[Hours](../support/hours.md)` leads to the page in that folder, on the map and in `/v1/wiki/drift`. Only the file name counted, so the map had a page that does not exist. `[[name]]` also finds a page in another folder, and links inside code are not counted. (#415)

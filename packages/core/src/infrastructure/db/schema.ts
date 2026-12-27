@@ -915,6 +915,17 @@ export const connections = pgTable('connections', {
   }).onDelete('cascade'),
 }));
 
+/**
+ * How much of the limit of a model provider the workers have used, together (#330). It has no data of
+ * a customer, so it has no workspace and no row security.
+ */
+export const provider_rate_limits = pgTable('provider_rate_limits', {
+  /** The provider and the model, as in `openai:text-embedding-3-small`. */
+  key: text('key').primaryKey(),
+  /** When the calls made so far would end, if they were spread evenly at the limit. */
+  spent_until: timestamp('spent_until', { withTimezone: true }).notNull(),
+});
+
 export type CollectionRow = typeof collections.$inferSelect;
 export type CacheEntryRow = typeof cache_entries.$inferSelect;
 export type DocumentRow = typeof documents.$inferSelect;

@@ -260,6 +260,13 @@
       "when": 1798318289429,
       "tag": "0036_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798319391604,
+      "tag": "0037_provider_rate_limits",
+      "breakpoints": true
     }
   ]
 }

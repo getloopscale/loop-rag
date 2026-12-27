@@ -38,6 +38,7 @@ import type { Pool } from 'pg';
 import type { IngestStage } from './server/ingest/ingest-state-machine.js';
 import { selectEmbedder } from './server/providers/embedder-selection.js';
 import type { DrainLogger } from './server/queue/graceful-drain.js';
+import { createSharedTokenBucket } from './server/shared/shared-token-bucket.js';
 import { createTokenBucket, type TokenBucket } from './server/shared/token-bucket.js';
 import type { ExecuteStageFn, PipelineCtx } from './worker-types.js';
 
@@ -165,10 +166,13 @@ function rejectOnAbort(signal: AbortSignal, makeError: () => Error): { expired: 
 
 // ROADMAP-v8 M4 — exported so the worker can build ONE shared bucket at boot and inject it into
 // every per-job stage executor (keeping the embedding-rate ceiling shared, not multiplied per job).
-export function defaultBucket(env: NodeJS.ProcessEnv): TokenBucket {
+// With a pool the ceiling is shared by every worker too (#330).
+export function defaultBucket(env: NodeJS.ProcessEnv, pool?: Pick<Pool, 'query'>): TokenBucket {
   const ratePerMinute = parsePositiveEnv(env, 'LOOPRAG_EMBED_RPM', 3000);
   const burst = parsePositiveEnv(env, 'LOOPRAG_EMBED_BURST', 100);
-  return createTokenBucket({ ratePerMinute, burst });
+  return pool === undefined
+    ? createTokenBucket({ ratePerMinute, burst })
+    : createSharedTokenBucket({ pool, ratePerMinute, burst });
 }
 
 export function buildDefaultStageExecutor(

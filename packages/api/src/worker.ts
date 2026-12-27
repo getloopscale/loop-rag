@@ -912,7 +912,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   const { buildDefaultStageExecutor, defaultBucket } = await import('./worker-stage-executor.js');
   // ROADMAP-v8 M4 — ONE shared embedding-rate token bucket, built at boot and injected into every
   // per-job stage executor so the rate ceiling is shared (not multiplied per job — review CONC-M4-02).
-  const sharedTokenBucket = defaultBucket(deps.env);
+  // It counts in the database, so that several workers share it as well (#330).
+  const sharedTokenBucket = defaultBucket(deps.env, pool);
   // v9-M3 T3.1 — ONE breaker registry per worker process, built here at the composition
   // root and shared across per-job stage executors. Per-job registries would give each
   // job its own circuit, which could never accumulate enough failures to open.
