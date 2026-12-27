@@ -70,6 +70,7 @@ import { observability } from './middleware/observability.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { questionQuota } from './middleware/question-quota.js';
 import { requestBodyLimit } from './middleware/request-body-limit.js';
+import type { ServiceMetrics } from './metrics/service-metrics.js';
 import type { Originals } from './originals/originals.js';
 import { workspaceScope } from './middleware/workspace-scope.js';
 import { mapPgError } from './persistence/pg-error-http.js';
@@ -140,6 +141,8 @@ export interface CreateAppOptions {
    * OTel SDK is registered at deploy). Tests inject an in-memory tracer.
    */
   readonly tracer?: Tracer;
+  /** Measures every request (#425). */
+  readonly metrics?: Pick<ServiceMetrics, 'middleware'>;
   /** r4-api-observability: injectable structured logger (test seam). Default JSON→stdout. */
   readonly logger?: Logger;
   /**
@@ -552,6 +555,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // the production boot path (`server.ts` passes no logger) the recorder's sink was
   // `undefined` and every external-call outcome was counted in-process and then dropped.
   const logger: Logger = options.logger ?? createJsonLogger();
+  if (options.metrics !== undefined) app.use('*', options.metrics.middleware);
   app.use('*', requestId());
   app.use('*', observability({ logger, tracer }));
   // #321 — before auth and every handler, so no route buffers an unbounded body.

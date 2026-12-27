@@ -65,6 +65,7 @@ import {
   startIngestRecovery,
 } from './server/queue/ingest-recovery.js';
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
+import { createServiceMetrics, metricsPortFrom, serveMetrics } from './server/metrics/service-metrics.js';
 import { startMaintenance } from './server/queue/maintenance.js';
 import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
@@ -490,6 +491,8 @@ interface SetupWorkerDeps {
   readonly startHeartbeat?: () => { readonly stop: () => void };
   /** Starts what the worker does now and then across every workspace: the trash, the vector index and the original files. */
   readonly startMaintenance?: () => { readonly stop: () => void };
+  /** Publishes the size of the queues and the use of the heaviest workspaces (#425). */
+  readonly startMetrics?: () => { readonly stop: () => void };
   /** Starts the recovery of the documents that no job will finish (#347). It spans every workspace. */
   readonly startIngestRecovery?: () => { readonly stop: () => void };
 }
@@ -570,6 +573,7 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   const heartbeat = deps.startHeartbeat?.();
   const maintenance = deps.startMaintenance?.();
   const ingestRecovery = deps.startIngestRecovery?.();
+  const metrics = deps.startMetrics?.();
   const drain = deps.setupDrain ?? setupGracefulDrain;
   drain({
     drainables: [
@@ -601,6 +605,7 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
       async () => {
         await deps.queue.stop();
       },
+      ...(metrics === undefined ? [] : [(): Promise<void> => Promise.resolve(metrics.stop())]),
       // Before the pool closes, so that the last ping does not fail and log an outage.
       ...(heartbeat === undefined
         ? []
@@ -1211,6 +1216,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     warn: (msg: string): void => log.warn(msg),
     error: (msg: string): void => log.error(msg),
   };
+  const metricsPort = metricsPortFrom(deps.env);
   await setupWorker({
     pool,
     queue,
@@ -1235,6 +1241,14 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         info: (message) => log.info(`[worker] ${message}`),
         warn: (message) => log.warn(`[worker] ${message}`),
       }),
+    ...(metricsPort === undefined
+      ? {}
+      : {
+          startMetrics: () => {
+            const warn = (message: string): void => log.warn(`[worker] ${message}`);
+            return serveMetrics(createServiceMetrics({ pool, workspaces: true, warn }), { port: metricsPort, warn });
+          },
+        }),
     startHeartbeat: () =>
       startWorkerHeartbeat({
         file: workerHeartbeatFile(deps.env),
