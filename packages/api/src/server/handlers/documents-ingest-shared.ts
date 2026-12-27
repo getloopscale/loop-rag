@@ -16,6 +16,7 @@ import {
   resolveIngest,
   type DocumentVersionCreatedEmitter,
 } from '../ingest/resolve-ingest.js';
+import type { Originals } from '../originals/originals.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 import type { CreateDocumentInput, DocumentsRepository } from '../store/documents-store.js';
 import type { TrashRepository } from '../store/trash.js';
@@ -63,6 +64,8 @@ export interface DocumentsRoutesDeps {
    * cache epoch (the corpus shrank → prior cached answers may be stale).
    * Fail-soft: a bump failure never blocks the delete. */
   readonly collectionsRepo?: CollectionsRepository;
+  /** Keeps the uploaded files (#423). Without it only their text is kept. */
+  readonly originals?: Originals | undefined;
   /** Where a deleted wiki page goes (#345). Without it every deletion is final. */
   readonly trash?: Pick<TrashRepository, 'deletePage'> | undefined;
   /** The pages with their stored links. Without it the links are read from every text. */
@@ -162,6 +165,7 @@ export async function createOrReturnCached(
   queue: PgBoss | undefined,
   afterCreate?: (documentId: string) => Promise<void>,
   emitVersionCreated?: DocumentVersionCreatedEmitter,
+  originals?: Originals,
 ): Promise<Response> {
   const outcome = await resolveIngest(
     { repository, queue, afterCreate, emitVersionCreated },
@@ -170,6 +174,10 @@ export async function createOrReturnCached(
   );
   switch (outcome.kind) {
     case 'cached':
+      // The same text was sent before, maybe when no storage was set.
+      if (input.original_id !== undefined && outcome.document.sha256_hash === input.sha256_hash) {
+        await originals?.attachIfNone(workspaceId, outcome.document.id, input.original_id);
+      }
       c.header('X-Idempotent', outcome.idempotentHeader);
       return c.json(outcome.document, 200);
     case 'version_bumped':

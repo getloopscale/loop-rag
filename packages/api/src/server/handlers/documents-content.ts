@@ -8,21 +8,15 @@ import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import type { Pipeline } from 'looprag-core/pipeline';
 import type PgBoss from 'pg-boss';
 
-import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
-import { FileParseError, fileToChunks, fileToText, isHiResMime, isSupportedMime, mimeToContentType } from '../ingest/file-to-text.js';
-import { detectPdfOcrGap } from '../ingest/ocr-gap.js';
+import type { ElementIngestDeps } from '../ingest/element-ingest.js';
+import { isSupportedMime } from '../ingest/file-to-text.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
+import type { Originals } from '../originals/originals.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 
-import {
-  MAX_RAW_CONTENT_BYTES,
-  documentConflict,
-  documentDeleting,
-  enqueueFreshIngestJob,
-  observedJobId,
-  reingestMetadata,
-  tryCancelActiveJob,
-} from './_internal/helpers.js';
+import { MAX_RAW_CONTENT_BYTES, documentDeleting } from './_internal/helpers.js';
+import { keepOriginal } from './_internal/keep-original.js';
+import { replaceWithFile } from './_internal/replace-with-file.js';
 import { resolveIngestMode } from './documents.js';
 const SUMMARY_MAX_CHARS = 50_000; // EC-2: truncate before LLM prompt
 
@@ -32,6 +26,8 @@ export interface DocumentsContentDeps {
   readonly queue?: PgBoss | undefined;
   /** r4-api-elements T4.2: re-extract elements on PUT /file content replacement. */
   readonly elementIngest?: ElementIngestDeps | undefined;
+  /** Keeps the uploaded files (#423). Without it only their text is kept. */
+  readonly originals?: Originals | undefined;
 }
 
 // r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route defs.
@@ -167,84 +163,9 @@ export function registerDocumentsContentRoutes(
     if (ingestMode === null) {
       return c.json({ error: 'invalid_ingest_mode', detail: 'ingest_mode must be fast or hi_res' }, 422);
     }
-    let content: string;
-    let loadedChunksJson: string | undefined;
-    try {
-      if (ingestMode === 'hi_res' && isHiResMime(mime)) {
-        const chunks = await fileToChunks(buf, mime, file.name);
-        content = chunks.map((ch) => ch.text).join('\n');
-        loadedChunksJson = JSON.stringify(chunks);
-      } else {
-        content = await fileToText(buf, mime, file.name);
-      }
-    } catch (err) {
-      if (err instanceof FileParseError) {
-        return c.json({ error: 'file_parse_error', detail: err.message }, 422);
-      }
-      throw err;
-    }
-
-    // Issue #76: optimistic compare-and-set at #71/#74 parity. Write ONLY while
-    // the row still matches the (status, job_id) observed above — a concurrent
-    // re-ingest that already flipped the row loses the CAS and gets 409 (never
-    // double-enqueues / clobbers job_id). #74 CONC-01: the reset clears job_id so
-    // a stale in-flight worker cannot mistake the re-ingested doc for its own.
-    // #103 — flag image-only / scanned PDFs (fail-soft). Build the metadata then set
-    // `ocr_gap` server-authoritatively: clear any stale flag first so a re-ingest that
-    // now yields text drops the flag; set it only on a fresh detection.
-    const nextMetadata = reingestMetadata(doc.metadata, {
-      raw_content: content,
-      content_type: mimeToContentType(mime),
-      ingest_mode: ingestMode,
-      // hi_res re-ingest carries structured chunks for the worker to replay; fast clears any stale set.
-      loaded_chunks: loadedChunksJson ?? '',
-    });
-    delete nextMetadata['ocr_gap'];
-    if (await detectPdfOcrGap({ mime, buf, text: content })) {
-      nextMetadata['ocr_gap'] = true;
-      // eslint-disable-next-line no-console -- structured stderr signal; the gap must not be silent
-      console.error(
-        `[ingest] ocr_gap detected (${file.name}): image-only PDF — body not extracted; enable docling-OCR (LOOPRAG_DOCLING_URL + ingest_mode=hi_res) to OCR it`,
-      );
-    }
-
-    const outcome = await deps.repository.updateIfUnchanged(
-      getPrincipal(c).workspaceId,
-      id,
-      // ROADMAP-v2 M0 — re-derive modality from the re-uploaded file's MIME so a
-      // file re-ingest re-tags chunks (image↔text) instead of keeping the stale value.
-      { status: 'pending', bump_version: true, metadata: nextMetadata },
-      { status: doc.status, jobId: observedJobId(doc.metadata), version: doc.version },
+    const uploaded = { bytes: buf, mime, name: file.name };
+    return replaceWithFile(c, { ...deps, queue: deps.queue }, doc, uploaded, ingestMode, () =>
+      keepOriginal(c, deps.originals, getPrincipal(c).workspaceId, uploaded),
     );
-    if (outcome.outcome === 'not_found') return c.json({ error: 'document_not_found', id }, 404);
-    if (outcome.outcome === 'conflict') return documentConflict(c, id);
-
-    // EC-3: best-effort cancel the (now-confirmed-current) active job.
-    await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
-    // Issue #74/#76: always enqueue exactly one fresh job (shared helper).
-    await enqueueFreshIngestJob(c, deps.repository, deps.queue, id);
-    // r4-api-elements T4.2: replace stale elements with a fresh extraction over
-    // the new file (PDF → bbox from the buffer; other formats → char_index text).
-    // Best-effort (D4): never turn the 202 into a 500.
-    const ei = deps.elementIngest;
-    if (ei !== undefined) {
-      try {
-        await ei.repository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
-        // multipart content is flattened to text by fileToText above; extract
-        // char_index over it (PDF bbox-via-ingest deferred — same unpdf worker
-        // conflict as the create path; backlog r4-api-elements-pdf-bbox-ingest-unpdf-worker).
-        await ingestElements(ei, {
-          documentId: id,
-          workspaceId: getPrincipal(c).workspaceId,
-          collectionId: doc.collection_id,
-          content,
-          format: 'text',
-        });
-      } catch (err) {
-        (ei.logger ?? console).warn?.(`[element-ingest] PUT /file reextract failed for ${id}: ${String(err)}`);
-      }
-    }
-    const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
-    return c.json(updated, 202);
   });
 }

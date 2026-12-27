@@ -106,6 +106,17 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # A server that speaks S3, for the uploaded files. Its image has no shell for a health check, so
+      # the test that needs it waits for it.
+      storage:
+        image: versity/versitygw:v1.10.0@sha256:89cad13cc981986ee284cbafea4613f9533ce6fd5f37a2c96c4c4fb8adb3a316
+        env:
+          ROOT_ACCESS_KEY_ID: test-access
+          ROOT_SECRET_ACCESS_KEY: test-secret
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /tmp
+        ports:
+          - 7070
 
     env:
       # Fail loud (issue #73) — a required lane that cannot reach the DB must be
@@ -122,7 +133,9 @@ jobs:
           persist-credentials: false
 
       - name: Resolve Postgres URI (dynamic host port — shared self-hosted host)
-        run: echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+        run: |
+          echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+          echo "LOOPRAG_TEST_S3_ENDPOINT=http://localhost:${{ job.services.storage.ports['7070'] }}" >> "$GITHUB_ENV"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v4.4.0
@@ -202,6 +215,17 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # A server that speaks S3, for the uploaded files. Its image has no shell for a health check, so
+      # the test that needs it waits for it.
+      storage:
+        image: versity/versitygw:v1.10.0@sha256:89cad13cc981986ee284cbafea4613f9533ce6fd5f37a2c96c4c4fb8adb3a316
+        env:
+          ROOT_ACCESS_KEY_ID: test-access
+          ROOT_SECRET_ACCESS_KEY: test-secret
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /tmp
+        ports:
+          - 7070
 
     env:
       REQUIRE_INTEGRATION: "true"
@@ -219,7 +243,9 @@ jobs:
           persist-credentials: false
 
       - name: Resolve Postgres URI (dynamic host port)
-        run: echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+        run: |
+          echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+          echo "LOOPRAG_TEST_S3_ENDPOINT=http://localhost:${{ job.services.storage.ports['7070'] }}" >> "$GITHUB_ENV"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v4.4.0

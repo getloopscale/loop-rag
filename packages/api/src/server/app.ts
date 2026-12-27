@@ -57,6 +57,7 @@ import { registerElementsRoutes } from './handlers/elements.js';
 import { registerGraphRoutes } from './handlers/graph.js';
 import { registerHealthzRoute, registerReadyzRoute } from './handlers/healthz.js';
 import { registerMembersRoutes } from './handlers/members.js';
+import { registerOriginalsRoutes } from './handlers/originals.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
 import { registerSearchRoutes } from './handlers/search.js';
 import { registerVersionRoute } from './handlers/version.js';
@@ -67,6 +68,7 @@ import { bearerAuth } from './middleware/auth.js';
 import { observability } from './middleware/observability.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { requestBodyLimit } from './middleware/request-body-limit.js';
+import type { Originals } from './originals/originals.js';
 import { workspaceScope } from './middleware/workspace-scope.js';
 import { mapPgError } from './persistence/pg-error-http.js';
 import { resolveAnalyticsSink } from './providers/analytics-selection.js';
@@ -201,6 +203,8 @@ export interface CreateAppOptions {
    * Lifecycle owned by the caller (per ADR D2).
    */
   readonly queue?: PgBoss;
+  /** Keeps the uploaded files (#423). Without it only their text is kept. */
+  readonly originals?: Originals | undefined;
   /**
    * F-arch-10 fix: thread the documents-handler test seams (fetcher +
    * dnsResolver) through composition root so production callers can
@@ -655,6 +659,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     // M9: bump the collection epoch on document delete (corpus shrink).
     collectionsRepo,
     ...(trash === undefined ? {} : { trash }),
+    originals: options.originals,
   };
   if (options.queue !== undefined) {
     const versionCreatedQueue = options.queue;
@@ -832,6 +837,13 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     queue: options.queue,
     // r4-api-elements T4.2: re-extract elements on PUT /file content replacement.
     elementIngest: { repository: elementsRepo },
+    originals: options.originals,
+  });
+  registerOriginalsRoutes(app, {
+    repository: documentsRepo,
+    queue: options.queue,
+    elementIngest: { repository: elementsRepo },
+    originals: options.originals,
   });
 
   return app;

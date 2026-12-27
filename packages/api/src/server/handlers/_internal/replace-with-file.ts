@@ -1,0 +1,64 @@
+/** Gives a document the text of a file, and indexes it again. */
+import type { Context } from 'hono';
+import type PgBoss from 'pg-boss';
+
+import type { ElementIngestDeps } from '../../ingest/element-ingest.js';
+import { extractFile, type ExtractedFile } from '../../ingest/extract-file.js';
+import { FileParseError } from '../../ingest/file-to-text.js';
+import type { UploadedFile } from '../../originals/originals.js';
+import type { Document, DocumentsRepository } from '../../store/documents-store.js';
+import { notFound, reextractElements } from '../documents-ingest-shared.js';
+
+import { documentConflict, enqueueFreshIngestJob, observedJobId, reingestMetadata, tryCancelActiveJob } from './helpers.js';
+
+export interface ReplaceWithFileDeps {
+  readonly repository: DocumentsRepository;
+  readonly queue: PgBoss;
+  readonly elementIngest?: ElementIngestDeps | undefined;
+}
+
+/** `original` runs once the file is known to be readable, and gives the id of the stored file. */
+export async function replaceWithFile(
+  c: Context,
+  { repository, queue, elementIngest }: ReplaceWithFileDeps,
+  doc: Document,
+  file: UploadedFile,
+  mode: string,
+  original: () => Promise<string | undefined | Response>,
+): Promise<Response> {
+  let extracted: ExtractedFile;
+  try {
+    extracted = await extractFile({ bytes: Buffer.from(file.bytes), mime: file.mime, name: file.name, mode });
+  } catch (err) {
+    if (err instanceof FileParseError) return c.json({ error: 'file_parse_error', detail: err.message }, 422);
+    throw err;
+  }
+  const originalId = await original();
+  if (originalId instanceof Response) return originalId;
+
+  // Issue #76: write only while the row is as it was read. A new text that got there first wins, and
+  // this request gets a 409. The passages of the mode before are cleared with an empty value.
+  const { content, metadata } = extracted;
+  const outcome = await repository.updateIfUnchanged(
+    doc.workspace_id,
+    doc.id,
+    {
+      status: 'pending',
+      bump_version: true,
+      metadata: { ...reingestMetadata(doc.metadata, { raw_content: content, loaded_chunks: '' }), ...metadata },
+      ...(originalId === undefined ? {} : { original_id: originalId }),
+    },
+    { status: doc.status, jobId: observedJobId(doc.metadata), version: doc.version },
+  );
+  if (outcome.outcome === 'not_found') return notFound(c, doc.id);
+  if (outcome.outcome === 'conflict') return documentConflict(c, doc.id);
+
+  // A job that could not be cancelled finds the document at another version and stops (#74).
+  await tryCancelActiveJob(doc.status, doc.metadata, queue);
+  await enqueueFreshIngestJob(c, repository, queue, doc.id);
+  await reextractElements(
+    { repository, ...(elementIngest === undefined ? {} : { elementIngest }) },
+    doc.workspace_id, doc.id, doc.collection_id, content, 'text',
+  );
+  return c.json(await repository.get(doc.workspace_id, doc.id), 202);
+}

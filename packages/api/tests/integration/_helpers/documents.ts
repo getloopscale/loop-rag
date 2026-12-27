@@ -77,8 +77,9 @@ export async function createWorkspaceClient(
   return async (method, path, body, headers = {}) => {
     const res = await app.request(path, {
       method,
-      headers: { 'content-type': 'application/json', authorization: 'Bearer test', ...headers },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      // `fetch` writes the content type of a form, which has the boundary of its parts.
+      headers: { ...(body instanceof FormData ? {} : { 'content-type': 'application/json' }), authorization: 'Bearer test', ...headers },
+      ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
     });
     const text = await res.text();
     return {

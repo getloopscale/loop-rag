@@ -73,6 +73,8 @@ export interface CreateDocumentInput {
   readonly metadata?: Record<string, unknown>;
   /** Who wrote the text. Recorded in the history of a wiki page. */
   readonly author?: Author;
+  /** The uploaded file the text came from, as `Originals.keep` returned it. */
+  readonly original_id?: string;
 }
 
 export interface UpdateDocumentInput {
@@ -89,6 +91,8 @@ export interface UpdateDocumentInput {
   readonly bump_version?: boolean;
   /** Who wrote the text of a new version. Recorded in the history of a wiki page. */
   readonly author?: Author;
+  /** The file the text of a new version came from. A new text without it lets go of the file. */
+  readonly original_id?: string;
   /** Keeps the version before and the new one apart from the saves around them, as a restore needs. */
   readonly separate_version?: boolean;
 }

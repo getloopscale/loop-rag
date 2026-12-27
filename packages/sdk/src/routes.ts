@@ -32,6 +32,8 @@ export const ROUTES: readonly RouteEntry[] = [
   { method: 'patch', path: '/v1/documents/{id}', handler: 'documents.updateMetadata' },
   { method: 'delete', path: '/v1/documents/{id}', handler: 'documents.del' },
   { method: 'post', path: '/v1/documents/{id}/retry', handler: 'documents.retry' },
+  { method: 'get', path: '/v1/documents/{id}/original', handler: 'documents.original' },
+  { method: 'post', path: '/v1/documents/{id}/reprocess', handler: 'documents.reprocess' },
   { method: 'put', path: '/v1/documents/{id}/raw', handler: 'documents.updateRaw' },
   { method: 'put', path: '/v1/documents/{id}/url', handler: 'documents.updateFromUrl' },
   // documents-content (3)

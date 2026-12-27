@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { startWorkerHeartbeat, type WorkerHeartbeat } from './worker-heartbeat.js';
 
@@ -10,7 +10,7 @@ describe('startWorkerHeartbeat', () => {
   let directory: string;
   let file: string;
   let heartbeat: WorkerHeartbeat | undefined;
-  const warn = vi.fn<(message: string) => void>();
+  let warn: Mock<(message: string) => void>;
 
   const start = (ping: () => Promise<unknown>): void => {
     heartbeat = startWorkerHeartbeat({ file, ping, warn, intervalMs: 5 });
@@ -23,7 +23,8 @@ describe('startWorkerHeartbeat', () => {
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), 'heartbeat-'));
     file = join(directory, 'alive');
-    warn.mockClear();
+    // A new one each time: a write of the test before can still fail, because its folder is gone.
+    warn = vi.fn();
   });
   afterEach(() => {
     heartbeat?.stop();

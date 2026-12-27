@@ -44,6 +44,8 @@ const ALL_V1_ROUTES: readonly (readonly [string, string])[] = [
   ['patch', '/v1/documents/{id}'],
   ['delete', '/v1/documents/{id}'],
   ['post', '/v1/documents/{id}/retry'],
+  ['get', '/v1/documents/{id}/original'],
+  ['post', '/v1/documents/{id}/reprocess'],
   ['put', '/v1/documents/{id}/raw'],
   ['put', '/v1/documents/{id}/url'],
   // documents-content (3)

@@ -54,6 +54,7 @@ import {
   type IngestStage,
 } from './server/ingest/ingest-state-machine.js';
 import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
+import { originalStorageFrom } from './server/originals/original-storage.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { type IngestJobData, parseIngestConcurrency, reachTurn } from './server/queue/ingest-jobs.js';
@@ -64,8 +65,7 @@ import {
   startIngestRecovery,
 } from './server/queue/ingest-recovery.js';
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
-import { startTrashPurge } from './server/queue/trash-purge.js';
-import { startVectorIndexing } from './server/queue/vector-index.js';
+import { startMaintenance } from './server/queue/maintenance.js';
 import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
@@ -488,10 +488,8 @@ interface SetupWorkerDeps {
   readonly startWebhooks?: () => Promise<{ readonly stop: () => void }>;
   /** Starts the sign of life the health check reads (#420). Called once the consumers are registered. */
   readonly startHeartbeat?: () => { readonly stop: () => void };
-  /** Starts the removal of what has been in the trash for too long (#345). It spans every workspace. */
-  readonly startTrashPurge?: () => { readonly stop: () => void };
-  /** Starts adding the passages of large workspaces to the vector index (#217). It spans every workspace. */
-  readonly startVectorIndexing?: () => { readonly stop: () => void };
+  /** Starts what the worker does now and then across every workspace: the trash, the vector index and the original files. */
+  readonly startMaintenance?: () => { readonly stop: () => void };
   /** Starts the recovery of the documents that no job will finish (#347). It spans every workspace. */
   readonly startIngestRecovery?: () => { readonly stop: () => void };
 }
@@ -570,8 +568,7 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   // equivalent at the same cost and clearer at the call site.
   const webhooks = deps.startWebhooks === undefined ? undefined : await deps.startWebhooks();
   const heartbeat = deps.startHeartbeat?.();
-  const trashPurge = deps.startTrashPurge?.();
-  const vectorIndexing = deps.startVectorIndexing?.();
+  const maintenance = deps.startMaintenance?.();
   const ingestRecovery = deps.startIngestRecovery?.();
   const drain = deps.setupDrain ?? setupGracefulDrain;
   drain({
@@ -593,19 +590,11 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
               return Promise.resolve();
             },
           ]),
-      ...(vectorIndexing === undefined
+      ...(maintenance === undefined
         ? []
         : [
             (): Promise<void> => {
-              vectorIndexing.stop();
-              return Promise.resolve();
-            },
-          ]),
-      ...(trashPurge === undefined
-        ? []
-        : [
-            (): Promise<void> => {
-              trashPurge.stop();
+              maintenance.stop();
               return Promise.resolve();
             },
           ]),
@@ -1239,15 +1228,10 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         info: (message) => log.info(`[worker] ${message}`),
         warn: (message) => log.warn(`[worker] ${message}`),
       }),
-    startVectorIndexing: () =>
-      startVectorIndexing({
+    startMaintenance: () =>
+      startMaintenance({
         pool,
-        info: (message) => log.info(`[worker] ${message}`),
-        warn: (message) => log.warn(`[worker] ${message}`),
-      }),
-    startTrashPurge: () =>
-      startTrashPurge({
-        pool,
+        originalStorage: originalStorageFrom(deps.env),
         info: (message) => log.info(`[worker] ${message}`),
         warn: (message) => log.warn(`[worker] ${message}`),
       }),
