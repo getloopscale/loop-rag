@@ -60,6 +60,7 @@ import { registerMembersRoutes } from './handlers/members.js';
 import { registerOriginalsRoutes } from './handlers/originals.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
 import { registerSearchRoutes } from './handlers/search.js';
+import { registerUsageRoutes } from './handlers/usage.js';
 import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import { registerTrashRoutes } from './handlers/trash.js';
@@ -67,6 +68,7 @@ import { registerWikiVersionsRoutes } from './handlers/wiki-versions.js';
 import { bearerAuth } from './middleware/auth.js';
 import { observability } from './middleware/observability.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
+import { questionQuota } from './middleware/question-quota.js';
 import { requestBodyLimit } from './middleware/request-body-limit.js';
 import type { Originals } from './originals/originals.js';
 import { workspaceScope } from './middleware/workspace-scope.js';
@@ -119,6 +121,7 @@ import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import { createPostgresTrashRepository } from './store/trash.js';
 import { createWikiPagesReader } from './store/wiki-pages.js';
+import { createPostgresWorkspaceUsage, limitsFromEnv, QuotaExceededError } from './store/workspace-usage.js';
 import { createWorkspaceSearch } from './store/workspace-search.js';
 import type { DnsResolver } from './webhooks/url-safety.js';
 import { enqueueWebhookDelivery } from './webhooks/webhook-enqueuer.js';
@@ -509,6 +512,9 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // — this is a complement, not a replacement. Non-PG / unmapped errors are
   // re-thrown to Hono's default 500 (behavior unchanged for them).
   app.onError((err, c) => {
+    if (err instanceof QuotaExceededError) {
+      return c.json({ error: 'quota_exceeded', message: err.message, limit: err.limit, max: err.max, used: err.used }, 403);
+    }
     const mapped = mapPgError(err);
     if (mapped === null) {
       // Preserve Hono's built-in HTTPException handling (its own getResponse),
@@ -615,6 +621,9 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       logger,
     }),
   );
+  const usage = options.pool === undefined ? undefined : createPostgresWorkspaceUsage(options.pool, limitsFromEnv(process.env));
+  if (usage !== undefined) app.use('/v1/*', questionQuota(usage));
+  registerUsageRoutes(app, usage);
 
   // R4.1.6 T5.1: pass webhookDeps when queue is present so collection handlers
   // emit collection.created / collection.updated / collection.deleted events.

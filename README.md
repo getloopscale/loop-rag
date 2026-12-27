@@ -265,10 +265,24 @@ LoopRag stores the text of a file and drops the file. To keep it too, give the s
 
 The files that a connector brings are not kept: they are still where the connector found them.
 
+### Limits of a workspace
+
+A workspace has no limit until you set one. These give the same limit to every workspace, on the server and on the worker:
+
+| Variable | What it limits |
+| --- | --- |
+| `LOOPRAG_MAX_DOCUMENTS` | Documents and wiki pages outside the trash. |
+| `LOOPRAG_MAX_STORED_BYTES` | Bytes of the texts, with every version of the pages, and of the uploaded files. The trash counts. |
+| `LOOPRAG_MAX_QUESTIONS_PER_MONTH` | Requests to `/v1/answers` and `/v1/answers/stream` since the start of the month in UTC, the ones that fail too. |
+
+`PUT /v1/admin/workspaces/{id}/limits`, with a `rag:platform-admin` key, gives one workspace its own: `{ "documents": 5000, "stored_bytes": null }`. `null` goes back to the variable, and a limit that is left out stays as it is.
+
+At a limit the API answers `403` with `error: "quota_exceeded"`, the limit and the use, and stores nothing. Reading, searching and deleting go on. `GET /v1/usage` shows the use and the limits of the caller's workspace.
+
 ## REST API
 
 Built on [Hono](https://hono.dev) with an auto-generated [OpenAPI 3.1](https://www.openapis.org/)
-spec at `GET /v1/openapi.json`. **70 routes** under `/v1`, plus `/v1/healthz` and `/v1/version`.
+spec at `GET /v1/openapi.json`. **72 routes** under `/v1`, plus `/v1/healthz` and `/v1/version`.
 
 <details open>
 <summary><b>Collections</b> — isolated document namespaces</summary>
@@ -384,6 +398,8 @@ dead-lettered after the retry budget.
 | `PATCH` `DELETE` | `/v1/members/:user_id` | Change role / remove |
 | `POST` `GET` `DELETE` | `/v1/admin/keys` · `/:id` · `/:id/rotate` | Platform-edge key lifecycle |
 | `GET` | `/v1/analytics` | Aggregate query metrics (`?since=`, default 7d) |
+| `GET` | `/v1/usage` | What the workspace stores and asks, and its limits |
+| `PUT` | `/v1/admin/workspaces/:id/limits` | Set the limits of a workspace |
 
 A workspace always retains **at least one owner** — removing or demoting the last one returns 409.
 Analytics stores **no raw query text**: it returns volume, p50/p95 latency, empty-retrieval rate,

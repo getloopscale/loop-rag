@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   customType,
   foreignKey,
   halfvec,
@@ -381,6 +382,33 @@ export const original_files = pgTable(
       foreignColumns: [documents.workspace_id, documents.id],
     }).onDelete('set null'),
   }),
+);
+
+/**
+ * What each workspace stores, and its limits (#424). Triggers of the migration keep `documents` and
+ * `stored_bytes` in step with every write, whoever makes it. A null limit stands for the one of the
+ * service. As in `rate_limit_counts`, no foreign key: limits can be set before the workspace exists.
+ */
+export const workspace_usage = pgTable('workspace_usage', {
+  workspace_id: text('workspace_id').primaryKey(),
+  /** Outside the trash. */
+  documents: bigint('documents', { mode: 'number' }).notNull().default(0),
+  /** The texts, with every version of the pages, and the uploaded files. The trash counts. */
+  stored_bytes: bigint('stored_bytes', { mode: 'number' }).notNull().default(0),
+  max_documents: bigint('max_documents', { mode: 'number' }),
+  max_stored_bytes: bigint('max_stored_bytes', { mode: 'number' }),
+  max_questions_per_month: bigint('max_questions_per_month', { mode: 'number' }),
+});
+
+/** How many questions each workspace asked in each month, in UTC (#424). */
+export const workspace_questions = pgTable(
+  'workspace_questions',
+  {
+    workspace_id: text('workspace_id').notNull(),
+    month: date('month').notNull(),
+    questions: bigint('questions', { mode: 'number' }).notNull(),
+  },
+  (table) => ({ pk: primaryKey({ columns: [table.workspace_id, table.month] }) }),
 );
 
 /**

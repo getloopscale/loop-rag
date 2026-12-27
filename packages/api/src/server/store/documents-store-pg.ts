@@ -56,6 +56,7 @@ import {
   type UpdateIfUnchangedOutcome,
 } from './documents-store.js';
 import { continuesEdit, type Author } from './page-versions.js';
+import { type Limits, limitsFromEnv, withinLimits } from './workspace-usage.js';
 
 const ID_PREFIX = 'doc_';
 
@@ -232,17 +233,26 @@ async function keepUnrecordedVersion(tx: Pick<NodePgDatabase, 'insert'>, page: D
   });
 }
 
-export function createPostgresDocumentsRepository(pool: Pool): DocumentsRepository {
+export function createPostgresDocumentsRepository(
+  pool: Pool,
+  limits: Limits = limitsFromEnv(process.env),
+): DocumentsRepository {
   const db = drizzle(pool);
 
-  /** A transaction that also takes the queries of the queue. */
+  /** A transaction that also takes the queries of the queue, and holds the write to the limits of the workspace. */
   const inTransaction = async <T>(
+    workspaceId: string,
     work: (tx: Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>, sql: TransactionSql) => Promise<T>,
   ): Promise<T> => {
     const client = await pool.connect();
     try {
       return await drizzle(client).transaction((tx) =>
-        work(tx, { executeSql: (text, values) => client.query<Record<string, unknown>>(text, values) }),
+        withinLimits(
+          (text, values) => client.query<Record<string, unknown>>(text, values),
+          workspaceId,
+          limits,
+          () => work(tx, { executeSql: (text, values) => client.query<Record<string, unknown>>(text, values) }),
+        ),
       );
     } finally {
       client.release();
@@ -337,7 +347,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // it would tell the caller that another workspace already holds this text (#341).
       // The lock keeps the collection out of the trash until the document is in it, so that they go together.
       const id = `${ID_PREFIX}${createId()}`;
-      return inTransaction(async (tx, transactionSql) => {
+      return inTransaction(workspaceId, async (tx, transactionSql) => {
         const owned = await tx
           .select({ id: collections.id })
           .from(collections)
@@ -489,7 +499,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // state and returns `conflict` instead of clobbering. The write
       // never spans the multi-second URL fetch: the caller fetches FIRST, then
       // calls this with the state it observed pre-fetch.
-      return db.transaction(async (tx) => {
+      const write = async (tx: Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>): Promise<UpdateIfUnchangedOutcome> => {
         const existing = await lockOne(tx, workspaceId, id);
         if (existing === undefined) return { outcome: 'not_found' };
         if (!isExpectedState(existing, expected)) return { outcome: 'conflict' };
@@ -500,7 +510,9 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
 
         const updated = await applyUpdate(tx, existing, input);
         return updated === undefined ? { outcome: 'conflict' } : { outcome: 'updated', document: updated };
-      });
+      };
+      // Only a new text can store more. The changes of status are many, and are not checked.
+      return input.bump_version === true ? inTransaction(workspaceId, write) : db.transaction(write);
     },
 
     async delete(workspaceId: string, id: string): Promise<boolean> {
@@ -619,7 +631,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // re-ingests on the same row (mirrors `update`); the counter is bumped
       // via `version + 1` so a lost update cannot skip a revision. Status resets
       // to 'pending' so the worker re-processes the new content.
-      return db.transaction(async (tx) => {
+      return inTransaction(workspaceId, async (tx) => {
         const existing = await lockOne(tx, workspaceId, id);
         if (existing === undefined) return undefined;
         const metadata = input.metadata ?? existing.metadata;

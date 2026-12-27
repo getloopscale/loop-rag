@@ -11,6 +11,8 @@ import { createHash } from 'node:crypto';
 import { createId } from '@paralleldrive/cuid2';
 import type { Pool } from 'pg';
 
+import { type Limits, limitsFromEnv, withinLimits } from '../store/workspace-usage.js';
+
 import type { OriginalStorage } from './original-storage.js';
 
 /** An upload that is still running has a row without a document too. */
@@ -52,15 +54,32 @@ export interface Originals {
 
 const keyOf = (workspaceId: string, id: string): string => `${workspaceId}/${id}`;
 
-export function createOriginals(pool: Pick<Pool, 'query'>, storage: OriginalStorage): Originals {
+export function createOriginals(
+  pool: Pick<Pool, 'query' | 'connect'>,
+  storage: OriginalStorage,
+  limits: Limits = limitsFromEnv(process.env),
+): Originals {
   return {
     async keep(workspaceId, { bytes, mime, name }) {
       const id = `orig_${createId()}`;
       const sha256 = createHash('sha256').update(bytes).digest('hex');
-      await pool.query(
-        `INSERT INTO original_files (workspace_id, id, name, mime, size_bytes, sha256) VALUES ($1, $2, $3, $4, $5, $6)`,
-        [workspaceId, id, name, mime, bytes.byteLength, sha256],
-      );
+      const client = await pool.connect();
+      const sql = (text: string, values: unknown[]): Promise<{ rows: unknown[] }> => client.query(text, values);
+      try {
+        await client.query('BEGIN');
+        await withinLimits(sql, workspaceId, limits, () =>
+          sql(
+            `INSERT INTO original_files (workspace_id, id, name, mime, size_bytes, sha256) VALUES ($1, $2, $3, $4, $5, $6)`,
+            [workspaceId, id, name, mime, bytes.byteLength, sha256],
+          ),
+        );
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
       try {
         await storage.put(keyOf(workspaceId, id), bytes, { mime, sha256 });
       } catch (error) {
