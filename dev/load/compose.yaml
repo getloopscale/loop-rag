@@ -1,10 +1,21 @@
 # Several workers and one source of load, on top of dev/isolation/compose.yaml. Used by run.sh.
 services:
   pgvector:
-    shm_size: 1gb
+    shm_size: ${LOAD_PG_SHM:-1gb}
+    # The defaults of PostgreSQL, unless the machine is larger.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${LOAD_PG_SHARED_BUFFERS:-128MB}
+      - -c
+      - effective_cache_size=${LOAD_PG_CACHE:-4GB}
+      - -c
+      - maintenance_work_mem=${LOAD_PG_MAINTENANCE_MEM:-64MB}
+      - -c
+      - max_wal_size=${LOAD_PG_MAX_WAL:-1GB}
   api:
     environment:
-      LOOPRAG_RATE_LIMIT_RPM: 1000000
+      LOOPRAG_RATE_LIMIT_RPM: ${LOAD_RATE_LIMIT_RPM-1000000}
   worker:
     environment:
       LOOPRAG_EMBED_RPM: ${LOOPRAG_EMBED_RPM:-900}
@@ -40,6 +51,26 @@ services:
       DATABASE_URL: postgresql://looprag:looprag@pgvector:5432/looprag
       SEARCH_SCALE: ${SEARCH_SCALE:-1}
     command: ["node_modules/.bin/tsx", "/load/search.mts"]
+    volumes: ["./dev/load:/load:ro"]
+    healthcheck:
+      disable: true
+  capacity:
+    image: looprag:isolation
+    pull_policy: never
+    profiles: [load]
+    environment:
+      LOOPRAG_URL: http://api:8787
+      LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: isolation-bootstrap
+      DATABASE_URL: postgresql://looprag:looprag@pgvector:5432/${CAPACITY_DATABASE:-looprag}
+      EMBEDDING_MODEL: text-embedding-3-small
+      MODEL_PROVIDER_LATENCY_MS: 300
+      CAPACITY_SCALE: ${CAPACITY_SCALE:-0.02}
+      CAPACITY_CONNECTIONS: ${CAPACITY_CONNECTIONS:-4}
+      CAPACITY_MINUTES: ${CAPACITY_MINUTES:-5}
+      CAPACITY_REQUESTS_PER_SECOND: ${CAPACITY_REQUESTS_PER_SECOND:-25}
+      CAPACITY_ABUSE_PER_SECOND: ${CAPACITY_ABUSE_PER_SECOND:-25}
+    entrypoint: ["node_modules/.bin/tsx", "/load/capacity.mts"]
+    command: ["load"]
     volumes: ["./dev/load:/load:ro"]
     healthcheck:
       disable: true
