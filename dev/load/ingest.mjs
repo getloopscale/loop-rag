@@ -149,14 +149,16 @@ for (let first = 0, last = 0; last < calls.length; last += 1) {
 check('the workers together stay within the limit of the provider', most <= LIMIT, `at most ${most} calls in a minute, limit ${LIMIT}, ${calls.length} calls in all`);
 
 // 4. A worker dies with documents in its hands.
-const crashing = Promise.all(Array.from({ length: 300 }, (_, i) => importFile(importer, `crash-${i}`)));
+console.log('pause the workers now');
+await sleep(10_000);
+await Promise.all(Array.from({ length: 300 }, (_, i) => importFile(importer, `crash-${i}`)));
+console.log('let the workers go on');
 const crashAt = Date.now();
 while ((await countOf(`SELECT count(*) AS n FROM documents WHERE status = 'processing'`)) < 8) {
   assert.ok(Date.now() - crashAt < 60_000, 'the workers never had eight documents in their hands');
   await sleep(20);
 }
 console.log('kill a worker now');
-await crashing;
 const done = await waitUntilDone(240);
 const failed = await countOf(`SELECT count(*) AS n FROM documents WHERE status = 'failed'`);
 const recovered = await countOf(`SELECT count(*) AS n FROM pgboss.job WHERE data ? 'recovery'`);

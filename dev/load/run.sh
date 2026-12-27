@@ -21,14 +21,25 @@ trap finish EXIT
 
 compose build migrate
 compose up --detach --wait --scale worker=4 api worker model-provider
-compose run --rm load >"$log" 2>&1 &
+# Without --no-deps, `run` starts what the load depends on again, with one worker, and removes the others.
+compose run --rm --no-deps load >"$log" 2>&1 &
 load=$!
 tail --follow --pid "$load" "$log" &
 
-# One worker is killed when the script says that they all have work.
-until grep -q 'kill a worker now' "$log"; do
-  kill -0 "$load" 2>/dev/null || { wait "$load"; exit 1; }
-  sleep 1
-done
+# Waits until the script says a line.
+said() {
+  until grep -q "$1" "$log"; do
+    kill -0 "$load" 2>/dev/null || { wait "$load"; exit 1; }
+    sleep 0.2
+  done
+}
+
+# The documents wait for the workers, so that all of them have work when one is killed.
+said 'pause the workers now'
+[ "$(compose ps --quiet worker | wc -l)" = 4 ] || { echo 'FAILED four workers from the start to the end'; exit 1; }
+compose pause worker
+said 'let the workers go on'
+compose unpause worker
+said 'kill a worker now'
 docker kill --signal KILL "$(compose ps --quiet worker | head -n 1)"
 wait "$load"
