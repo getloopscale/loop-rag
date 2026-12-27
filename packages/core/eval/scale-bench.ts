@@ -116,29 +116,34 @@ async function seedScale(client: PoolClient, n: number): Promise<{ collectionId:
       embParams,
     );
   }
+  await client.query('UPDATE passage_vectors SET in_index = true WHERE collection_id = $1', [collectionId]);
   return { collectionId, sampleVectors: sampleVectors.length > 0 ? sampleVectors : [randomVectorLiteral()] };
 }
 
+/** Through the index, with the settings of the service. */
 async function annIds(client: PoolClient, collectionId: string, qvec: string, k: number): Promise<{ ids: string[]; ms: number }> {
-  await client.query('SET LOCAL enable_indexscan = on');
+  await client.query('BEGIN');
+  // With few rows PostgreSQL would rather sort them all, and the index would not be measured.
+  await client.query('SET LOCAL enable_sort = off; SET LOCAL enable_seqscan = off');
+  await client.query("SET LOCAL hnsw.ef_search = 200; SET LOCAL hnsw.iterative_scan = 'strict_order'");
   const t0 = performance.now();
   const r = await client.query(
-    `SELECT e.chunk_id FROM embeddings e JOIN chunks c ON c.id = e.chunk_id WHERE c.collection_id = $1 ORDER BY e.vector <=> $2::vector LIMIT $3`,
+    `SELECT chunk_id FROM passage_vectors WHERE in_index AND collection_id = $1 ORDER BY vector <=> $2::halfvec(${VECTOR_DIM}) LIMIT $3`,
     [collectionId, qvec, k],
   );
   const ms = performance.now() - t0;
+  await client.query('COMMIT');
   return { ids: r.rows.map((row: { chunk_id: string }) => row.chunk_id), ms };
 }
 
+/** `OFFSET 0` computes every distance first, so no index can answer this one. */
 async function exactIds(client: PoolClient, collectionId: string, qvec: string, k: number): Promise<string[]> {
-  await client.query('SET LOCAL enable_indexscan = off');
-  await client.query('SET LOCAL enable_bitmapscan = off');
   const r = await client.query(
-    `SELECT e.chunk_id FROM embeddings e JOIN chunks c ON c.id = e.chunk_id WHERE c.collection_id = $1 ORDER BY e.vector <=> $2::vector LIMIT $3`,
+    `SELECT chunk_id FROM (
+       SELECT chunk_id, vector <=> $2::halfvec(${VECTOR_DIM}) AS distance FROM passage_vectors WHERE collection_id = $1 OFFSET 0
+     ) every_passage ORDER BY distance LIMIT $3`,
     [collectionId, qvec, k],
   );
-  await client.query('SET LOCAL enable_indexscan = on');
-  await client.query('SET LOCAL enable_bitmapscan = on');
   return r.rows.map((row: { chunk_id: string }) => row.chunk_id);
 }
 

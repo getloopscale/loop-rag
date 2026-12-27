@@ -288,6 +288,13 @@
       "when": 1798321916148,
       "tag": "0040_page_links",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798322315342,
+      "tag": "0041_passage_vectors",
+      "breakpoints": true
     }
   ]
 }

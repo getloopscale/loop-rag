@@ -46,7 +46,13 @@ function fakePool(handler: FakePoolHandler): Pool {
       const rows = handler(sql, params) as QueryResultRow[];
     return { rows, rowCount: rows.length, command: 'SELECT', oid: 0, fields: [] } satisfies QueryResult<QueryResultRow>;
   });
-  return { query } as unknown as Pool;
+  // The index is read in a transaction that sets how far it looks. Only the retrieval reaches the handler.
+  const client = {
+    query: (sql: string, params: unknown[] = []) =>
+      sql.includes('passage_vectors') ? query(sql, params) : Promise.resolve({ rows: [] }),
+    release: () => undefined,
+  };
+  return { query, connect: () => Promise.resolve(client) } as unknown as Pool;
 }
 
 function makeRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -389,7 +395,7 @@ describe('createVectorRetriever — EC absorption (T2.1)', () => {
     });
     const params = RetrieveParamsSchema.parse({ query: 'x', top_k: 3 });
     await r.retrieve(params);
-    expect(capturedSql).toContain('e.vector <=> $1::vector ASC, c.id ASC');
+    expect(capturedSql).toContain('ORDER BY distance ASC, chunk_id ASC');
   });
 
   it('SQL is parameterized — query vector is $1 and never inlined', async () => {
@@ -406,14 +412,14 @@ describe('createVectorRetriever — EC absorption (T2.1)', () => {
     const params = RetrieveParamsSchema.parse({ query: 'x', top_k: 5 });
     await r.retrieve(params);
     // $1 should be the encoded vector string; no inline `[0,0,...]` in SQL.
-    expect(capturedSql).toContain('$1::vector');
+    expect(capturedSql).toContain('$1::halfvec(1536)');
     expect(typeof capturedParams[0]).toBe('string');
     expect(capturedParams[0]).toMatch(/^\[/);
     // Last param is top_k
     expect(capturedParams[capturedParams.length - 1]).toBe(5);
   });
 
-  it('collection scope appends c.collection_id = $N to WHERE', async () => {
+  it('collection scope appends v.collection_id = $N to WHERE', async () => {
     let capturedSql = '';
     let capturedParams: unknown[] = [];
     const r = createVectorRetriever({
@@ -430,7 +436,7 @@ describe('createVectorRetriever — EC absorption (T2.1)', () => {
       collection: 'col_abc',
     });
     await r.retrieve(params);
-    expect(capturedSql).toContain('c.collection_id =');
+    expect(capturedSql).toContain('v.collection_id =');
     expect(capturedParams).toContain('col_abc');
   });
 

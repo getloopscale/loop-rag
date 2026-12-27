@@ -5,6 +5,7 @@ import {
   check,
   customType,
   foreignKey,
+  halfvec,
   index,
   integer,
   jsonb,
@@ -438,7 +439,8 @@ export const chunks = pgTable(
   },
   (table) => ({
     perDocIndex: uniqueIndex('chunks_document_id_index').on(table.document_id, table.index),
-    workspaceIdx: index('chunks_workspace_id').on(table.workspace_id),
+    /** Also the key `passage_vectors` points at, so that a vector stays in the workspace of its passage. */
+    workspaceAndId: unique('chunks_workspace_id_id_unique').on(table.workspace_id, table.id),
   }),
 );
 
@@ -461,6 +463,40 @@ export const embeddings = pgTable(
       table.provider,
       table.model,
     ),
+  }),
+);
+
+/**
+ * The vectors the search reads (#217), at half precision and inside the row, so that ranking all the
+ * passages of a customer is fast. A trigger copies them from `embeddings`, which the release before
+ * this table reads; the next release writes only here and drops `embeddings`.
+ *
+ * The migration partitions the table by hash of the workspace, which this schema cannot express.
+ */
+export const passage_vectors = pgTable(
+  'passage_vectors',
+  {
+    workspace_id: text('workspace_id').notNull(),
+    collection_id: text('collection_id').notNull(),
+    document_id: text('document_id').notNull(),
+    chunk_id: text('chunk_id').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    /** In the vector index. Only the passages of large workspaces are; the others are ranked one by one. */
+    in_index: boolean('in_index').notNull().default(false),
+    vector: halfvec('vector', { dimensions: 1536 }).notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.workspace_id, table.chunk_id, table.provider, table.model] }),
+    chunkFk: foreignKey({
+      name: 'passage_vectors_chunk_fk',
+      columns: [table.workspace_id, table.chunk_id],
+      foreignColumns: [chunks.workspace_id, chunks.id],
+    }).onDelete('cascade'),
+    scope: index('passage_vectors_scope').on(table.workspace_id, table.collection_id, table.in_index),
+    nearest: index('passage_vectors_nearest')
+      .using('hnsw', table.vector.op('halfvec_cosine_ops'))
+      .where(sql`in_index`),
   }),
 );
 

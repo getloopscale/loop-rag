@@ -19,6 +19,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { runMigrate } from '../../src/migrate.js';
 import { JOB_NAMES } from '../../src/server/queue/queue.js';
 import { purgeExpiredTrash } from '../../src/server/queue/trash-purge.js';
+import { indexLargeWorkspaces } from '../../src/server/queue/vector-index.js';
 import { createPostgresWebhookEndpointsRepository } from '../../src/server/store/webhook-endpoints-store-pg.js';
 import { runReconcileOnce } from '../../src/server/webhooks/webhook-reconciler.js';
 
@@ -192,6 +193,34 @@ describeIntegration('webhook background work under row level security (#243)', (
               + (SELECT count(*) FROM document_contents)::int AS left`,
       );
       expect(rows[0]?.left).toBe(0);
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it('as rag_worker, the passages of every large workspace go to the vector index', async () => {
+    const owner = new pg.Client({ connectionString: uriFor(database) });
+    await owner.connect();
+    try {
+      for (const ws of WORKSPACES) {
+        await owner.query(`INSERT INTO collections (id, workspace_id, name) VALUES ($1, $2, $1)`, [`large-${ws}`, ws]);
+        await owner.query(
+          `INSERT INTO documents (id, workspace_id, collection_id, status, name, source_type)
+           VALUES ($1, $2, $1, 'ready', $1, 'raw')`,
+          [`large-${ws}`, ws],
+        );
+        await owner.query(
+          `INSERT INTO chunks (id, document_id, collection_id, workspace_id, index, text)
+           SELECT $1 || g, $1, $1, $2, g, 'text' FROM generate_series(1, 3) g`,
+          [`large-${ws}`, ws],
+        );
+        await owner.query(
+          `INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector)
+           SELECT $1 || g, $1 || g, 'p', 'm', 1536, array_fill(g::real, ARRAY[1536])::vector FROM generate_series(1, 3) g`,
+          [`large-${ws}`],
+        );
+      }
+      expect(await indexLargeWorkspaces(workerPool, { above: 2 })).toBe(6);
     } finally {
       await owner.end();
     }

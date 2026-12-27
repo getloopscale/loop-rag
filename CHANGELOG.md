@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Indexing a document takes about a third of the processor time it took: the worker built the table of the tokenizer twice for each one. The writes of the worker no longer wait for the disk, and what a crash of the database takes from them is indexed again. (#422)
+- The upgrade copies every vector to a new table, `passage_vectors`, and builds its indexes. Stop the service for the upgrade when the base is large, and keep free disk for the copy: it takes about half the space of the vectors stored today. The table `embeddings` stays until the next release, so that the previous one can still run on the same database, with a slower search in large collections. (#217)
 - Workspaces take turns in the queue of documents, and pages go before imported files. A large import no longer delays the other workspaces. (#422)
 - A worker indexes four documents at once. `LOOPRAG_INGEST_CONCURRENCY` changes that number. (#422)
 - The upgrade builds an index on the documents that are being indexed. Documents cannot be written while it does. (#347)
@@ -35,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The vector search of a workspace or collection with more than 10,000 passages finds its nearest passages when it shares the database with many others. The index ranked the passages of everyone first and filtered them later, so it could return few results, or none. Up to 50,000 passages are now ranked one by one, and larger workspaces have an index that keeps looking until it has enough. (#217)
 - A document whose indexing failed because of the model provider, the network or the database is tried again after 15 seconds, and then up to four more times over about 50 minutes. It failed at the first error. (#422)
 - A document whose worker died goes back to the queue by itself, about a minute later. The same happens when the queue refused the job of a save. A document that stops its worker four times fails, and can be retried. (#347)
 - A document is not created when the queue refuses its job. It stayed in `pending` for good. (#347)
