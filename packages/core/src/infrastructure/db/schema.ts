@@ -503,6 +503,7 @@ export const chunks = pgTable(
   }),
 );
 
+/** Empty since 0.0.0-rc.104. The release before it writes here, and a trigger copies that to `passage_vectors`. */
 export const embeddings = pgTable(
   'embeddings',
   {
@@ -527,8 +528,7 @@ export const embeddings = pgTable(
 
 /**
  * The vectors the search reads (#217), at half precision and inside the row, so that ranking all the
- * passages of a customer is fast. A trigger copies them from `embeddings`, which the release before
- * this table reads; the next release writes only here and drops `embeddings`.
+ * passages of a customer is fast.
  *
  * The migration partitions the table by hash of the workspace, which this schema cannot express.
  */

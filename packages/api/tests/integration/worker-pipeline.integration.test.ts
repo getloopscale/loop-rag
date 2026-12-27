@@ -117,9 +117,7 @@ describeIntegration('worker pipeline integration (T5.1 happy-path + EC-3 pre-han
     expect(Number(chunkCount.rows[0]?.count ?? 0)).toBeGreaterThan(0);
 
     const embedCount = await pool.query<{ count: string }>(
-      `SELECT count(*) FROM embeddings e
-       JOIN chunks c ON c.id = e.chunk_id
-       WHERE c.document_id = $1`,
+      `SELECT count(*) FROM passage_vectors WHERE document_id = $1`,
       ['doc_wp1'],
     );
     expect(Number(embedCount.rows[0]?.count ?? 0)).toBeGreaterThan(0);

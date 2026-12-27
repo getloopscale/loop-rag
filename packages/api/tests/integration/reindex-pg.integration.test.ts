@@ -106,7 +106,7 @@ describeIntegration('a page that is indexed again', () => {
       paragraph('changed'),
     ]);
     const { rows } = await pool.query<{ n: number }>(
-      'SELECT count(*)::int AS n FROM embeddings e JOIN chunks c ON c.id = e.chunk_id WHERE c.document_id = $1',
+      'SELECT count(*)::int AS n FROM passage_vectors WHERE document_id = $1',
       [id],
     );
     expect(rows[0]?.n).toBe(after.length);
