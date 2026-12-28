@@ -51,7 +51,9 @@ services:
       LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: isolation-bootstrap
       EXPECT_NO_EGRESS: ${ISOLATION_INTERNAL:-true}
     command: ["node", "/isolation/journey.mjs"]
-    volumes: ["./dev/isolation:/isolation:ro"]
+    volumes:
+      - ./dev/isolation:/isolation:ro
+      - ./packages/core/tests/unit/loaders/fixtures:/fixtures:ro
     healthcheck:
       disable: true
 

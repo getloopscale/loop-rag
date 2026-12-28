@@ -158,6 +158,9 @@
   "optionalDependencies": {
     "@anthropic-ai/sdk": "^0.105.0",
     "@huggingface/transformers": "^4.3.2",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/por": "1.0.0",
+    "@tesseract.js-data/spa": "1.0.0",
     "cohere-ai": "^8.0.0",
     "officeparser": "^8.0.0",
     "papaparse": "^5.7.2",

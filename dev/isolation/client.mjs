@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 const { LOOPRAG_URL, LOOPRAG_ADMIN_BOOTSTRAP_TOKEN } = process.env;
 let token = LOOPRAG_ADMIN_BOOTSTRAP_TOKEN;
 
+/** The body is sent as JSON, or as a form when it is a `FormData`. */
 export async function call(method, path, expected, body) {
+  const form = body instanceof FormData;
   const response = await fetch(`${LOOPRAG_URL}${path}`, {
     method,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    headers: { authorization: `Bearer ${token}`, ...(form ? {} : { 'content-type': 'application/json' }) },
+    ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }),
   });
   const text = await response.text();
   assert.equal(response.status, expected, `${method} ${path}: ${response.status} ${text.slice(0, 500)}`);
