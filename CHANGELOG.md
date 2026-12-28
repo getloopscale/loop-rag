@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.105] - 2026-12-28
+
 ### Changed
 
 - An answer is written from the passages that the model chose, and no longer from everything that the search found. When they do not answer the whole question, it asks for up to three further searches, twice at most. `retrieved_chunks` has the chosen passages, so it can be shorter or longer than `top_k`; without an answer it still has the closest ones. This takes one more call to the model for each question, and four more at most. `usage` adds up all of them. (#475)
