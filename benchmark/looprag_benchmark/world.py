@@ -13,9 +13,14 @@ from .texts import TEXTS
 LANGUAGES = ("en", "pt", "es")
 HALVES = ("tuning", "held_out")
 #: Questions of each kind, for one language of one half.
-KINDS = {"fact": 20, "table": 16, "scan": 14, "several": 16, "version": 12, "none": 12}
+KINDS = {"fact": 8, "table": 10, "scan": 10, "several": 14, "chain": 14, "survey": 12, "version": 12, "none": 20}
+#: The kinds whose answer needs two documents or more.
+JOINED = ("several", "chain", "survey")
 #: How many facts each site guide leaves out. A question about one of them has no answer.
 LEFT_OUT = 2
+CONTRACTS, AMENDED = 10, 4
+#: How many incidents each site has.
+INCIDENTS = (2, 3, 4, 2, 3, 2, 6, 2)
 
 
 @dataclass(frozen=True)
@@ -132,6 +137,7 @@ class Builder:
                 self.ask("fact", self.t["facts"][key][1].format(town=town), sentence, said, [doc])
 
     def costs(self) -> None:
+        self.hotel = {}
         for i, town in enumerate(self.towns):
             rows = []
             for r, item in enumerate(self.t["costs_rows"]):
@@ -140,6 +146,7 @@ class Builder:
                 rows.append([item, *map(str, amounts)])
             blocks = [self.say(self.t["costs_intro"], town=town), [self.t["costs_header"], *rows]]
             doc = self.add(f"costs-{i}", self.t["costs_title"].format(town=town), "docx", blocks)
+            self.hotel[town] = doc, rows[0][1:]
             for r, question in enumerate(self.t["costs_questions"]):
                 for g, grade in enumerate("ABC"):
                     amount = int(rows[r][g + 1])
@@ -147,7 +154,7 @@ class Builder:
                              [spellings(amount)], [doc])
 
     def sheets(self) -> None:
-        self.models = []
+        self.models, self.pressure = [], {}
         offset = 0 if self.half == "tuning" else 3
         letters = {"en": "KRTBFH", "pt": "MVXCGJ", "es": "NQWDLZ"}[self.language]
         for s, letter in enumerate(letters[offset:offset + 3]):
@@ -161,32 +168,51 @@ class Builder:
             doc = self.add(f"sheet-{s}", self.t["sheet_title"].format(family=letter), "pdf", blocks)
             self.models += codes
             for i, code in enumerate(codes):
+                self.pressure[code] = doc, columns[1][i]
                 for c, question in enumerate(self.t["sheet_questions"]):
                     self.ask("table", question.format(model=code), f"{code}: {rows[i][c + 1]}",
                              [spellings(columns[c][i])], [doc])
             self.ask("none", self.t["none_model"].format(model=f"{letter}-{base}5X"))
 
     def contracts(self) -> None:
-        pairs = [(town, service) for town in self.towns for service in self.t["contract_services"]]
-        pairs = self.random.sample(pairs, 10)
-        suppliers = self.random.sample(self.t["suppliers"], 10)
-        fees = self.distinct(900, 9000, 10, 10)
-        notices, penalties = self.distinct(20, 120, 10), self.distinct(45, 400, 10, 5)
+        every = [(town, service) for town in self.towns for service in self.t["contract_services"]]
+        pairs = self.random.sample(every, CONTRACTS)
+        suppliers = self.random.sample(self.t["suppliers"], CONTRACTS)
+        numbers = self.distinct(100, 999, CONTRACTS)
+        fees = self.distinct(900, 9000, CONTRACTS + AMENDED, 10)
+        notices, penalties = self.distinct(20, 120, CONTRACTS), self.distinct(45, 400, CONTRACTS, 5)
         for i, (town, service) in enumerate(pairs):
             values = {"supplier": suppliers[i], "fee": fees[i], "notice": notices[i], "penalty": penalties[i]}
             shown = {k: number(self.language, v) if isinstance(v, int) else v for k, v in values.items()}
             contact = self.random.choice(self.t["people"])
             blocks = [self.say(line, town=town, service=service, contact=contact, **shown)
                       for line in self.t["contract_lines"]]
-            title = self.t["contract_title"].format(number=f"{self.random.randrange(100, 999)}/{2020 + i % 6}")
-            doc = self.add(f"contract-{i}", title, "scan", blocks)
+            doc = self.add(f"contract-{i}", self.t["contract_title"].format(number=numbers[i]), "scan", blocks)
             line_of = {"supplier": 0, "fee": 2, "notice": 3, "penalty": 4}
             for key, question in self.t["contract_questions"].items():
+                if key == "fee" and i < AMENDED:
+                    self.amend(numbers[i], town, service, (fees[i], fees[CONTRACTS + i]), doc)
+                    continue
                 said = spellings(values[key]) if isinstance(values[key], int) else [values[key]]
                 # The first line names both parties, and only one of them is the answer.
                 answer = values["supplier"] if key == "supplier" else blocks[line_of[key]]
                 self.ask("scan", question.format(town=town, service=service), answer, [said], [doc])
             self.ask("none", self.t["none_contract"].format(town=town, service=service))
+        for town, service in self.random.sample([pair for pair in every if pair not in pairs], 10):
+            self.ask("none", self.t["contract_questions"]["fee"].format(town=town, service=service))
+
+    def amend(self, contract: int, town: str, service: str, fees: tuple[int, int], doc: str) -> None:
+        """A second document changes the price of a contract, and the contract does not say so."""
+        before, after = (number(self.language, fee) for fee in fees)
+        start = date(2025, self.random.randrange(2, 12), self.random.randrange(1, 28))
+        values = {"number": contract, "town": town, "service": service, "date": self.day(start), "fee": after}
+        amendment = self.add(f"amendment-{contract}", self.t["amendment_title"].format(**values), "docx",
+                             [self.say(line, **values) for line in self.t["amendment_lines"]])
+        self.ask("version", self.t["amendment_now"].format(town=town, service=service), f"{after} euros",
+                 [spellings(fees[1])], [amendment])
+        then = self.day(start - timedelta(days=self.random.randrange(5, 30)))
+        self.ask("version", self.t["amendment_then"].format(town=town, service=service, date=then),
+                 f"{before} euros", [spellings(fees[0])], [doc, amendment])
 
     def policies(self) -> None:
         ranges = {"recordings": (15, 95), "remote": (2, 16), "gifts": (15, 95),
@@ -214,36 +240,64 @@ class Builder:
                 then = starts[v] + timedelta(days=self.random.randrange(20, days - 20))
                 text = self.say(self.t["policy_then"], question=question, date=self.day(then))
                 self.ask("version", text, shown[v], [spellings(amounts[v])], [docs[v]])
+            early = self.day(starts[0] - timedelta(days=self.random.randrange(40, 400)))
+            self.ask("none", self.say(self.t["policy_then"], question=question, date=early))
 
     def incidents(self) -> None:
-        hours, numbers = self.distinct(2, 95, 16), self.distinct(1000, 9999, 16)
-        docs, towns = [], []
-        for i in range(16):
-            town = self.towns[i % len(self.towns)]
+        towns = [town for town, count in zip(self.towns, INCIDENTS, strict=True) for _ in range(count)]
+        self.random.shuffle(towns)
+        size = len(towns)
+        hours, numbers = self.distinct(2, 95, size), self.distinct(1000, 9999, size + 4)
+        self.joined: dict[str, list[tuple]] = {name: [] for name in self.t["joined"]}
+        docs = []
+        for i, town in enumerate(towns):
             when = date(2025, 1, 1) + timedelta(days=self.random.randrange(330))
+            model = self.random.choice(self.models)
             text = self.t["incident_text"].format(
-                date=self.day(when), model=self.random.choice(self.models), town=town, hours=hours[i],
+                date=self.day(when), model=model, town=town, hours=hours[i],
                 cause=self.random.choice(self.t["causes"]))
             title = self.t["incident_title"].format(number=numbers[i])
             docs.append(self.add(f"incident-{numbers[i]}", title, "md", [text]))
-            towns.append(town)
-        self.several = {"manager": [], "longer": [], "parking": []}
-        for i, town in enumerate(towns):
-            self.several["manager"].append((
-                self.t["incident_manager"].format(number=numbers[i]), self.managers[town],
-                [[self.managers[town]]], [docs[i], self.guide_ids[town]]))
-        for i in range(0, 16, 2):
+            manager, incident = self.managers[town], {"number": numbers[i]}
+            self.join("manager", incident, manager, [[manager]], [docs[i], self.guide_ids[town]])
+            grade = self.random.randrange(3)
+            costs, amounts = self.hotel[town]
+            self.join("hotel", {**incident, "grade": "ABC"[grade]}, f"{amounts[grade]} euros",
+                      [spellings(int(amounts[grade]))], [docs[i], costs])
+            sheet, bar = self.pressure[model]
+            # A day or a duration with the same number would look like the answer.
+            if str(bar) not in text:
+                self.join("pressure", incident, f"{model}: {bar} bar", [spellings(bar)], [docs[i], sheet])
+        for i in range(0, size, 2):
             first, second = (i, i + 1) if hours[i] > hours[i + 1] else (i + 1, i)
-            gap = hours[first] - hours[second]
-            self.several["longer"].append((
-                self.t["incident_longer"].format(number=numbers[i], other=numbers[i + 1]),
-                f"{numbers[first]}, +{gap} h", [spellings(numbers[first]), spellings(gap)], [docs[i], docs[i + 1]]))
-        for i in range(0, 8, 2):
-            pair = (self.towns[i], self.towns[(i + 3) % 8])
+            gap, pair = hours[first] - hours[second], {"number": numbers[i], "other": numbers[i + 1]}
+            both, manager = [docs[i], docs[i + 1]], self.managers[towns[first]]
+            self.join("longer", pair, f"{numbers[first]}, +{gap} h", [spellings(numbers[first]), spellings(gap)], both)
+            self.join("longer_manager", pair, f"{manager} ({numbers[first]}, {towns[first]})", [[manager]],
+                      [*both, self.guide_ids[towns[first]]])
+        for town in self.towns:
+            there = [i for i in range(size) if towns[i] == town]
+            of_town, total = [docs[i] for i in there], sum(hours[i] for i in there)
+            self.join("listed", {"town": town}, ", ".join(str(numbers[i]) for i in there),
+                      [spellings(numbers[i]) for i in there], of_town)
+            self.join("hours", {"town": town}, f"{total} h", [spellings(total)], of_town)
+        for i in range(4):
+            pair = (self.towns[2 * i], self.towns[(2 * i + 3) % 8])
             total = sum(self.parking[town] for town in pair)
-            self.several["parking"].append((
-                self.t["parking_total"].format(town=pair[0], other=pair[1]), str(total),
-                [spellings(total)], [self.guide_ids[town] for town in pair]))
+            self.join("parking", {"town": pair[0], "other": pair[1]}, str(total), [spellings(total)],
+                      [self.guide_ids[town] for town in pair])
+            four = self.random.sample(self.towns, 4)
+            most = max(four, key=self.parking.get)
+            self.join("most", {"towns": ", ".join(four)}, f"{most}: {self.parking[most]}",
+                      [[most], spellings(self.parking[most])], [self.guide_ids[town] for town in four])
+        for absent in numbers[size:]:
+            self.ask("none", self.t["joined"]["manager"].format(number=absent))
+
+    def join(self, name: str, values: dict, answer: str, must_say: list, documents: list) -> None:
+        self.joined[name].append((self.t["joined"][name].format(**values), answer, must_say, documents))
+
+    def draw(self, **counts: int) -> list[tuple]:
+        return [question for name, count in counts.items() for question in self.random.sample(self.joined[name], count)]
 
     def build(self) -> World:
         self.guides()
@@ -252,8 +306,9 @@ class Builder:
         self.contracts()
         self.policies()
         self.incidents()
-        self.pools["several"] = (self.random.sample(self.several["manager"], 6)
-                                 + self.random.sample(self.several["longer"], 6) + self.several["parking"])
+        self.pools["several"] = self.draw(manager=5, longer=5, parking=4)
+        self.pools["chain"] = self.draw(hotel=4, pressure=4, longer_manager=6)
+        self.pools["survey"] = self.draw(listed=4, hours=4, most=4)
         questions = []
         for kind, count in KINDS.items():
             for n, (text, answer, must_say, documents) in enumerate(self.random.sample(self.pools[kind], count)):

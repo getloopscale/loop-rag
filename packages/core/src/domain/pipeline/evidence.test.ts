@@ -103,6 +103,52 @@ describe('the evidence of an answer', () => {
     expect(strategies).toEqual(['vector', 'hybrid']);
   });
 
+  it('is searched for once more with the words of the question when the model finds none and asks for nothing', async () => {
+    const { deps, asked } = setUp('USE: none', 'USE: wren001', ANSWER);
+    const strategies: unknown[] = [];
+    deps.retriever.retrieve = ({ strategy }) => {
+      strategies.push(strategy);
+      return Promise.resolve(strategy === 'hybrid' ? [WREN] : [LARK]);
+    };
+
+    const answer = await answerImpl(deps, QUESTION, { further_strategy: 'hybrid' });
+
+    expect(strategies).toEqual(['vector', 'hybrid']);
+    expect(asked[1]![1]!.content).toContain(WREN.text);
+    expect(answer.answer).toBe(ANSWER);
+  });
+
+  it('comes from a much larger search when the question is about all of something', async () => {
+    const { deps, asked } = setUp('USE: lark001\nALL: cars', 'USE: lark001 wren001', ANSWER);
+    const sizes: unknown[] = [];
+    deps.retriever.retrieve = ({ query, top_k }) => {
+      sizes.push([query, top_k]);
+      return Promise.resolve(top_k === 50 ? [LARK, WREN] : [LARK]);
+    };
+
+    await answerImpl(deps, QUESTION);
+
+    expect(sizes).toEqual([[QUESTION, 5], ['cars', 50]]);
+    expect(asked[0]![1]!.content).not.toContain('already made');
+    expect(asked[1]![1]!.content).toContain('ALL already made: cars');
+    expect(asked[2]![1]!.content).toContain(WREN.text);
+  });
+
+  it('comes from further searches that are never smaller than the one of the caller', async () => {
+    for (const [top_k, further] of [[3, 10], [20, 20]] as const) {
+      const { deps } = setUp('USE: lark001\nSEARCH: cars at Wren', 'USE: lark001', ANSWER);
+      const sizes: unknown[] = [];
+      deps.retriever.retrieve = (search) => {
+        sizes.push(search.top_k);
+        return Promise.resolve([LARK]);
+      };
+
+      await answerImpl(deps, QUESTION, { top_k });
+
+      expect(sizes).toEqual([top_k, further]);
+    }
+  });
+
   it('is the same for a streamed answer, which shows nothing of the choice', async () => {
     const { deps } = setUp('USE: lark001\nSEARCH: cars at Wren', 'USE: wren001', ANSWER);
 

@@ -84,11 +84,25 @@ def without_sources(answer: str) -> str:
     return SOURCES.sub("", answer).strip()
 
 
+#: A claim is taken out of its answer, and alone "the limit is 134 euros" seems to be about every grade.
+ASKED = """The statements answer this question: {question}
+Read each one as a part of that answer. What the question itself says, such as its case, its date and the things it
+compares, is given. Everything else has to come from the passages below. Check each number, name and date against
+the passage with that same heading.
+
+{context}"""
+
+
 class Support(Faithfulness):
-    """The metric as RAGAS has it, which also keeps the claims it refused and why."""
+    """The metric as RAGAS has it. It also shows the question to the judge, and keeps the claims it refused."""
+
+    async def _create_statements(self, question, response):
+        self.question = question
+        return await super()._create_statements(question, response)
 
     async def _create_verdicts(self, statements, context):
-        verdicts = await super()._create_verdicts(statements, context)
+        asked = ASKED.format(question=self.question, context=context)
+        verdicts = await super()._create_verdicts(statements, asked)
         self.refused = [{"claim": v.statement, "reason": v.reason} for v in verdicts.statements if not v.verdict]
         return verdicts
 

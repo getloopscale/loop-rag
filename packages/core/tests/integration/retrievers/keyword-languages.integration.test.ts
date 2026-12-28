@@ -20,6 +20,8 @@ const PASSAGES = [
   'Las facturas se envían por correo.',
   'The TL-40 sensor stores 20,000 readings.',
   'The billing plan of the server room',
+  'The TL-45 sensor and the TL-400 sensor',
+  'Ocorrência 9035 em Aroeira',
 ];
 
 async function search(query: string): Promise<{ text: string; score: number }[]> {
@@ -60,6 +62,12 @@ describeIntegration('keyword search in three languages', () => {
     expect((await texts(question))[0]).toBe(passage);
   });
 
+  it('takes a code as one word, and not as its letters or its number', async () => {
+    expect(await texts('TL-40')).toEqual(['The TL-40 sensor stores 20,000 readings.']);
+    expect(await texts('tl-400?')).toEqual(['The TL-45 sensor and the TL-400 sensor']);
+    expect(await texts('TL-4')).toEqual([]);
+  });
+
   it('puts the passage with more words of the question first, with a score up to 1', async () => {
     const found = await search('cancelar plano servidor plano plano');
     expect(found[0]?.text).toBe('Para cancelar o plano, acesse Configurações');
@@ -97,6 +105,11 @@ describeIntegration('keyword search in three languages', () => {
     expect(await found('configurações do servidor')).toEqual(['A configuração do servidor fica em config.yaml.']);
     expect(await found('politica vacacion')).toEqual(['La política de vacaciones cambia en enero.']);
     expect(await found('servidor cancelar sensor')).toEqual([]);
+    // A code or a number says which passage it is, whatever the other words are.
+    expect(await found('manutenção da bomba TL-40')).toEqual(['The TL-40 sensor stores 20,000 readings.']);
+    expect(await found('incident 9035')).toEqual(['Ocorrência 9035 em Aroeira']);
+    expect(await found('incident 9036')).toEqual([]);
+    expect(await found('"billing plan" 9035')).toEqual([]);
   });
 
   it.each(["it's a \\ test' & ( | !", '"', '-', '<->', ':*', "O'Reilly \\'", '!!!', '"" -"" ()'])(

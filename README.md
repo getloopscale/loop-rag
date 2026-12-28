@@ -568,7 +568,7 @@ any other), and `retrieved_chunks` has the closest passages. If the search finds
 called.
 
 Before it answers, the model chooses the passages it needs out of the `top_k` that the search found.
-When they do not answer the whole question, it asks for up to three further searches, twice at most. Those also match words, so that a number or a
+When they do not answer the whole question, it asks for up to three further searches, twice at most. For a list, a count or a total it reads up to 50 passages in one search, so a group with more than that can still get a partial answer. The further searches also match words, so that a number or a
 code is found, unless the request has `recency_bias` or `max_chunks_per_document`.
 `retrieved_chunks` has the passages it chose.
 

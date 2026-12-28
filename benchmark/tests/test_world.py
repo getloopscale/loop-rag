@@ -5,7 +5,9 @@ import docx
 import pytest
 
 from looprag_benchmark.render import render
-from looprag_benchmark.world import HALVES, KINDS, LANGUAGES, build_world
+from looprag_benchmark.score import states_the_fact
+from looprag_benchmark.texts import TEXTS
+from looprag_benchmark.world import HALVES, JOINED, KINDS, LANGUAGES, build_world
 
 WORLDS = {(language, half): build_world(language, half) for language in LANGUAGES for half in HALVES}
 EACH = pytest.mark.parametrize("world", WORLDS.values(), ids=lambda world: f"{world.language}-{world.half}")
@@ -37,22 +39,43 @@ def test_the_documents_of_a_question_say_its_answer(world):
             assert (question.answer, question.must_say, question.documents) == ("", [], [])
             continue
         assert question.must_say and question.documents
-        if question.kind != "several":
+        if question.kind not in JOINED:
             assert all(any(spelling in texts[question.documents[0]] for spelling in group)
                        for group in question.must_say), question.text
         else:
-            assert len(set(question.documents)) == 2
+            assert 2 <= len(set(question.documents)) == len(question.documents) <= 6
 
 
 @EACH
 def test_an_answer_from_several_documents_is_not_whole_in_one(world):
+    towns = TEXTS[world.language]["towns"][world.half]
+    for question in (q for q in world.questions if q.kind in JOINED):
+        asked = [word.strip(",.?:") for word in question.text.split() if word.strip(",.?:").isdigit()]
+        asked += [town for town in towns if town in question.text]
+        for text in map(text_of, world.documents):
+            says_it = states_the_fact({"must_say": question.must_say}, text)
+            assert not (says_it and all(name in text for name in asked)), question.text
+
+
+@EACH
+def test_the_price_of_an_amended_contract_depends_on_the_date(world):
     texts = {document.id: text_of(document) for document in world.documents}
-    for question in (q for q in world.questions if q.kind == "several"):
-        # The names and numbers of the question do not say it either.
-        for document in question.documents:
-            whole = all(any(spelling in texts[document].split() for spelling in group) for group in question.must_say)
-            both = all(word in texts[document] for word in question.text.split() if word.strip(",?").isdigit())
-            assert not (whole and both), question.text
+    amended = [q for q in world.questions if any("amendment" in name for name in q.documents)]
+    assert amended
+    for question in amended:
+        says_it = [name for name in question.documents if states_the_fact({"must_say": question.must_say}, texts[name])]
+        assert says_it == question.documents[:1]
+
+
+@EACH
+def test_only_a_question_without_an_answer_names_an_incident_that_does_not_exist(world):
+    incidents = {document.id.rsplit("-", 1)[1] for document in world.documents if "-incident-" in document.id}
+    assert len(incidents) == 24
+    for question in world.questions:
+        numbers = {int(word) for word in question.text.replace("?", " ").replace(",", " ").split() if word.isdigit()}
+        # The years of the dates are not incidents.
+        unknown = {n for n in numbers if n >= 1000 and not 2020 <= n <= 2025 and str(n) not in incidents}
+        assert not unknown or question.kind == "none", question.text
 
 
 def test_the_halves_share_no_question_and_no_document():

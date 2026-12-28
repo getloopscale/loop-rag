@@ -70,3 +70,31 @@ def test_a_question_without_an_answer_has_no_context_scores():
 ])
 def test_the_marks_of_the_sources_are_not_claims(written, judged):
     assert judge.without_sources(written) == judged
+
+
+def test_a_claim_is_checked_next_to_the_question_it_answers():
+    from ragas.metrics.collections.faithfulness.util import (
+        NLIStatementOutput,
+        StatementFaithfulnessAnswer,
+        StatementGeneratorOutput,
+    )
+
+    prompts = []
+
+    class Reader:
+        async def agenerate(self, prompt, kind):
+            prompts.append(prompt)
+            if kind is StatementGeneratorOutput:
+                return StatementGeneratorOutput(statements=["It is 74 euros."])
+            claim = StatementFaithfulnessAnswer(statement="It is 74 euros.", reason="not for grade C", verdict=0)
+            return NLIStatementOutput(statements=[claim])
+
+    # RAGAS takes only its own kind of model when the metric is made, and any other one after that.
+    support = judge.Support(llm=judge.llm_factory("none", client=judge.AsyncOpenAI(api_key="none")))
+    support.llm = Reader()
+    score = asyncio.run(support.ascore("How much for grade A?", "74 euros", ["Grade A: 74 euros.", "Other."]))
+
+    assert score.value == 0
+    assert "How much for grade A?" in prompts[-1]
+    assert "Grade A: 74 euros." in prompts[-1]
+    assert support.refused == [{"claim": "It is 74 euros.", "reason": "not for grade C"}]
