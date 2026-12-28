@@ -34,7 +34,7 @@ describe('buildMessages (R1.5 T2.2)', () => {
     const result = buildMessages('Q', [
       makeChunk('chk_aaaaaaaaaaaaaaaaaaaa1234567', 'first text'),
     ]);
-    expect(result.messages[1]?.content).toContain('[1234567] first text');
+    expect(result.messages[1]?.content).toContain('[1234567] (sample.txt)\nfirst text');
     expect(result.messages[1]?.content).toContain('Question: Q');
   });
 
@@ -55,7 +55,7 @@ describe('buildMessages (R1.5 T2.2)', () => {
   });
 
   it('identifies the prompt by its own text', () => {
-    const sys = buildMessages('q', []).messages[0]?.content ?? '';
+    const sys = [true, false].map((maySearch) => buildMessages('q', [], maySearch).messages[0]?.content ?? '').join('');
     const idOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 12);
 
     expect(ANSWER_PROMPT_ID).toBe(idOf(sys));

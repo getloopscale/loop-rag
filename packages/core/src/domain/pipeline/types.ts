@@ -81,6 +81,8 @@ export interface IngestInput {
   sourceUri?: string;
   doc_id: string;
   collection_id: string;
+  /** The name of the document. Its passages carry it when the text has no title. */
+  name?: string;
   metadata?: Record<string, unknown>;
 }
 

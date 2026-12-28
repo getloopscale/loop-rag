@@ -107,6 +107,21 @@ describe('embedStage', () => {
     expect(result.model).toBe('text-embedding-3-small');
   });
 
+  it('gives the embedder the section of a passage, and asks for the stored vectors by its text', async () => {
+    const embedder = makeStubEmbedder({});
+    const [first, second] = makeFragments(2);
+    const inSection = { ...second!, meta: { ...second!.meta, headingPath: ['Guide', 'Parking'] } };
+    const storedVectors = vi.fn(async () => new Map([['t0', [7]], ['t1', [8]]]));
+
+    const result = await embedStage({ embedder, storedVectors }, chunked([first!, inSection]));
+
+    expect(storedVectors).toHaveBeenCalledWith(['t0', 't1']);
+    // The vector stored for `t1` was made without the section, so it is not used.
+    expect(embedder.embedBatch).toHaveBeenCalledWith(['Guide > Parking\n\nt1']);
+    expect(result.vectors).toEqual([[7], [0]]);
+    expect(result.fragments[1]!.text).toBe('t1');
+  });
+
   it('positive parity — one vector per fragment (happy path)', async () => {
     const embedder = makeStubEmbedder({ vectors: [[1], [2], [3]] });
     const result = await embedStage({ embedder }, chunked(makeFragments(3)));

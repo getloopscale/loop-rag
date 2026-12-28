@@ -20,6 +20,7 @@
  */
 
 import type { Embedder } from '../../embedders/types.js';
+import { embeddedText, sectionOf } from '../_internal/outline.js';
 
 import type { ChunkedDoc, EmbeddedDoc, TokenBucket } from './types.js';
 
@@ -31,7 +32,10 @@ export interface EmbedStageDeps {
   /** Required when tokenBucket is set (provider:model key for the
    * per-tier bucket). */
   readonly embedKey?: string;
-  /** The vectors already stored for some of the texts. Those are not sent to the provider again (#346). */
+  /**
+   * The vectors the document already has for some of its passages, by `embeddedText`. Those are not sent
+   * to the provider again (#346).
+   */
   readonly storedVectors?: (texts: readonly string[]) => Promise<ReadonlyMap<string, number[]>>;
 }
 
@@ -46,8 +50,8 @@ export async function embedStage(
   chunked: ChunkedDoc,
   opts?: EmbedStageOptions,
 ): Promise<EmbeddedDoc> {
-  const allTexts = chunked.fragments.map((f) => f.text);
-  const stored = (await deps.storedVectors?.(allTexts)) ?? new Map<string, number[]>();
+  const allTexts = chunked.fragments.map((f) => embeddedText(f.text, sectionOf(f.meta.headingPath)));
+  const stored = (await deps.storedVectors?.(chunked.fragments.map((f) => f.text))) ?? new Map<string, number[]>();
   const texts = allTexts.filter((text) => !stored.has(text));
 
   let embedded: number[][] = [];

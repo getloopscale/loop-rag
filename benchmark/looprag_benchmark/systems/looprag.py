@@ -43,6 +43,11 @@ class LoopRag:
     def ask(self, question: str, group: str) -> Reply:
         body = {"question": question, "collection_id": self.collections[group]}
         answer = call("POST", f"{self.url}/v1/answers", self.key, body)
-        passages = [{"document": self.names[chunk["document_id"]], "text": chunk["text"]}
+        passages = [{"document": self.names[chunk["document_id"]], "text": as_the_model_read(chunk)}
                     for chunk in answer.get("retrieved_chunks") or []]
         return Reply(answer["answer"], passages)
+
+
+def as_the_model_read(chunk: dict) -> str:
+    """The model gets the headings above a passage, so the judge gets them as well."""
+    return "\n\n".join([*([" > ".join(path)] if (path := chunk["metadata"].get("headingPath")) else []), chunk["text"]])
