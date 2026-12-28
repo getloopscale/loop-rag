@@ -77,7 +77,7 @@ export async function ingestImpl(
         ? { source: input.source, sourceUri: input.sourceUri }
         : { source: input.source },
     );
-    const chunked = await chunkStage({ chunker: deps.chunker }, parsed);
+    const chunked = await chunkStage({ chunker: deps.chunker }, parsed, input.name);
 
     if (chunked.fragments.length === 0) {
       throw new PipelineError('ingest produced zero chunks', null, {

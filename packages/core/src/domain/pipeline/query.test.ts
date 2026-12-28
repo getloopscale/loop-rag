@@ -67,6 +67,15 @@ describe('queryImpl (R1.5 T3.3)', () => {
     await expect(queryImpl(makeDeps(r), 'q')).rejects.toBe(retrieverErr);
   });
 
+  it.each(['EmbedderError', 'BreakerOpenError', 'AbortError'])(
+    'passes on %s, so that a provider that is down is not told as a wrong question',
+    async (name) => {
+      const failure = Object.assign(new Error('from below'), { name });
+      const deps = makeDeps({ retrieve: () => Promise.reject(failure) });
+      await expect(queryImpl(deps, 'q')).rejects.toBe(failure);
+    },
+  );
+
   it('query_wraps_other_errors_in_PipelineError', async () => {
     const r: Retriever = { retrieve: () => Promise.reject(new Error('generic')) };
     await expect(queryImpl(makeDeps(r), 'q')).rejects.toBeInstanceOf(PipelineError);

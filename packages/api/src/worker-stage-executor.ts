@@ -27,6 +27,7 @@ import {
   chunkStage,
   embedStage,
   storeStage,
+  embeddedText,
   isFolderMarker,
   type ChunkedDoc,
   type EmbeddedDoc,
@@ -175,21 +176,21 @@ export function defaultBucket(env: NodeJS.ProcessEnv, pool?: Pick<Pool, 'query'>
     : createSharedTokenBucket({ pool, ratePerMinute, burst });
 }
 
-/** The vectors a document already has for passages with these texts, from the same model. */
+/** The vectors a document already has for passages with these texts, by what the same model read. */
 async function findStoredVectors(
   pool: Pick<Pool, 'query'>,
   documentId: string,
   { provider, model }: Pick<Embedder, 'provider' | 'model'>,
   texts: readonly string[],
 ): Promise<Map<string, number[]>> {
-  const { rows } = await pool.query<{ text: string; vector: string }>(
-    `SELECT DISTINCT ON (c.text) c.text, v.vector::text AS vector
+  const { rows } = await pool.query<{ text: string; section_title: string | null; vector: string }>(
+    `SELECT DISTINCT ON (c.text, c.section_title) c.text, c.section_title, v.vector::text AS vector
        FROM chunks c
        JOIN passage_vectors v ON v.workspace_id = c.workspace_id AND v.chunk_id = c.id AND v.provider = $2 AND v.model = $3
       WHERE c.document_id = $1 AND c.text = ANY ($4::text[])`,
     [documentId, provider, model, texts],
   );
-  return new Map(rows.map((row) => [row.text, JSON.parse(row.vector) as number[]]));
+  return new Map(rows.map((row) => [embeddedText(row.text, row.section_title), JSON.parse(row.vector) as number[]]));
 }
 
 export function buildDefaultStageExecutor(
@@ -281,7 +282,7 @@ export function buildDefaultStageExecutor(
         const marker = doc.source_type === 'wiki' && isFolderMarker(doc.name);
         const chunked: ChunkedDoc = marker
           ? { fragments: [], sourceUri: parsed.sourceUri }
-          : await chunkStage({ chunker }, parsed);
+          : await chunkStage({ chunker }, parsed, doc.name);
         // F-dom-pipe-NEW-1 absorbed (re-review HIGH): defense-in-depth
         // zero-fragment guard. The handler validates empty body.content
         // at the boundary (handlers/documents.ts), but the chunker

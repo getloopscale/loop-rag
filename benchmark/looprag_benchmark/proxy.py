@@ -27,6 +27,8 @@ PRICES = {
     "gpt-6.1-terra": (1.00, 0.05, 5.00),
     "text-embedding-3-small": (0.02, 0.02, 0.0),
 }
+#: Fewer output tokens than this can end the answer before it starts.
+ROOM_TO_THINK = 4096
 PATHS = ("chat/completions", "embeddings", "responses")
 
 
@@ -39,6 +41,15 @@ def cost(model: str, usage: dict, tier: str | None = None) -> float:
     dollars = ((paid - cached) * price[0] + cached * price[1] + output * price[2]) / 1e6
     # The judge can wait, so it uses the slower tier, which costs half.
     return dollars / 2 if tier == "flex" else dollars
+
+
+def code_of(content: bytes) -> str:
+    """The code of an error of the provider, without its message."""
+    try:
+        error = json.loads(content)["error"]
+        return str(error.get("code") or error.get("type") or "unknown")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return "unknown"
 
 
 class Ledger:
@@ -67,9 +78,16 @@ def prepare(system: str, path: str, body: dict) -> dict:
         body["model"] = EMBEDDING_MODEL if path == "embeddings" else ANSWER_MODEL
     if body["model"] not in PRICES:
         raise ValueError(f"no price for the model {body['model']}")
+    if system != JUDGE_CALLER:
+        # The model refuses both. Systems that send them were written for older models.
+        body.pop("temperature", None)
+        body.pop("top_p", None)
     if path == "chat/completions":
         if "max_tokens" in body:
             body["max_completion_tokens"] = body.pop("max_tokens")
+        if system != JUDGE_CALLER and "max_completion_tokens" in body:
+            # The model thinks inside this limit.
+            body["max_completion_tokens"] = max(body["max_completion_tokens"], ROOM_TO_THINK)
         if body.get("stream"):
             body["stream_options"] = {**(body.get("stream_options") or {}), "include_usage": True}
     return body
@@ -123,7 +141,8 @@ def handler(ledger: Ledger, key: str, upstream: str) -> type[BaseHTTPRequestHand
                     content = response.read()
             except urllib.error.HTTPError as error:
                 content = error.read()
-                print(f"{system}: {error.code} {content[:300]!r}", file=sys.stderr, flush=True)
+                # The message can name the account, and the log is published with the result.
+                print(f"{system}: {error.code} {code_of(content)}", file=sys.stderr, flush=True)
                 return self.reply(error.code, content)
             except OSError as error:
                 return self.refuse(502, f"the provider did not answer: {type(error).__name__}")

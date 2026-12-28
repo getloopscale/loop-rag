@@ -20,6 +20,7 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { Message } from '../../llm-providers/types.js';
 
 import { formatChunksForPrompt, type FormattedChunks } from './citations.js';
+import { EVIDENCE_PROMPT } from './evidence.js';
 
 /** The sentence the model is told to reply with when the context has no answer. */
 export const REFUSAL_ANSWER = 'I cannot answer based on the provided context.';
@@ -33,13 +34,13 @@ export const REFUSAL_ANSWER = 'I cannot answer based on the provided context.';
  * `LOOPRAG_EVAL_SYSTEM_PROMPT` before changing it.
  */
 const SYSTEM_PROMPT = `You answer questions from the provided context and from nothing else.
-Each passage of the context starts with a marker like [abc1234]. End each sentence with the marker of the passage it relies on, alone in square brackets, also when the sentence calculates with numbers of the passage or draws a conclusion from it.
+Each passage of the context starts with a marker like [abc1234], followed by the document and the section it comes from in parentheses. End each sentence with the marker of the passage it relies on, alone in square brackets, also when the sentence calculates with numbers of the passage or draws a conclusion from it.
 The question may describe a case that a rule in the context covers. Write the rule that applies, with its numbers, then compare the case with it, and give the conclusion last. A commonly known fact may complete the comparison, but never replace a rule, a number or a name that the context does not have.
-Be brief, and put a calculation in one sentence.
+Be brief, but give every value that the question asks about, such as both ends of a period. Put a calculation in one sentence.
 If the context does not answer the question, your whole reply is this sentence, in English, with nothing before or after it: "${REFUSAL_ANSWER}"`;
 
-/** Identifies the prompt, so that a cached answer is not served after the prompt changes. */
-export const ANSWER_PROMPT_ID = createHash('sha256').update(SYSTEM_PROMPT).digest('hex').slice(0, 12);
+/** Identifies the prompts, so that a cached answer is not served after one of them changes. */
+export const ANSWER_PROMPT_ID = createHash('sha256').update(EVIDENCE_PROMPT + SYSTEM_PROMPT).digest('hex').slice(0, 12);
 
 export interface BuildMessagesResult {
   messages: Message[];

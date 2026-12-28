@@ -98,7 +98,8 @@ describeIntegration('a page that is indexed again', () => {
     await work();
 
     const after = await passages(id);
-    expect(sentToProvider).toEqual([paragraph('changed')]);
+    // The page has no title of its own, so its passages carry its name.
+    expect(sentToProvider).toEqual([`rules\n\n${paragraph('changed')}`]);
     expect(after.map((passage) => passage.text)).toEqual(
       before.map((passage, i) => (i === 7 ? paragraph('changed') : passage.text)),
     );

@@ -567,6 +567,10 @@ When the documents have no answer to the question, `outcome` is `no_evidence` in
 any other), and `retrieved_chunks` has the closest passages. If the search finds nothing, no model is
 called.
 
+Before it answers, the model chooses the passages it needs out of the `top_k` that the search found.
+When they do not answer the whole question, it asks for up to three further searches, twice at most.
+`retrieved_chunks` has the passages it chose.
+
 `self_check` and `corrective` default to off. Whether they're *worth* their latency and
 token cost is measured, not asserted — see [Evaluation](#evaluation).
 

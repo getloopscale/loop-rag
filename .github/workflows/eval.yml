@@ -79,7 +79,7 @@ on:
       benchmark_system:
         description: The system to measure there
         type: choice
-        options: [looprag]
+        options: [looprag, lightrag, r2r, ragflow, onyx, dify, openrag, langchain, llamaindex, haystack, txtai, llmware]
         default: looprag
       benchmark_half:
         description: Half of the hard questions. The held out one is for final results only
@@ -101,6 +101,9 @@ on:
         description: How many questions get the noise sensitivity, the costly metric
         type: string
         default: '0'
+      benchmark_answers_run:
+        description: Judge the answers of this earlier run again, and do not ask the system
+        type: string
       benchmark_agreement:
         description: Compare the judge with labels of a third model
         type: boolean
@@ -119,13 +122,33 @@ jobs:
     name: benchmark, ${{ inputs.benchmark_system }} on the ${{ inputs.benchmark_half }} half
     if: ${{ inputs.benchmark }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
       - name: Install uv
         run: pipx install uv==0.12.17
+      # The largest of the compared systems ask for more memory and disk than the machine has free.
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a
+          sudo fallocate -l 12G /benchmark-swap && sudo chmod 600 /benchmark-swap
+          sudo mkswap /benchmark-swap && sudo swapon /benchmark-swap
+          sudo sysctl -w vm.max_map_count=262144
+          nproc && free -m && df -h /
+      - name: Take the answers of the earlier run
+        if: ${{ inputs.benchmark_answers_run }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: benchmark-${{ inputs.benchmark_system }}-${{ inputs.benchmark_half }}
+          path: ${{ runner.temp }}/earlier
+          run-id: ${{ inputs.benchmark_answers_run }}
+          github-token: ${{ github.token }}
       - name: Measure
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -136,6 +159,7 @@ jobs:
           JUDGE: ${{ inputs.benchmark_judge && 'yes' || 'no' }}
           NOISE_QUESTIONS: ${{ inputs.benchmark_noise_questions }}
           AGREEMENT: ${{ inputs.benchmark_agreement && 'yes' || 'no' }}
+          ANSWERS: ${{ inputs.benchmark_answers_run && format('{0}/earlier', runner.temp) || '' }}
         run: |
           read -ra size <<< "$SIZE"
           benchmark/run.sh "$SYSTEM" "$HALF" "$DOLLARS" "$RUNNER_TEMP/benchmark" "${size[@]}"

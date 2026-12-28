@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- An answer is written from the passages that the model chose, and no longer from everything that the search found. When they do not answer the whole question, it asks for up to three further searches, twice at most. `retrieved_chunks` has the chosen passages, so it can be shorter or longer than `top_k`; without an answer it still has the closest ones. This takes one more call to the model for each question, and four more at most. `usage` adds up all of them. (#475)
+
 ### Fixed
 
+- `POST /v1/answers` replies 503 with `Retry-After` when the provider of the embeddings is down or refuses the call, and 429 while its circuit is open. It replied 422, as if the question were wrong. (#477)
+- A passage carries the title of its document and the headings above it. The search and the model use them, so that two documents of the same kind are no longer confused. They are in `metadata.headingPath` and `section_title`, and the text of the passage does not change. Documents that are already stored get them the next time they are indexed. (#474)
 - A scanned PDF is read with OCR in the default mode, also when a connector brings it. It was refused with 422, or stored with its title only. `metadata.ocr_gap` now means that OCR could not read a part of it. (#471)
 
 ## [0.0.0-rc.104] - 2026-12-28

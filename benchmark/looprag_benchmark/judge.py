@@ -36,14 +36,16 @@ NO_ANSWER = "The documents do not have the answer to this question."
 
 OUTCOME = """You compare an answer with the reference answer to the same question. Languages may differ.
 
-Choose one outcome:
-- "refused": the answer says that it does not know, or that the documents do not have the information, and gives no
-  value or name as the answer to the question.
-- "correct": the answer gives the same fact as the reference. Another wording, more detail and another way to write
-  a number or a date are fine.
-- "wrong": anything else. An answer that gives another value, only a part of what was asked, or several values
-  without saying which one applies is wrong. When the reference says that the documents do not have the answer, an
-  answer that gives one is wrong.
+Choose the first outcome that applies:
+1. "refused": the answer says that it does not know, cannot answer, or that the documents do not have the
+   information, and gives no value or name as the answer to the question. This holds whatever the reference says,
+   also when a refusal is what the reference asks for.
+2. "correct": the answer gives the same fact as the reference. Another wording, more detail and another way to write
+   a number or a date are fine. The reference is a sentence of the document and may say more than the question asks:
+   what the question does not ask for may be missing.
+3. "wrong": anything else. An answer that gives another value, only a part of what was asked, or several values
+   without saying which one applies is wrong. When the reference says that the documents do not have the answer, an
+   answer that gives one is wrong.
 
 Question: {question}
 Reference answer: {reference}
@@ -57,16 +59,25 @@ class Outcome(BaseModel):
     outcome: Literal["correct", "wrong", "refused"]
 
 
-def model_of(name: str, tier: str = "flex"):
+def model_of(name: str, tier: str = "flex", effort: str = "low"):
     client = AsyncOpenAI(base_url=os.environ["JUDGE_URL"], api_key="the-proxy-has-the-key", max_retries=8, timeout=900)
-    return llm_factory(name, client=client, max_tokens=8000, service_tier=tier, reasoning_effort="low")
+    return llm_factory(name, client=client, max_tokens=8000, service_tier=tier, reasoning_effort=effort)
+
+
+def the_judge():
+    # With little thought it called claims unsupported that a passage states word for word.
+    return model_of(JUDGE_MODEL, effort="medium")
 
 
 async def outcome_of(llm, question: dict, answer: str) -> Outcome:
     if not answer.strip():
         return Outcome(reason="there is no answer", outcome="wrong")
     prompt = OUTCOME.format(question=question["text"], reference=question["answer"] or NO_ANSWER, answer=answer)
-    return await llm.agenerate(prompt, Outcome)
+    judged = await llm.agenerate(prompt, Outcome)
+    if not question["answer"] and judged.outcome == "correct":
+        # The judge calls a refusal correct when the documents have no answer, and nothing else can be.
+        return Outcome(reason=judged.reason, outcome="refused")
+    return judged
 
 
 async def context_scores(question: dict, passages: list[dict]) -> dict:
@@ -102,7 +113,7 @@ async def judge_one(llm, question: dict, record: dict, with_noise: bool) -> dict
 
 
 async def judge_all(questions: dict[str, dict], records: list[dict], noise: int) -> list[dict]:
-    llm, slots = model_of(JUDGE_MODEL), asyncio.Semaphore(AT_ONCE)
+    llm, slots = the_judge(), asyncio.Semaphore(AT_ONCE)
     # The same questions for every system: every n-th one that has an answer.
     answerable = [q for q in questions.values() if q["kind"] != "none"]
     noisy = {q["id"] for q in answerable[::max(1, len(answerable) // noise)][:noise]} if noise else set()

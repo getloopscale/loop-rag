@@ -183,7 +183,9 @@ class Builder:
             line_of = {"supplier": 0, "fee": 2, "notice": 3, "penalty": 4}
             for key, question in self.t["contract_questions"].items():
                 said = spellings(values[key]) if isinstance(values[key], int) else [values[key]]
-                self.ask("scan", question.format(town=town, service=service), blocks[line_of[key]], [said], [doc])
+                # The first line names both parties, and only one of them is the answer.
+                answer = values["supplier"] if key == "supplier" else blocks[line_of[key]]
+                self.ask("scan", question.format(town=town, service=service), answer, [said], [doc])
             self.ask("none", self.t["none_contract"].format(town=town, service=service))
 
     def policies(self) -> None:

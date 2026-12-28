@@ -1,0 +1,8 @@
+services:
+  r2r:
+    image: sciphiai/r2r:3.6.5
+    environment:
+      R2R_CONFIG_PATH: /app/user_configs/benchmark.toml
+      OPENAI_API_KEY: the-proxy-has-the-key
+      OPENAI_BASE_URL: http://host.docker.internal:8090/r2r/v1
+      OPENAI_API_BASE: http://host.docker.internal:8090/r2r/v1

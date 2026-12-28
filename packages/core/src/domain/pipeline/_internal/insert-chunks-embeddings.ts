@@ -22,6 +22,8 @@ import type { PoolClient } from 'pg';
 
 import type { ChunkedFragment } from '../../chunkers/types.js';
 
+import { sectionOf } from './outline.js';
+
 export async function insertChunksAndEmbeddings(
   client: PoolClient,
   docId: string,
@@ -86,7 +88,7 @@ export async function insertChunksAndEmbeddings(
       // track. NULL for every non-video chunk (the track-aware chunker sets it only for video).
       `INSERT INTO chunks (id, document_id, workspace_id, collection_id, index, text, metadata, token_count, page_number, section_title, content_type, media_track)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-       ON CONFLICT (document_id, index) DO UPDATE SET text = EXCLUDED.text, content_type = EXCLUDED.content_type, media_track = EXCLUDED.media_track
+       ON CONFLICT (document_id, index) DO UPDATE SET text = EXCLUDED.text, section_title = EXCLUDED.section_title, content_type = EXCLUDED.content_type, media_track = EXCLUDED.media_track
        RETURNING id`,
       [
         candidateChunkId,
@@ -98,7 +100,7 @@ export async function insertChunksAndEmbeddings(
         JSON.stringify(persistedMeta),
         fragment.tokenCount,
         fragment.meta.pageNumber ?? null,
-        fragment.meta.headingPath?.join(' > ') ?? null,
+        sectionOf(fragment.meta.headingPath),
         fragment.meta.contentType ?? docContentType ?? 'text',
         fragment.meta.mediaTrack ?? null,
       ],

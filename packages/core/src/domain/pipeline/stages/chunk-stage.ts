@@ -15,6 +15,7 @@
 
 import type { Chunker } from '../../chunkers/types.js';
 import { collectChunks } from '../_internal/collect-chunks.js';
+import { withOutline } from '../_internal/outline.js';
 
 import type { ChunkedDoc, ParsedDoc } from './types.js';
 
@@ -25,8 +26,10 @@ export interface ChunkStageDeps {
 export async function chunkStage(
   deps: ChunkStageDeps,
   parsed: ParsedDoc,
+  /** The name of the document, for the passages of one that has no title of its own. */
+  documentName?: string,
 ): Promise<ChunkedDoc> {
   const chunked = deps.chunker.chunk(parsed.loaded);
-  const fragments = await collectChunks(chunked);
+  const fragments = withOutline(await collectChunks(chunked), documentName);
   return { fragments, sourceUri: parsed.sourceUri };
 }

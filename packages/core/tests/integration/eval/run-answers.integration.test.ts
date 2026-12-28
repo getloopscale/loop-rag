@@ -44,7 +44,7 @@ const set: AnswerSet = {
 
 /** Cites the passage that has `needle`, by the marker the prompt gave it. */
 const cite = (user: string, needle: string): string =>
-  /\[[a-z0-9_]{7}\]/u.exec(user.split('\n').find((l) => l.includes(needle)) ?? '')?.[0] ?? '';
+  new RegExp(`\\[[a-z0-9_]{7}\\](?=[^[]*${needle})`, 'u').exec(user)?.[0] ?? '';
 
 describeIntegration('askQuestions', () => {
   setupCleanDb({ beforeEach, afterAll });

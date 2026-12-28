@@ -34,8 +34,8 @@ describe('citations._internal (R1.5 T2.1)', () => {
       makeChunk('chk_bbbbbbbbbbbbbbbbbbbbabc1234', 'second text'),
     ];
     const result = formatChunksForPrompt(chunks);
-    expect(result.text).toContain('[1234567] first text');
-    expect(result.text).toContain('[abc1234] second text');
+    expect(result.text).toContain('[1234567] (sample.txt)\nfirst text');
+    expect(result.text).toContain('[abc1234] (sample.txt)\nsecond text');
     expect(result.shortIdMap.size).toBe(2);
   });
 
@@ -56,9 +56,9 @@ describe('citations._internal (R1.5 T2.1)', () => {
     expect(shortIdFor(c2c.id)).toBe('abc1234');
     const result = formatChunksForPrompt([c1c, c2c]);
     // First chunk gets 7-char key; second falls back to 8-char (last 8)
-    expect(result.text).toContain('[abc1234] first');
+    expect(result.text).toContain('[abc1234] (sample.txt)\nfirst');
     // c2c last 8 = "_abc1234"
-    expect(result.text).toContain('[_abc1234] second');
+    expect(result.text).toContain('[_abc1234] (sample.txt)\nsecond');
     expect(result.shortIdMap.size).toBe(2);
     expect(result.shortIdMap.get('abc1234')).toBe(c1c);
     expect(result.shortIdMap.get('_abc1234')).toBe(c2c);
