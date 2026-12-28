@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The text of a document and the id of its job are stored only in their own columns. The worker moves the ones that older releases left in `metadata`, in batches and with the service running, and removes a copy only when the stored text is the same byte for byte. The API answers are the same. (#343)
 - The upgrade empties the table `embeddings`, which gives back its disk. The search has used `passage_vectors` since 0.0.0-rc.103, and that release can still run on the same database. (#217)
 
+### Fixed
+
+- An image that cannot be read no longer stops the service. The upload answers 422, and the other customers notice nothing. (#460)
+- Reading an image no longer downloads anything, so it works in a network without internet access. (#460)
+- OCR reads Portuguese and Spanish with their accents, besides English. (#461)
+
 ## [0.0.0-rc.103] - 2026-12-28
 
 ### Added

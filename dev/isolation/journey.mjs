@@ -1,5 +1,6 @@
 // The whole journey of a customer, through the public API of a service that has just started.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 
 import { call, step, useKeyOf, waitUntilReady } from './client.mjs';
 
@@ -49,6 +50,30 @@ await step('open the cited passage', async () => {
   assert.equal(citation?.document_id, page.id);
   const passage = await call('GET', `/v1/chunks/${citation.chunk_id}`, 200);
   assert.match(passage.text, /42 euros/);
+});
+
+// The image has a line in Portuguese, one in Spanish and one in English.
+const scan = await readFile('/fixtures/three-languages.png');
+const upload = (bytes, name, expected) => {
+  const form = new FormData();
+  form.set('collection_id', collection.id);
+  form.set('file', new File([bytes], name, { type: 'image/png' }));
+  return call('POST', '/v1/documents', expected, form);
+};
+
+await step('refuse an image that cannot be read, and keep running', async () => {
+  const refused = await upload(scan.subarray(0, 1_000), 'cut.png', 422);
+  assert.equal(refused.error, 'empty_content');
+  await call('GET', '/v1/healthz', 200);
+});
+
+await step('read an image and find it by its words', async () => {
+  const image = await upload(scan, 'scan.png', 202);
+  await waitUntilReady(image.id);
+  for (const query of ['avaliação automática revisão técnica', 'próximo habrá más información']) {
+    const found = await call('POST', '/v1/search', 200, { query });
+    assert.equal(found.items[0]?.id, image.id, query);
+  }
 });
 
 console.log('LoopRag runs alone: every step passed');
