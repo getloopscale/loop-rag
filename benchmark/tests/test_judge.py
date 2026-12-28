@@ -70,3 +70,30 @@ def test_a_question_without_an_answer_has_no_context_scores():
 ])
 def test_the_marks_of_the_sources_are_not_claims(written, judged):
     assert judge.without_sources(written) == judged
+
+
+def test_a_claim_is_checked_next_to_the_question_it_answers():
+    from ragas.metrics.collections.faithfulness.util import (
+        NLIStatementOutput,
+        StatementFaithfulnessAnswer,
+        StatementGeneratorOutput,
+    )
+
+    prompts = []
+
+    class Reader:
+        async def agenerate(self, prompt, kind):
+            prompts.append(prompt)
+            if kind is judge.Outcome:
+                return judge.Outcome(reason="r", outcome="correct")
+            if kind is StatementGeneratorOutput:
+                return StatementGeneratorOutput(statements=["It is 74 euros."])
+            claim = StatementFaithfulnessAnswer(statement="It is 74 euros.", reason="not for grade C", verdict=0)
+            return NLIStatementOutput(statements=[claim])
+
+    verdict = judged(Reader(), {**QUESTION, "text": "How much for grade A?"}, "74 euros")
+
+    assert "How much for grade A?" in prompts[-1]
+    assert "Other." in prompts[-1]
+    assert verdict["faithfulness"] == 0
+    assert verdict["unsupported"] == [{"claim": "It is 74 euros.", "reason": "not for grade C"}]
