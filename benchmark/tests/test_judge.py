@@ -98,3 +98,21 @@ def test_a_claim_is_checked_next_to_the_question_it_answers():
     assert "How much for grade A?" in prompts[-1]
     assert "Grade A: 74 euros." in prompts[-1]
     assert support.refused == [{"claim": "It is 74 euros.", "reason": "not for grade C"}]
+
+
+def test_a_run_that_stopped_is_completed_without_judging_again(tmp_path, monkeypatch):
+    output = tmp_path / "verdicts.jsonl"
+    output.write_text('{"id": "a", "round": 1, "outcome": "correct"}\n{"id": "a", "round": 2, "error": "402"}\n')
+    asked = []
+
+    async def judge_one(_, question, record, with_noise):
+        asked.append(record["round"])
+        return {"id": question["id"], "round": record["round"], "outcome": "wrong"}
+
+    monkeypatch.setattr(judge, "the_judge", lambda: None)
+    monkeypatch.setattr(judge, "judge_one", judge_one)
+    records = [{"id": "a", "round": number} for number in (1, 2, 3)]
+    questions = {"a": {"id": "a", "kind": "fact"}}
+    verdicts = asyncio.run(judge.judge_all(questions, records, 0, judge.verdicts_in(output)))
+    assert asked == [2, 3]
+    assert [verdict["outcome"] for verdict in verdicts] == ["correct", "wrong", "wrong"]

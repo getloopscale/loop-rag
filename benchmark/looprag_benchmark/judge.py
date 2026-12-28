@@ -153,13 +153,21 @@ async def judge_one(llm, question: dict, record: dict, with_noise: bool) -> dict
     return verdict
 
 
-async def judge_all(questions: dict[str, dict], records: list[dict], noise: int) -> list[dict]:
+def verdicts_in(output: Path) -> dict[tuple, dict]:
+    """The verdicts of a run that stopped before the end. An answer whose judging failed is judged again."""
+    lines = [json.loads(line) for line in output.read_text().splitlines()] if output.exists() else []
+    return {(verdict["id"], verdict["round"]): verdict for verdict in lines if "error" not in verdict}
+
+
+async def judge_all(questions: dict[str, dict], records: list[dict], noise: int, kept: dict[tuple, dict]) -> list[dict]:
     llm, slots = the_judge(), asyncio.Semaphore(AT_ONCE)
     # The same questions for every system: every n-th one that has an answer.
     answerable = [q for q in questions.values() if q["kind"] != "none"]
     noisy = {q["id"] for q in answerable[::max(1, len(answerable) // noise)][:noise]} if noise else set()
 
     async def limited(record: dict) -> dict:
+        if verdict := kept.get((record["id"], record["round"])):
+            return verdict
         async with slots:
             with_noise = record["round"] == 1 and record["id"] in noisy
             try:
@@ -177,7 +185,7 @@ def main(arguments: list[str]) -> int:
     folder, answers, output, *noise = arguments
     questions = {q["id"]: q for q in json.loads((Path(folder) / "questions.json").read_text())}
     records = [json.loads(line) for line in Path(answers).read_text().splitlines()]
-    verdicts = asyncio.run(judge_all(questions, records, int(noise[0]) if noise else 0))
+    verdicts = asyncio.run(judge_all(questions, records, int(noise[0]) if noise else 0, verdicts_in(Path(output))))
     Path(output).write_text("".join(json.dumps(verdict, ensure_ascii=False) + "\n" for verdict in verdicts))
     failed = sum("error" in verdict for verdict in verdicts)
     print(json.dumps({"judged": len(verdicts) - failed, "not_judged": failed}))
