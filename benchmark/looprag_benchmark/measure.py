@@ -12,8 +12,14 @@ from pathlib import Path
 
 from .systems.base import System
 
-SYSTEMS = {"looprag": "LoopRag", "lightrag": "LightRag", "r2r": "R2R", "ragflow": "RagFlow", "onyx": "Onyx",
-           "dify": "Dify", "openrag": "OpenRag"}
+#: The module and the class of each system. A module with the name of its library would hide the library.
+SYSTEMS = {
+    "looprag": ("looprag", "LoopRag"), "lightrag": ("lightrag", "LightRag"), "r2r": ("r2r", "R2R"),
+    "ragflow": ("ragflow", "RagFlow"), "onyx": ("onyx", "Onyx"), "dify": ("dify", "Dify"),
+    "openrag": ("openrag", "OpenRag"), "langchain": ("langchain_recipe", "LangChain"),
+    "llamaindex": ("llamaindex_recipe", "LlamaIndex"), "haystack": ("haystack_recipe", "Haystack"),
+    "txtai": ("txtai_recipe", "Txtai"), "llmware": ("llmware_recipe", "LlmWare"),
+}
 AT_ONCE = 4
 
 
@@ -66,8 +72,9 @@ def main(arguments: list[str]) -> int:
         return 2
     name, folder, output, *numbers = arguments
     rounds, per_kind = (*map(int, numbers), *(1, None)[len(numbers):])
-    module = importlib.import_module(f".systems.{name}", __package__)
-    print(json.dumps(measure(getattr(module, SYSTEMS[name])(), Path(folder), Path(output), rounds, per_kind)))
+    module, system = SYSTEMS[name]
+    system = getattr(importlib.import_module(f".systems.{module}", __package__), system)
+    print(json.dumps(measure(system(), Path(folder), Path(output), rounds, per_kind)))
     return 0
 
 

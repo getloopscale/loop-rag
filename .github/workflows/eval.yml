@@ -79,7 +79,7 @@ on:
       benchmark_system:
         description: The system to measure there
         type: choice
-        options: [looprag, lightrag, r2r, ragflow, onyx, dify, openrag]
+        options: [looprag, lightrag, r2r, ragflow, onyx, dify, openrag, langchain, llamaindex, haystack, txtai, llmware]
         default: looprag
       benchmark_half:
         description: Half of the hard questions. The held out one is for final results only

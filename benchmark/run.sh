@@ -15,7 +15,8 @@ output=$(cd "$output" && pwd)
 key=${OPENAI_API_KEY:?the proxy needs the key of the provider}
 unset OPENAI_API_KEY
 
-# Defines `stack`, `start` and `health`.
+measuring=(uv run --no-sync python)
+# Defines `stack`, `start` and `health`. A library also changes `measuring`.
 # shellcheck source=/dev/null
 source "stacks/$system.sh"
 
@@ -39,7 +40,7 @@ proxy=$!
 start
 curl --silent --fail --output /dev/null --retry 200 --retry-delay 3 --retry-all-errors "$health"
 export LOOPRAG_ADMIN_BOOTSTRAP_TOKEN=benchmark-bootstrap
-uv run --no-sync python -m looprag_benchmark.measure "$system" "$output/set" "$output/answers.jsonl" "$@" | tee "$output/run.json"
+"${measuring[@]}" -m looprag_benchmark.measure "$system" "$output/set" "$output/answers.jsonl" "$@" | tee "$output/run.json"
 export JUDGE_URL=http://127.0.0.1:8090/judge/v1
 agreed=0
 if [ "${AGREEMENT:-}" = yes ]; then

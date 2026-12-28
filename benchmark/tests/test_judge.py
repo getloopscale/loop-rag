@@ -38,6 +38,11 @@ def test_a_refusal_has_no_claims_to_support():
     assert model.asked == ["Outcome"]
 
 
+def test_a_right_refusal_is_a_refusal():
+    unanswerable = {**QUESTION, "kind": "none", "answer": "", "documents": []}
+    assert judged(Model("correct"), unanswerable, "I do not know.")["outcome"] == "refused"
+
+
 def test_an_empty_answer_is_wrong_and_costs_nothing():
     model = Model("correct")
     assert judged(model, QUESTION, "  ")["outcome"] == "wrong"

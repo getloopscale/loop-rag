@@ -67,7 +67,11 @@ async def outcome_of(llm, question: dict, answer: str) -> Outcome:
     if not answer.strip():
         return Outcome(reason="there is no answer", outcome="wrong")
     prompt = OUTCOME.format(question=question["text"], reference=question["answer"] or NO_ANSWER, answer=answer)
-    return await llm.agenerate(prompt, Outcome)
+    judged = await llm.agenerate(prompt, Outcome)
+    if not question["answer"] and judged.outcome == "correct":
+        # The judge calls a refusal correct when the documents have no answer, and nothing else can be.
+        return Outcome(reason=judged.reason, outcome="refused")
+    return judged
 
 
 async def context_scores(question: dict, passages: list[dict]) -> dict:
