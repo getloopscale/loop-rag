@@ -18,3 +18,5 @@ knowledge-base
 .claude
 docker-compose*.yml
 *.md
+# The benchmark is not part of the image.
+benchmark

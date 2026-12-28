@@ -1,0 +1,137 @@
+"""Judges answers with RAGAS. The judge is another model than the one that answered.
+
+  JUDGE_URL=http://127.0.0.1:8090/judge/v1 \\
+    python -m looprag_benchmark.judge <folder of the half> <answers.jsonl> <verdicts.jsonl> [noise questions]
+
+Each verdict has:
+
+  outcome            correct, wrong or refused, against the reference answer
+  faithfulness       RAGAS: the share of the claims of the answer that its passages support
+  context_recall     RAGAS, by document: the share of the documents of the answer that were found
+  context_precision  RAGAS, by document: the share of the documents found that have the answer
+  noise_sensitivity  RAGAS: the share of wrong claims that came from the passages. Lower is better.
+                     It takes 13 calls for five passages, so only the given number of questions has it.
+"""
+
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Literal
+
+# RAGAS reports its use to its authors unless this is set before the import.
+os.environ["RAGAS_DO_NOT_TRACK"] = "true"
+
+from openai import AsyncOpenAI  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
+from ragas import SingleTurnSample  # noqa: E402
+from ragas.llms import llm_factory  # noqa: E402
+from ragas.metrics import IDBasedContextPrecision, IDBasedContextRecall  # noqa: E402
+from ragas.metrics.collections import Faithfulness, NoiseSensitivity  # noqa: E402
+
+JUDGE_MODEL = "gpt-5.6-luna"
+AT_ONCE = 16
+NO_ANSWER = "The documents do not have the answer to this question."
+
+OUTCOME = """You compare an answer with the reference answer to the same question. Languages may differ.
+
+Choose one outcome:
+- "refused": the answer says that it does not know, or that the documents do not have the information, and gives no
+  value or name as the answer to the question.
+- "correct": the answer gives the same fact as the reference. Another wording, more detail and another way to write
+  a number or a date are fine.
+- "wrong": anything else. An answer that gives another value, only a part of what was asked, or several values
+  without saying which one applies is wrong. When the reference says that the documents do not have the answer, an
+  answer that gives one is wrong.
+
+Question: {question}
+Reference answer: {reference}
+Answer: {answer}
+
+Reply in JSON with "reason", one short sentence, and "outcome"."""
+
+
+class Outcome(BaseModel):
+    reason: str
+    outcome: Literal["correct", "wrong", "refused"]
+
+
+def model_of(name: str, tier: str = "flex"):
+    client = AsyncOpenAI(base_url=os.environ["JUDGE_URL"], api_key="the-proxy-has-the-key", max_retries=8, timeout=900)
+    return llm_factory(name, client=client, max_tokens=8000, service_tier=tier, reasoning_effort="low")
+
+
+async def outcome_of(llm, question: dict, answer: str) -> Outcome:
+    if not answer.strip():
+        return Outcome(reason="there is no answer", outcome="wrong")
+    prompt = OUTCOME.format(question=question["text"], reference=question["answer"] or NO_ANSWER, answer=answer)
+    return await llm.agenerate(prompt, Outcome)
+
+
+async def context_scores(question: dict, passages: list[dict]) -> dict:
+    """Recall and precision by document, which every system can name. They need no model."""
+    if question["kind"] == "none":
+        return {}
+    found = list(dict.fromkeys(Path(passage["document"]).stem for passage in passages))
+    if not found:
+        return {"context_recall": 0.0, "context_precision": 0.0}
+    sample = SingleTurnSample(retrieved_context_ids=found, reference_context_ids=question["documents"])
+    return {"context_recall": float(await IDBasedContextRecall().single_turn_ascore(sample)),
+            "context_precision": float(await IDBasedContextPrecision().single_turn_ascore(sample))}
+
+
+async def judge_one(llm, question: dict, record: dict, with_noise: bool) -> dict:
+    verdict = {"id": record["id"], "round": record["round"]}
+    answer, texts = record["answer"], [passage["text"] for passage in record["passages"]]
+    judged = await outcome_of(llm, question, answer)
+    verdict |= {"outcome": judged.outcome, "reason": judged.reason}
+    verdict |= await context_scores(question, record["passages"])
+    if judged.outcome == "refused" or not answer.strip():
+        # A refusal claims nothing, so there is nothing to support.
+        return verdict
+    if not texts:
+        return verdict | {"faithfulness": 0.0}
+    score = await Faithfulness(llm=llm).ascore(user_input=question["text"], response=answer, retrieved_contexts=texts)
+    verdict["faithfulness"] = None if score.value != score.value else score.value
+    if with_noise and question["answer"]:
+        noise = await NoiseSensitivity(llm=llm).ascore(
+            user_input=question["text"], response=answer, reference=question["answer"], retrieved_contexts=texts)
+        verdict["noise_sensitivity"] = noise.value
+    return verdict
+
+
+async def judge_all(questions: dict[str, dict], records: list[dict], noise: int) -> list[dict]:
+    llm, slots = model_of(JUDGE_MODEL), asyncio.Semaphore(AT_ONCE)
+    # The same questions for every system: every n-th one that has an answer.
+    answerable = [q for q in questions.values() if q["kind"] != "none"]
+    noisy = {q["id"] for q in answerable[::max(1, len(answerable) // noise)][:noise]} if noise else set()
+
+    async def limited(record: dict) -> dict:
+        async with slots:
+            with_noise = record["round"] == 1 and record["id"] in noisy
+            try:
+                return await judge_one(llm, questions[record["id"]], record, with_noise)
+            except Exception as error:
+                return {"id": record["id"], "round": record["round"], "error": f"{type(error).__name__}: {error}"[:300]}
+
+    return await asyncio.gather(*map(limited, records))
+
+
+def main(arguments: list[str]) -> int:
+    if len(arguments) not in (3, 4):
+        print(__doc__, file=sys.stderr)
+        return 2
+    folder, answers, output, *noise = arguments
+    questions = {q["id"]: q for q in json.loads((Path(folder) / "questions.json").read_text())}
+    records = [json.loads(line) for line in Path(answers).read_text().splitlines()]
+    verdicts = asyncio.run(judge_all(questions, records, int(noise[0]) if noise else 0))
+    Path(output).write_text("".join(json.dumps(verdict, ensure_ascii=False) + "\n" for verdict in verdicts))
+    failed = sum("error" in verdict for verdict in verdicts)
+    print(json.dumps({"judged": len(verdicts) - failed, "not_judged": failed}))
+    # A result with holes would hide the answers that were hard to judge.
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,53 @@
+import asyncio
+
+import pytest
+
+pytest.importorskip("ragas", reason="the judge group is not installed")
+
+from looprag_benchmark import judge  # noqa: E402
+
+QUESTION = {"id": "q", "text": "How many?", "answer": "74 euros", "kind": "fact", "documents": ["en-a", "en-b"]}
+PASSAGES = [{"document": "en-a.md", "text": "It is 74 euros."}, {"document": "en-a.md", "text": "More."},
+            {"document": "en-c.pdf", "text": "Other."}]
+
+
+class Model:
+    """Answers with what the test says, by the type that is asked for."""
+
+    def __init__(self, outcome):
+        self.outcome, self.asked = outcome, []
+
+    async def agenerate(self, prompt, kind):
+        self.asked.append(kind.__name__)
+        return judge.Outcome(reason="r", outcome=self.outcome)
+
+
+def judged(model, question, answer, passages=PASSAGES):
+    record = {"id": "q", "round": 1, "answer": answer, "passages": passages}
+    return asyncio.run(judge.judge_one(model, question, record, with_noise=False))
+
+
+def test_documents_are_counted_once_however_many_passages_they_give():
+    verdict = judged(Model("refused"), QUESTION, "I do not know.")
+    assert (verdict["context_recall"], verdict["context_precision"]) == (0.5, 0.5)
+
+
+def test_a_refusal_has_no_claims_to_support():
+    model = Model("refused")
+    assert "faithfulness" not in judged(model, QUESTION, "I do not know.")
+    assert model.asked == ["Outcome"]
+
+
+def test_an_empty_answer_is_wrong_and_costs_nothing():
+    model = Model("correct")
+    assert judged(model, QUESTION, "  ")["outcome"] == "wrong"
+    assert model.asked == []
+
+
+def test_an_answer_without_passages_is_not_supported():
+    assert judged(Model("correct"), QUESTION, "74 euros", passages=[])["faithfulness"] == 0.0
+
+
+def test_a_question_without_an_answer_has_no_context_scores():
+    verdict = judged(Model("refused"), {**QUESTION, "kind": "none", "answer": "", "documents": []}, "I do not know.")
+    assert "context_recall" not in verdict

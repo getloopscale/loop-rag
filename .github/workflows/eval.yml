@@ -72,6 +72,39 @@ on:
       system_prompt:
         description: System prompt of the answers, to try one (empty for the one of the product)
         type: string
+      benchmark:
+        description: Measure only one system on the hard questions of benchmark/ (#464)
+        type: boolean
+        default: false
+      benchmark_system:
+        description: The system to measure there
+        type: choice
+        options: [looprag]
+        default: looprag
+      benchmark_half:
+        description: Half of the hard questions. The held out one is for final results only
+        type: choice
+        options: [tuning, held_out]
+        default: tuning
+      benchmark_dollars:
+        description: The run stops calling the models at this cost
+        type: string
+        default: '0.30'
+      benchmark_size:
+        description: Rounds, and questions of each kind in each language (empty for one round of all)
+        type: string
+      benchmark_judge:
+        description: Judge the answers with RAGAS
+        type: boolean
+        default: false
+      benchmark_noise_questions:
+        description: How many questions get the noise sensitivity, the costly metric
+        type: string
+        default: '0'
+      benchmark_agreement:
+        description: Compare the judge with labels of a third model
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -82,9 +115,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  benchmark:
+    name: benchmark, ${{ inputs.benchmark_system }} on the ${{ inputs.benchmark_half }} half
+    if: ${{ inputs.benchmark }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        run: pipx install uv==0.12.17
+      - name: Measure
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SYSTEM: ${{ inputs.benchmark_system }}
+          HALF: ${{ inputs.benchmark_half }}
+          DOLLARS: ${{ inputs.benchmark_dollars }}
+          SIZE: ${{ inputs.benchmark_size }}
+          JUDGE: ${{ inputs.benchmark_judge && 'yes' || 'no' }}
+          NOISE_QUESTIONS: ${{ inputs.benchmark_noise_questions }}
+          AGREEMENT: ${{ inputs.benchmark_agreement && 'yes' || 'no' }}
+        run: |
+          read -ra size <<< "$SIZE"
+          benchmark/run.sh "$SYSTEM" "$HALF" "$DOLLARS" "$RUNNER_TEMP/benchmark" "${size[@]}"
+      - name: Publish the result in the run summary
+        if: ${{ !cancelled() }}
+        run: if [ -f "$RUNNER_TEMP/benchmark/report.md" ]; then cat "$RUNNER_TEMP/benchmark/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Keep the answers and the cost
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: benchmark-${{ inputs.benchmark_system }}-${{ inputs.benchmark_half }}
+          path: |
+            ${{ runner.temp }}/benchmark/*.json*
+            ${{ runner.temp }}/benchmark/*.md
+            ${{ runner.temp }}/benchmark/*.log
+          if-no-files-found: ignore
+
   judge-only:
     name: eval, the judge against the labelled claims
-    if: ${{ inputs.judge_only }}
+    if: ${{ inputs.judge_only && !inputs.benchmark }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -121,7 +192,7 @@ jobs:
     name: eval, deterministic tier (no key, no database)
     # Every push to develop already runs this tier on the same code; the nightly run only
     # needs the judge tier.
-    if: ${{ github.event_name != 'schedule' && !inputs.answers_only && !inputs.judge_only }}
+    if: ${{ github.event_name != 'schedule' && !inputs.answers_only && !inputs.judge_only && !inputs.benchmark }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -160,7 +231,7 @@ jobs:
   # if someone adds a PR trigger later, the job stays off the critical path.
   judge:
     name: eval, judge tier (real LLM, scheduled)
-    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.judge_only) }}
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.judge_only && !inputs.benchmark) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 

@@ -1,0 +1,72 @@
+"""Gives the files of one half to a system, asks every question, and writes down what came back.
+
+  python -m looprag_benchmark.measure <system> <folder of the half> <output.jsonl> [rounds] [questions per kind]
+"""
+
+import importlib
+import json
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from .systems.base import System
+
+SYSTEMS = {"looprag": "LoopRag"}
+AT_ONCE = 4
+
+
+def choose(questions: list[dict], per_kind: int | None) -> list[dict]:
+    """The first questions of each kind in each language, or all of them."""
+    if per_kind is None:
+        return questions
+    taken: dict[tuple, int] = {}
+    chosen = []
+    for question in questions:
+        group = question["language"], question["kind"]
+        taken[group] = taken.get(group, 0) + 1
+        if taken[group] <= per_kind:
+            chosen.append(question)
+    return chosen
+
+
+def ask_one(system: System, question: dict, turn: int) -> dict:
+    started = time.monotonic()
+    record = {"id": question["id"], "round": turn}
+    try:
+        reply = system.ask(question["text"], question["language"])
+        record |= {"answer": reply.answer, "passages": reply.passages}
+    except Exception as error:
+        # A failed question counts as a wrong answer. The report gives how many there were.
+        record |= {"answer": "", "passages": [], "error": f"{type(error).__name__}: {error}"[:300]}
+    return record | {"seconds": round(time.monotonic() - started, 3)}
+
+
+def measure(system: System, folder: Path, output: Path, rounds: int, per_kind: int | None) -> dict:
+    questions = choose(json.loads((folder / "questions.json").read_text()), per_kind)
+    started = time.monotonic()
+    for language in sorted({question["language"] for question in questions}):
+        system.prepare(sorted((folder / "files").glob(f"{language}-*")), language)
+    indexed = time.monotonic() - started
+    failures = 0
+    with output.open("w") as lines, ThreadPoolExecutor(AT_ONCE) as pool:
+        for turn in range(1, rounds + 1):
+            for record in pool.map(lambda question, turn=turn: ask_one(system, question, turn), questions):
+                failures += "error" in record
+                lines.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return {"questions": len(questions), "rounds": rounds, "failures": failures, "seconds_to_index": round(indexed)}
+
+
+def main(arguments: list[str]) -> int:
+    if not 3 <= len(arguments) <= 5 or arguments[0] not in SYSTEMS:
+        print(__doc__, file=sys.stderr)
+        return 2
+    name, folder, output, *numbers = arguments
+    rounds, per_kind = (*map(int, numbers), *(1, None)[len(numbers):])
+    module = importlib.import_module(f".systems.{name}", __package__)
+    print(json.dumps(measure(getattr(module, SYSTEMS[name])(), Path(folder), Path(output), rounds, per_kind)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

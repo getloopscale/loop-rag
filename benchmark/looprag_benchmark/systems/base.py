@@ -1,0 +1,50 @@
+"""What the benchmark asks of a system: take the files, then answer."""
+
+import json
+import urllib.request
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class Reply:
+    answer: str
+    #: The passages the system gave to its model, best first: `document` is the name of the file.
+    passages: list[dict] = field(default_factory=list)
+
+
+class System(Protocol):
+    def prepare(self, files: list[Path], group: str) -> None:
+        """Stores and indexes the files of one language, and waits until they can be found."""
+
+    def ask(self, question: str, group: str) -> Reply: ...
+
+
+def call(method: str, url: str, token: str, body: dict | None = None, file: Path | None = None,
+         fields: dict[str, str] | None = None, timeout: float = 300) -> dict:
+    """One JSON request, or a form when there is a file."""
+    headers, content = {"authorization": f"Bearer {token}"}, None
+    if file is not None:
+        boundary = uuid.uuid4().hex
+        headers["content-type"] = f"multipart/form-data; boundary={boundary}"
+        parts = [f'--{boundary}\r\ncontent-disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+                 for name, value in (fields or {}).items()]
+        parts.append(f'--{boundary}\r\ncontent-disposition: form-data; name="file"; filename="{file.name}"\r\n'
+                     f"content-type: {TYPES[file.suffix]}\r\n\r\n".encode() + file.read_bytes() + b"\r\n")
+        content = b"".join(parts) + f"--{boundary}--\r\n".encode()
+    elif body is not None:
+        headers["content-type"] = "application/json"
+        content = json.dumps(body).encode()
+    request = urllib.request.Request(url, content, headers, method=method)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read() or b"{}")
+
+
+TYPES = {
+    ".md": "text/markdown",
+    ".html": "text/html",
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
