@@ -13,6 +13,8 @@ services:
       # One caller asks everything here. The limits protect a server and do not change an answer.
       LOOPRAG_RATE_LIMIT_RPM: "100000"
       LOOPRAG_RATE_LIMIT_MODEL_RPM: "100000"
+      # It keeps an answer for an hour, so the second and the third round would be copies of the first.
+      LOOPRAG_CACHE: "off"
   worker:
     extra_hosts: ["host.docker.internal:host-gateway"]
     environment: *provider
