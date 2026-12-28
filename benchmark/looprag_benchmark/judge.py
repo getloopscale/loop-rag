@@ -75,7 +75,8 @@ SOURCES = re.compile(r"""\s*(?:\n\#+\s*(?:References|Sources|Referências|Fontes
                              |\[\[[^\[\]]{1,60}\]\](?:\([^)]*\))?
                              |\[[\w\s,;^-]{1,60}\](?:\([^)]*\))?
                              |【[^】]{1,60}】
-                             |\((?:[^()]*\W)?(?:Sources?|Fontes?|Fuentes?)\b[^:()]{0,40}:[^)]*\))""", re.DOTALL | re.VERBOSE)
+                             |\((?:[^()]*\W)?(?:Sources?|Fontes?|Fuentes?)\b[^:()]{0,40}:[^)]*\)
+                             )""", re.DOTALL | re.VERBOSE)
 
 
 def without_sources(answer: str) -> str:
