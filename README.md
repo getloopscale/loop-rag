@@ -229,21 +229,18 @@ governed by `video_mode` instead.
 
 ### Scanned / image-only PDFs (`ocr_gap`)
 
-The default PDF loader (`unpdf`) reads the **text layer**. An **image-only / scanned PDF** has no
-text layer, so it would otherwise ingest as a near-empty document — just the title. Instead of that
-silent false success, ingest flags the document with `metadata.ocr_gap = true` (a
-server-authoritative signal a caller can never set) and emits a structured
-`[ingest] ocr_gap detected …` log.
+A PDF with next to no text is a scan, and the service reads its pages with OCR, in English, Portuguese
+and Spanish. It does so in both modes and needs no option.
 
-Detection is a chars-per-page heuristic, conservative by default and tunable with
-`LOOPRAG_OCR_GAP_CHARS_PER_PAGE`. It is fail-soft: a PDF it cannot parse is never failed on this
-account.
+When OCR finds no more text than the PDF already had, or the PDF has more than 50 pages, the document
+gets `metadata.ocr_gap = true`: a part of it could not be read. Only the server sets it, and the log
+has a line that starts with `[ingest] ocr_gap detected`.
 
-**Remediation — the docling OCR opt-in.** To actually extract a scanned PDF's body, run an external
-[`docling-serve`](https://github.com/docling-project/docling-serve), point the API at it with
-`LOOPRAG_DOCLING_URL`, and re-ingest with `ingest_mode=hi_res`. The PDF then routes to docling,
-which OCRs image-only pages; a docling failure degrades fail-soft to the default path, so a
-document is never lost.
+"Next to no text" is fewer than 300 characters per page. `LOOPRAG_OCR_GAP_CHARS_PER_PAGE` changes that.
+
+For long or difficult scans, run an external
+[`docling-serve`](https://github.com/docling-project/docling-serve) and set `LOOPRAG_DOCLING_URL`. It then
+reads the scans, and every PDF sent with `ingest_mode=hi_res`. When it fails, the built-in OCR takes over.
 
 > **Note** — `POST /v1/documents/url` cannot run this detection (it fetches content as text and
 > never holds the raw bytes), so it rejects binary documents with a typed
@@ -537,8 +534,7 @@ Connect an external source once, then sync it incrementally. Twelve providers sh
 `google-drive` · `dropbox` · `gmail` · `box` · `zendesk` · `salesforce` · `microsoft-365` ·
 `notion` · `github` · `s3` · `slack` · `web` (crawler)
 
-Binary documents pulled by a connector run the same scanned-PDF detection as a direct upload, so a
-synced image-only PDF arrives flagged with `metadata.ocr_gap` rather than as a title-only success.
+A scanned PDF that a connector brings is read with OCR, as in a direct upload.
 
 ## Answer quality
 
@@ -731,7 +727,7 @@ Spot an error? Open a PR.</sub>
 | Self-RAG (`self_check`) · CRAG (`corrective`) · web-search fallback | **Shipped** |
 | Multimodal ingest — Office, CSV, images/OCR, audio, video | **Shipped** |
 | Table extraction — PDF (FP-guarded) + Office grids | **Shipped** |
-| Scanned-PDF detection (`ocr_gap`) + docling opt-in | **Shipped** |
+| Scanned PDFs, with OCR built in or docling | **Shipped** |
 | 12 data-source connectors | **Shipped** |
 | Open Wiki (OKF) producer + drift + bundle | **Shipped** |
 | Multi-tenant workspaces · members · RBAC · hashed API keys | **Shipped** |

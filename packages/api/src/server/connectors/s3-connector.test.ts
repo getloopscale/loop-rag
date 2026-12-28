@@ -104,13 +104,13 @@ describe('S3Connector', () => {
     ).rejects.toBeInstanceOf(SourceUnavailableError);
   });
 
-  // #104 — a connector-fetched image-only PDF carries ocr_gap end-to-end (real helper +
+  // #104 — a connector-fetched PDF that OCR cannot read carries ocr_gap end-to-end (real helper +
   // real detection over the committed #103 fixtures), threaded to metadata by connector-sync.
-  it('an image-only PDF object surfaces ocr_gap in SourceContent (#104)', async () => {
-    const conn = createS3Connector(fakeClient({ fetch: vi.fn(async () => fixture('scanned-image-only.pdf')) }));
+  it('a PDF object that OCR cannot read surfaces ocr_gap in SourceContent (#104)', async () => {
+    const conn = createS3Connector(fakeClient({ fetch: vi.fn(async () => fixture('picture-without-words.pdf')) }));
     const content = await conn.fetch({ externalId: 'scan.pdf', name: 'scan.pdf', mimeType: 'application/pdf' });
     expect(content.ocr_gap).toBe(true);
-  });
+  }, 30_000);
 
   it('a text-layer PDF object does NOT surface ocr_gap (#104)', async () => {
     const conn = createS3Connector(fakeClient({ fetch: vi.fn(async () => fixture('text-layer.pdf')) }));

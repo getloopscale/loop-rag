@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A scanned PDF is read with OCR in the default mode, also when a connector brings it. It was refused with 422, or stored with its title only. `metadata.ocr_gap` now means that OCR could not read a part of it. (#471)
+
 ## [0.0.0-rc.104] - 2026-12-28
 
 ### Changed
