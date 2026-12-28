@@ -72,6 +72,9 @@ jobs:
           workflows=false
           if git diff --name-only HEAD^1 HEAD | grep -q '^\.github/'; then workflows=true; fi
           echo "workflows=$workflows" >> "$GITHUB_OUTPUT"
+          benchmark=false
+          if git diff --name-only HEAD^1 HEAD | grep -q '^benchmark/'; then benchmark=true; fi
+          echo "benchmark=$benchmark" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
       # The checks of the tree run after the selection and whatever its result, so one run
@@ -94,6 +97,14 @@ jobs:
           docker run --rm -v "$PWD:/repo" --workdir /repo \
             rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
             -color
+      # No package depends on benchmark/, so its own checks run here. They call no model.
+      - name: Benchmark (lint and tests)
+        if: ${{ !cancelled() && steps.affected.outputs.benchmark == 'true' }}
+        working-directory: benchmark
+        run: |
+          pipx install uv==0.12.17
+          uv run --locked --group judge ruff check .
+          uv run --locked --group judge pytest -q
 
   package:
     name: "package: ${{ matrix.name }}"
