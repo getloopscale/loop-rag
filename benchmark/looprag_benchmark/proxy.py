@@ -25,6 +25,8 @@ PRICES = {
     "gpt-6-luna": (0.10, 0.01, 0.50),
     "gpt-5.6-luna": (0.20, 0.02, 1.20),
     "gpt-6.1-terra": (1.00, 0.05, 5.00),
+    # The judge that EnterpriseRAG-Bench was published with. Prompts over 272,000 tokens cost more, and none is.
+    "gpt-5.4": (2.50, 0.25, 15.00),
     "text-embedding-3-small": (0.02, 0.02, 0.0),
 }
 #: Fewer output tokens than this can end the answer before it starts.

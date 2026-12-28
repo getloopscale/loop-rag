@@ -80,6 +80,7 @@ def log_in(url: str, content: dict, as_form: bool = False) -> dict[str, str]:
 TYPES = {
     ".md": "text/markdown",
     ".html": "text/html",
+    ".txt": "text/plain",
     ".pdf": "application/pdf",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }

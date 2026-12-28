@@ -29,7 +29,7 @@ class LoopRag:
             else:
                 waiting[stored["id"]] = file.name
         self.names |= waiting
-        deadline = time.monotonic() + 900
+        deadline = time.monotonic() + 900 + len(waiting)
         for identifier, name in waiting.items():
             while (status := call("GET", f"{self.url}/v1/documents/{identifier}", self.key)["status"]) != "ready":
                 if status == "failed":
