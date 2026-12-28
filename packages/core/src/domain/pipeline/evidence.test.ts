@@ -90,6 +90,19 @@ describe('the evidence of an answer', () => {
     expect(answer.usage?.total_tokens).toBe(33);
   });
 
+  it('searches further in the way that the caller asks for, and first in the way of the question', async () => {
+    const { deps } = setUp('USE: lark001\nSEARCH: incident 9180', 'USE: lark001', ANSWER);
+    const strategies: unknown[] = [];
+    deps.retriever.retrieve = ({ strategy }) => {
+      strategies.push(strategy);
+      return Promise.resolve([LARK]);
+    };
+
+    await answerImpl(deps, QUESTION, { further_strategy: 'hybrid' });
+
+    expect(strategies).toEqual(['vector', 'hybrid']);
+  });
+
   it('is the same for a streamed answer, which shows nothing of the choice', async () => {
     const { deps } = setUp('USE: lark001\nSEARCH: cars at Wren', 'USE: wren001', ANSWER);
 

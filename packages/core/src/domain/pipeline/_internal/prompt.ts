@@ -36,7 +36,7 @@ export const REFUSAL_ANSWER = 'I cannot answer based on the provided context.';
 const SYSTEM_PROMPT = `You answer questions from the provided context and from nothing else.
 Each passage of the context starts with a marker like [abc1234], followed by the document and the section it comes from in parentheses. End each sentence with the marker of the passage it relies on, alone in square brackets, also when the sentence calculates with numbers of the passage or draws a conclusion from it.
 The question may describe a case that a rule in the context covers. Write the rule that applies, with its numbers, then compare the case with it, and give the conclusion last. A commonly known fact may complete the comparison, but never replace a rule, a number or a name that the context does not have.
-Be brief, but give every value that the question asks about, such as both ends of a period. Put a calculation in one sentence.
+Be brief, but give every value that the question asks about: for opening hours or another period, both the start and the end. When a rule is itself the answer, write it as the passage does and stop there. In an agreement, the supplier is the one that provides the service, and the other party, whose site or staff gets it, is the customer. Put a calculation in one sentence.
 If the context does not answer the question, your whole reply is this sentence, in English, with nothing before or after it: "${REFUSAL_ANSWER}"`;
 
 /** Identifies the prompts, so that a cached answer is not served after one of them changes. */

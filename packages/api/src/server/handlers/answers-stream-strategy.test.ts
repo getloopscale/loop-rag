@@ -58,6 +58,13 @@ describe('pumpAnswerStream — strategy (M23 T1.2)', () => {
     expect(opts()?.strategy).toBe('hybrid');
   });
 
+  it('asks for further searches that also match words', async () => {
+    const { pipeline, opts } = capturingPipeline([CITATIONS, DELTA, DONE]);
+    const { writer } = fakeWriter();
+    await pumpAnswerStream(writer, pipeline, { question: 'q', top_k: 5, collection_id: 'col_x' });
+    expect(opts()?.further_strategy).toBe('hybrid');
+  });
+
   it('emits a clean ordered sequence with no error frame (fail-closed never corrupts the stream)', async () => {
     // The dispatcher (graph→vector fallback) resolves retrieval BEFORE the first
     // delta (answerStreamImpl awaits correctiveRetrieve); the pump then streams a
