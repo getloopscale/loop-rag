@@ -84,16 +84,17 @@ def test_a_claim_is_checked_next_to_the_question_it_answers():
     class Reader:
         async def agenerate(self, prompt, kind):
             prompts.append(prompt)
-            if kind is judge.Outcome:
-                return judge.Outcome(reason="r", outcome="correct")
             if kind is StatementGeneratorOutput:
                 return StatementGeneratorOutput(statements=["It is 74 euros."])
             claim = StatementFaithfulnessAnswer(statement="It is 74 euros.", reason="not for grade C", verdict=0)
             return NLIStatementOutput(statements=[claim])
 
-    verdict = judged(Reader(), {**QUESTION, "text": "How much for grade A?"}, "74 euros")
+    # RAGAS takes only its own kind of model when the metric is made, and any other one after that.
+    support = judge.Support(llm=judge.llm_factory("none", client=judge.AsyncOpenAI(api_key="none")))
+    support.llm = Reader()
+    score = asyncio.run(support.ascore("How much for grade A?", "74 euros", ["Grade A: 74 euros.", "Other."]))
 
+    assert score.value == 0
     assert "How much for grade A?" in prompts[-1]
-    assert "Other." in prompts[-1]
-    assert verdict["faithfulness"] == 0
-    assert verdict["unsupported"] == [{"claim": "It is 74 euros.", "reason": "not for grade C"}]
+    assert "Grade A: 74 euros." in prompts[-1]
+    assert support.refused == [{"claim": "It is 74 euros.", "reason": "not for grade C"}]
