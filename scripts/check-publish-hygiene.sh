@@ -32,7 +32,7 @@ DOC_IP='93\.184\.216\.34'
 # documentation) plus the public resolvers used as constants in tests.
 NON_ROUTABLE='(^|[^0-9.])(10\.|127\.|169\.254\.|192\.168\.|192\.0\.0\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|0\.|22[4-9]\.|23[0-9]\.|24[0-9]\.|25[0-5]\.|198\.1[89]\.|1\.1\.1\.1|8\.8\.8\.8|255\.255)'
 
-# A line that only pins a Python package, such as `name==5.1.0.95`, has a version and no address.
+# A line that only pins a Python package, `name==` and four numbers, has a version and no address.
 PINNED_VERSION='^[0-9]+:[A-Za-z0-9._-]+==([0-9]+\.){3}[0-9]+$'
 
 bad=0
