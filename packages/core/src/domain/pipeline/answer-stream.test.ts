@@ -83,7 +83,7 @@ describe('answerStreamImpl (R3.3)', () => {
       },
     };
     const llmProvider: PipelineDeps['llmProvider'] = {
-      generate: vi.fn(),
+      generate: () => Promise.resolve({ text: 'USE: abc1234', finishReason: 'stop' }),
       async *generateStream() {
         order.push('generate');
         yield { text: 'hi' };

@@ -20,11 +20,11 @@ import { makeId } from 'looprag-contract/_shared';
 import type { Answer, Confidence } from 'looprag-contract/answer';
 import { AnswerSchema } from 'looprag-contract/answer';
 
-import type { GenerateOptions, LlmResponse, Message } from '../llm-providers/types.js';
+import type { GenerateOptions, Message } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
-import { MAX_ROUNDS, searchesIn, searchFurther } from './_internal/further-search.js';
+import { addUsage, gatherEvidence } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
 import { isRefusal, refusalFor } from './_internal/refusal.js';
 import { PipelineError } from './types.js';
@@ -36,17 +36,6 @@ export const REGEN_CORRECTIVE_INSTRUCTION =
   'Your previous answer included claims not supported by the provided facts. ' +
   'Answer ONLY using the provided facts; omit anything unsupported.';
 
-type Usage = LlmResponse['usage'];
-
-function addUsage(a: Usage, b: Usage): Usage {
-  if (a === undefined || b === undefined) return a ?? b;
-  return {
-    promptTokens: a.promptTokens + b.promptTokens,
-    completionTokens: a.completionTokens + b.completionTokens,
-    totalTokens: a.totalTokens + b.totalTokens,
-  };
-}
-
 export async function answerImpl(
   deps: PipelineDeps,
   question: string,
@@ -57,8 +46,8 @@ export async function answerImpl(
   const createdAt = new Date().toISOString();
 
   try {
-    let chunks = await correctiveRetrieve(deps, question, opts);
-    if (chunks.length === 0) {
+    const found = await correctiveRetrieve(deps, question, opts);
+    if (found.length === 0) {
       return AnswerSchema.parse({
         id: ansId,
         status: 'completed',
@@ -81,31 +70,14 @@ export async function answerImpl(
     // into the global breaker D2 explicitly rejected.
     if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;
 
-    let llmResult: LlmResponse | undefined;
-    // What the rounds that only asked for a search used, so that the caller sees the whole cost.
-    let spent: LlmResponse['usage'];
-    for (let round = 0; round < MAX_ROUNDS; round += 1) {
-      const reply = await deps.llmProvider.generate(buildMessages(question, chunks, true).messages, generateOpts);
-      spent = addUsage(spent, reply.usage);
-      const searches = searchesIn(reply.text);
-      if (searches === undefined) {
-        llmResult = reply;
-        break;
-      }
-      const more = await searchFurther(deps, chunks, searches, opts);
-      if (more === undefined) break;
-      chunks = more;
-    }
+    const { passages: chunks, usage: spent } = await gatherEvidence(deps, question, found, opts, generateOpts);
     const { messages, shortIdMap } = buildMessages(question, chunks);
-    if (llmResult === undefined) {
-      llmResult = await deps.llmProvider.generate(messages, generateOpts);
-      spent = addUsage(spent, llmResult.usage);
-    }
+    const llmResult = await deps.llmProvider.generate(messages, generateOpts);
     // EC-4 absorbed: when LLM emits no markers, citations is []; no throw.
     let finalText = llmResult.text;
     let citations = extractCitations(finalText, shortIdMap);
-    // M5: token ledger — every call that wrote or looked for this answer.
-    let usage = spent;
+    // M5: token ledger — every call that chose passages or wrote this answer.
+    let usage = addUsage(spent, llmResult.usage);
 
     // M0 self-rag-self-check: grade groundedness → set confidence; regen once
     // when ungrounded (with a corrective instruction, EC-1). Fail-soft (ADR D3):

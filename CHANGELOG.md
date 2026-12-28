@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `POST /v1/answers` searches again when the first passages do not answer the whole question: up to three searches, twice at most. `retrieved_chunks` then has the passages of all of them, so it can be longer than `top_k`, and `usage` adds up every call to the model. A question without an answer in the documents costs one or two more calls than before. (#475)
+- An answer is written from the passages that the model chose, and no longer from everything that the search found. When they do not answer the whole question, it asks for up to three further searches, twice at most. `retrieved_chunks` has the chosen passages, so it can be shorter or longer than `top_k`; without an answer it still has the closest ones. This takes one more call to the model for each question, and three at most. `usage` adds up all of them. (#475)
 
 ### Fixed
 

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BreakerOpenError } from '../resilience/index.js';
 
+import { EVIDENCE_PROMPT } from './_internal/evidence.js';
 import { answerImpl } from './answer.js';
 import { PipelineError } from './types.js';
 import { LlmProviderError } from '../llm-providers/types.js';
@@ -38,6 +39,10 @@ function makeLlm(text: string): LlmProvider {
       Promise.resolve({ text, finishReason: 'stop' as const }),
   };
 }
+
+/** The reply to the step that chooses the passages, so that a fake can plan only the answers. */
+const choiceOf = (messages: Message[]): LlmResponse | undefined =>
+  messages[0]?.content === EVIDENCE_PROMPT ? { text: 'USE: 1234567', finishReason: 'stop' } : undefined;
 
 function makeDeps(retriever: Retriever, llm: LlmProvider) {
   return {
@@ -176,6 +181,8 @@ describe('answerImpl self-check (M0 self-rag-self-check)', () => {
     let i = 0;
     const llm: LlmProvider = {
       generate: (messages: Message[]): Promise<LlmResponse> => {
+        const choice = choiceOf(messages);
+        if (choice !== undefined) return Promise.resolve(choice);
         calls.push(messages);
         const text = texts[Math.min(i, texts.length - 1)]!;
         i += 1;
@@ -308,10 +315,13 @@ describe('answerImpl self-check failure scenarios (M0)', () => {
     const chunk = makeChunk('1234567', 'fact');
     let n = 0;
     const llm: LlmProvider = {
-      generate: () =>
-        n++ === 0
+      generate: (messages) => {
+        const choice = choiceOf(messages);
+        if (choice !== undefined) return Promise.resolve(choice);
+        return n++ === 0
           ? Promise.resolve({ text: 'first ungrounded', finishReason: 'stop' as const })
-          : Promise.reject(new Error('regen LLM down')),
+          : Promise.reject(new Error('regen LLM down'));
+      },
     };
     const grader = { gradeGroundedness: () => Promise.resolve(false) }; // ungrounded → triggers regen
     const r = await answerImpl(depsG(makeRetriever([chunk]), llm, grader), 'q', { self_check: true });
@@ -393,7 +403,8 @@ describe('answerImpl M5 — token usage ledger', () => {
     };
     const deps = makeDeps(makeRetriever([makeChunk('1', 'fact')]), llm);
     const answer = await answerImpl(deps, 'q');
-    expect(answer.usage).toEqual({ prompt_tokens: 12, completion_tokens: 7, total_tokens: 19 });
+    // One call chose the passages and one wrote the answer.
+    expect(answer.usage).toEqual({ prompt_tokens: 24, completion_tokens: 14, total_tokens: 38 });
   });
 
   it('test_answer_usage_absent_with_stub_provider', async () => {

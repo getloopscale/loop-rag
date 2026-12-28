@@ -1,0 +1,110 @@
+/**
+ * Chooses the passages that an answer is written from, and searches again for what is missing.
+ *
+ * A search returns what is close to the question, which is not the same as what answers it: next to
+ * the guide of the right site comes the guide of a site with almost the same name. And one search
+ * finds one thing, while "which of the two sites is larger" needs a passage of each. So before the
+ * answer, the model marks the passages it needs and asks for further searches.
+ */
+import type { ScoredChunk } from 'looprag-contract/chunk';
+
+import type { GenerateOptions, LlmResponse } from '../../llm-providers/types.js';
+import { queryImpl } from '../query.js';
+import type { AnswerOptions, PipelineDeps } from '../types.js';
+
+import { formatChunksForPrompt } from './citations.js';
+
+/** How many times the model may ask for further searches. */
+export const MAX_ROUNDS = 2;
+
+/** How many searches it may ask for at once. */
+export const MAX_SEARCHES = 3;
+
+/** Like the prompt of the answer, each sentence here was measured. See `prompt.ts`. */
+export const EVIDENCE_PROMPT = `You choose the evidence for a question. Someone else answers it from the passages you choose, and sees nothing else.
+Each passage starts with a marker like [abc1234], followed by the document and the section it comes from in parentheses.
+Reply with these lines and nothing else:
+USE: the markers of the passages that the answer needs, or "none". Choose the smallest set that is enough. A passage about another place, person, product or period than the question asks about is not evidence, also when the names are almost the same. A rule that covers the case of the question is evidence. When a passage was replaced by a newer one, choose the one that is in force. When two passages disagree and nothing says which one is in force, choose both.
+SEARCH: a short search for one thing that is still missing, in the language of the question. Write one to ${MAX_SEARCHES} of these lines only when the chosen passages do not answer the whole question. Search for each document, place or item apart, and use the names that the passages gave you.`;
+
+export type Usage = LlmResponse['usage'];
+
+export function addUsage(a: Usage, b: Usage): Usage {
+  if (a === undefined || b === undefined) return a ?? b;
+  return {
+    promptTokens: a.promptTokens + b.promptTokens,
+    completionTokens: a.completionTokens + b.completionTokens,
+    totalTokens: a.totalTokens + b.totalTokens,
+  };
+}
+
+interface Choice {
+  readonly markers: readonly string[];
+  readonly searches: readonly string[];
+}
+
+/** What the reply chose, or `undefined` when it is not in the form that was asked for. */
+export function readChoice(reply: string): Choice | undefined {
+  const values = (label: string): string[] =>
+    [...reply.matchAll(new RegExp(`^\\s*${label}:(.*)$`, 'gmu'))].map((match) => match[1]!.trim());
+  const use = values('USE');
+  const search = values('SEARCH');
+  if (use.length === 0 && search.length === 0) return undefined;
+  return {
+    markers: use.join(' ').toLowerCase().match(/[a-z0-9_]{7,8}/gu) ?? [],
+    searches: [...new Set(search.filter((text) => text !== ''))].slice(0, MAX_SEARCHES),
+  };
+}
+
+export interface Evidence {
+  readonly passages: ScoredChunk[];
+  readonly usage: Usage;
+}
+
+/**
+ * The passages to answer from, out of those that the first search found and of further searches.
+ * When the model chooses none, it is those of the first search: the answer may still see in them
+ * what the choice did not, and a refusal shows them as the closest ones.
+ */
+export async function gatherEvidence(
+  deps: PipelineDeps,
+  question: string,
+  first: ScoredChunk[],
+  opts: AnswerOptions,
+  generateOpts: GenerateOptions,
+): Promise<Evidence> {
+  const chosen = new Map<string, ScoredChunk>();
+  const seen = new Set(first.map((passage) => passage.id));
+  let candidates = first;
+  let usage: Usage;
+
+  for (let round = 0; ; round += 1) {
+    const shown = [...chosen.values(), ...candidates];
+    const { text, shortIdMap } = formatChunksForPrompt(shown);
+    const reply = await deps.llmProvider.generate(
+      [
+        { role: 'system', content: EVIDENCE_PROMPT },
+        { role: 'user', content: `Passages:\n${text}\n\nQuestion: ${question}` },
+      ],
+      generateOpts,
+    );
+    usage = addUsage(usage, reply.usage);
+    const choice = readChoice(reply.text);
+    if (choice === undefined) return { passages: shown, usage };
+    for (const marker of choice.markers) {
+      const passage = shortIdMap.get(marker);
+      if (passage !== undefined) chosen.set(passage.id, passage);
+    }
+    if (choice.searches.length === 0 || round === MAX_ROUNDS) break;
+
+    const found = await Promise.all(choice.searches.map((search) => queryImpl(deps, search, opts)));
+    candidates = [];
+    for (const passage of found.flat()) {
+      if (seen.has(passage.id)) continue;
+      seen.add(passage.id);
+      candidates.push(passage);
+    }
+    if (candidates.length === 0) break;
+  }
+  return { passages: chosen.size > 0 ? [...chosen.values()] : first, usage };
+}

@@ -14,7 +14,7 @@ import type { GenerateOptions } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
-import { MAX_ROUNDS, mayBeSearch, searchesIn, searchFurther } from './_internal/further-search.js';
+import { gatherEvidence } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
 import { isRefusal, mayBeRefusal, refusalFor } from './_internal/refusal.js';
 import { PipelineError } from './types.js';
@@ -35,8 +35,8 @@ export async function* answerStreamImpl(
     });
   }
 
-  let chunks = await correctiveRetrieve(deps, question, opts);
-  if (chunks.length === 0) {
+  const found = await correctiveRetrieve(deps, question, opts);
+  if (found.length === 0) {
     yield { type: 'delta', text: refusalFor(question) };
     yield { type: 'citations', citations: [], retrieved_chunks: [] };
     yield { type: 'done', id: ansId, trace_id: traceId, created_at: createdAt, outcome: 'no_evidence' };
@@ -47,35 +47,28 @@ export async function* answerStreamImpl(
   if (opts.temperature !== undefined) generateOpts.temperature = opts.temperature;
   if (opts.maxTokens !== undefined) generateOpts.maxTokens = opts.maxTokens;
   if (opts.signal !== undefined) generateOpts.signal = opts.signal;
+  if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;
+
+  const { passages: chunks } = await gatherEvidence(deps, question, found, opts, generateOpts);
+  const { messages, shortIdMap } = buildMessages(question, chunks);
 
   let fullText = '';
   let shown = 0;
 
-  for (let round = 0; ; round += 1) {
-    const maySearch = round < MAX_ROUNDS;
-    fullText = '';
-    const { messages } = buildMessages(question, chunks, maySearch);
-    for await (const delta of deps.llmProvider.generateStream(messages, generateOpts)) {
-      if (delta.text !== '') {
-        fullText += delta.text;
-        if (shown === 0 && (mayBeRefusal(fullText) || (maySearch && mayBeSearch(fullText)))) continue;
-        yield { type: 'delta', text: fullText.slice(shown) };
-        shown = fullText.length;
-      }
+  for await (const delta of deps.llmProvider.generateStream(messages, generateOpts)) {
+    if (delta.text !== '') {
+      fullText += delta.text;
+      if (shown === 0 && mayBeRefusal(fullText)) continue;
+      yield { type: 'delta', text: fullText.slice(shown) };
+      shown = fullText.length;
     }
-    const searches = maySearch ? searchesIn(fullText) : undefined;
-    if (searches === undefined) break;
-    const more = await searchFurther(deps, chunks, searches, opts);
-    // Nothing new to read, so the next round is the last one.
-    if (more === undefined) round = MAX_ROUNDS - 1;
-    else chunks = more;
   }
   const refused = isRefusal(fullText);
   if (refused && shown === 0) yield { type: 'delta', text: refusalFor(question) };
   else if (shown < fullText.length) yield { type: 'delta', text: fullText.slice(shown) };
 
   // Post-stream: extract citations from accumulated text
-  const citations = extractCitations(fullText, buildMessages(question, chunks).shortIdMap);
+  const citations = extractCitations(fullText, shortIdMap);
   yield { type: 'citations', citations, retrieved_chunks: chunks };
 
   // M0 self-rag-self-check: grade groundedness on the accumulated text and report

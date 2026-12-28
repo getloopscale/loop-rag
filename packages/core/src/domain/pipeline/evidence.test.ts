@@ -64,23 +64,34 @@ async function streamed(deps: PipelineDeps, question: string): Promise<{ text: s
 const QUESTION = 'Which site has room for more cars?';
 const ANSWER = 'Wren has more, with 65 cars. [wren001]';
 
-describe('an answer that needs another search', () => {
-  it('searches for what is missing, and answers with the passages of both searches', async () => {
-    const { deps, asked, searched } = setUp('SEARCH: cars at Wren', ANSWER);
+describe('the evidence of an answer', () => {
+  it('is only the passages that the model chose', async () => {
+    const { deps, asked } = setUp('USE: [lark001]', 'Lark has 39. [lark001]');
+    deps.retriever.retrieve = () => Promise.resolve([WREN, LARK]);
+
+    const answer = await answerImpl(deps, 'How many cars fit at Lark?');
+
+    expect(asked[0]![1]!.content).toContain(WREN.text);
+    expect(asked[1]![1]!.content).not.toContain(WREN.text);
+    expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([LARK.id]);
+  });
+
+  it('includes what a further search found', async () => {
+    const { deps, asked, searched } = setUp('USE: lark001\nSEARCH: cars at Wren', 'USE: lark001 wren001', ANSWER);
 
     const answer = await answerImpl(deps, QUESTION);
 
     expect(searched).toEqual([QUESTION, 'cars at Wren']);
-    expect(asked[1]![1]!.content).toContain(LARK.text);
-    expect(asked[1]![1]!.content).toContain(WREN.text);
+    expect(asked[2]![1]!.content).toContain(LARK.text);
+    expect(asked[2]![1]!.content).toContain(WREN.text);
     expect(answer.answer).toBe(ANSWER);
     expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([LARK.id, WREN.id]);
     expect(answer.citations?.map((citation) => citation.chunk_id)).toEqual([WREN.id]);
-    expect(answer.usage?.total_tokens).toBe(22);
+    expect(answer.usage?.total_tokens).toBe(33);
   });
 
-  it('shows the reader nothing of the search while it streams', async () => {
-    const { deps } = setUp('SEARCH: cars at Wren', ANSWER);
+  it('is the same for a streamed answer, which shows nothing of the choice', async () => {
+    const { deps } = setUp('USE: lark001\nSEARCH: cars at Wren', 'USE: wren001', ANSWER);
 
     const { text, last } = await streamed(deps, QUESTION);
 
@@ -89,36 +100,34 @@ describe('an answer that needs another search', () => {
     expect(last[1]).toMatchObject({ type: 'done', outcome: 'answered' });
   });
 
-  it('asks for the final answer when a search brings nothing new', async () => {
-    for (const reply of ['SEARCH: cars at Lark', 'SEARCH:']) {
-      const whole = setUp(reply, REFUSAL_ANSWER);
-      expect((await answerImpl(whole.deps, QUESTION)).outcome).toBe('no_evidence');
-      expect(whole.asked).toHaveLength(2);
-      expect(whole.asked[1]![0]!.content).not.toContain('SEARCH');
+  it('is what the first search found when the model chooses nothing, or replies in another form', async () => {
+    for (const reply of ['USE: none', 'USE: none\nSEARCH: cars at Lark', 'SEARCH:', 'I like cars.', 'USE: unknown1']) {
+      const { deps, asked } = setUp(reply, REFUSAL_ANSWER);
 
-      const stream = setUp(reply, REFUSAL_ANSWER);
-      expect((await streamed(stream.deps, QUESTION)).text).toBe(REFUSAL_ANSWER);
-      expect(stream.asked).toHaveLength(2);
+      const answer = await answerImpl(deps, QUESTION);
+
+      expect(answer.outcome).toBe('no_evidence');
+      expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([LARK.id]);
+      expect(asked).toHaveLength(2);
     }
   });
 
-  it('stops asking after two rounds, also when each one finds something', async () => {
-    const third = passage('crow001', 'Crow has no car park.');
-    for (const run of [
-      async (deps: PipelineDeps) => (await answerImpl(deps, QUESTION)).answer,
-      async (deps: PipelineDeps) => (await streamed(deps, QUESTION)).text,
-    ]) {
-      const { deps, asked } = setUp('SEARCH: cars at Wren', 'SEARCH: cars at Crow', ANSWER);
-      const { retrieve } = deps.retriever;
-      deps.retriever.retrieve = (params) => (params.query.includes('Crow') ? Promise.resolve([third]) : retrieve(params));
+  it('stops searching after two rounds, also when each one finds something', async () => {
+    const { deps, asked, searched } = setUp('SEARCH: 1', 'SEARCH: 2', 'USE: found02\nSEARCH: 3', 'Done. [found02]');
+    deps.retriever.retrieve = ({ query }) => {
+      searched.push(query);
+      return Promise.resolve([passage(`found0${query.slice(0, 1)}`, query)]);
+    };
 
-      expect(await run(deps)).toBe(ANSWER);
-      expect(asked.map((messages) => messages[0]!.content.includes('SEARCH:'))).toEqual([true, true, false]);
-    }
+    const answer = await answerImpl(deps, 'q');
+
+    expect(searched).toEqual(['q', '1', '2']);
+    expect(asked).toHaveLength(4);
+    expect(answer.answer).toBe('Done. [found02]');
   });
 
   it('runs at most three searches for one reply, and each of them once', async () => {
-    const { deps, searched } = setUp('SEARCH: Wren\nSEARCH: Wren\nSEARCH: a\nSEARCH: b\nSEARCH: c', ANSWER);
+    const { deps, searched } = setUp('SEARCH: Wren\nSEARCH: Wren\nSEARCH: a\nSEARCH: b\nSEARCH: c', 'USE: wren001', ANSWER);
 
     await answerImpl(deps, QUESTION);
 
