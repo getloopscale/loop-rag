@@ -21,6 +21,16 @@ const RESERVED_METADATA_KEYS = [
 /** The reserved keys that hold the text of the document. A list leaves them out. */
 export const TEXT_METADATA_KEYS = ['raw_content', 'loaded_chunks'] as const;
 
+/** Shown in the metadata of a document, and stored in columns of their own (#343). */
+export const COLUMN_METADATA_KEYS = [...TEXT_METADATA_KEYS, 'job_id'] as const;
+
+/** What goes in the `metadata` column. */
+export function storedMetadata(metadata: Metadata): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...metadata };
+  for (const key of COLUMN_METADATA_KEYS) delete next[key];
+  return next;
+}
+
 /** The metadata of a list item: everything but the text of the document. */
 export function withoutText(metadata: Metadata): Record<string, unknown> {
   const next: Record<string, unknown> = { ...metadata };

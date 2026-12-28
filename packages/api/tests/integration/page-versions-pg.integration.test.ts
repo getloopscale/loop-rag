@@ -201,6 +201,9 @@ describeIntegration('the versions of a wiki page', () => {
 
   it('keeps the text a page had before versions were recorded', async () => {
     const id = await create('written on the previous release');
+    await pool.query(
+      `UPDATE documents d SET metadata = jsonb_set(d.metadata, '{raw_content}', to_jsonb(t.content)) FROM document_contents t WHERE t.document_id = d.id`,
+    );
     await pool.query('DELETE FROM document_contents');
     expect(await history(id)).toMatchObject([{ version: 1, name: 'refunds.md', author: null }]);
     await save(id, 'new');

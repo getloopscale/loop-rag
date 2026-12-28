@@ -188,10 +188,10 @@ describeIntegration('pipeline e2e (R1.5 T4.1)', () => {
     expect(result.citations[0]?.chunk_id).toBe(top1.id);
   });
 
-  // R1.5.x F-arch-1 fix verification: persisted embeddings.provider +
-  // embeddings.model reflect the injected Embedder identity (NOT the
+  // R1.5.x F-arch-1 fix verification: persisted passage_vectors.provider +
+  // passage_vectors.model reflect the injected Embedder identity (NOT the
   // R1.5 baseline hardcoded 'stub'/'pipeline' literals).
-  it('embeddings DB row reflects injected embedder identity (F-arch-1 fix)', async () => {
+  it('the stored vector reflects injected embedder identity (F-arch-1 fix)', async () => {
     const { pipeline, deps } = await makePipeline();
     const pool = await getPool();
     const doc_id = await seedDocumentRow(pool, collectionId);
@@ -201,10 +201,7 @@ describeIntegration('pipeline e2e (R1.5 T4.1)', () => {
       collection_id: collectionId,
     });
     const dbRow = await pool.query<{ provider: string; model: string }>(
-      `SELECT e.provider, e.model FROM embeddings e
-       JOIN chunks c ON c.id = e.chunk_id
-       WHERE c.document_id = $1
-       LIMIT 1`,
+      `SELECT provider, model FROM passage_vectors WHERE document_id = $1 LIMIT 1`,
       [result.doc_id],
     );
     expect(dbRow.rows.length).toBeGreaterThan(0);

@@ -40,7 +40,7 @@ import type { Pool } from 'pg';
 import { assertTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
 import { HAS_LIVE_JOB_SQL } from '../queue/ingest-recovery.js';
 
-import { TEXT_METADATA_KEYS } from './document-metadata.js';
+import { storedMetadata, TEXT_METADATA_KEYS } from './document-metadata.js';
 import {
   CollectionNotFoundError,
   isExpectedState,
@@ -71,10 +71,9 @@ const TEXT_KEYS_SQL = `ARRAY[${TEXT_METADATA_KEYS.map((key) => `'${key}'`).join(
  * absorption).
  */
 export function _mapRow(row: DocumentRow, text?: DocumentText | null): Document {
-  // The text and the job id are leaving `metadata`, and a document still shows them there. This
-  // release writes them to both places, for the release before it (#343). The job id of the column
-  // counts only once the next release has taken the text out: the previous one clears the id in
-  // `metadata` alone, and the column would bring back the job that was replaced.
+  // The text and the job id have columns of their own, and a document still shows them here. The
+  // worker moves the ones that older releases left in `metadata` (#343). Until then the job id there
+  // is the right one, even when it is absent: those releases did not know the column.
   const metadata: Record<string, unknown> = { ...(row.metadata as Record<string, unknown> | null) };
   if (row.ingest_job_id !== null && !('raw_content' in metadata)) metadata['job_id'] ??= row.ingest_job_id;
   if (text !== undefined && text !== null) {
@@ -104,6 +103,10 @@ interface DocumentText {
   readonly loaded_chunks: string | null;
 }
 
+function textOf({ raw_content: content, loaded_chunks: chunks }: Readonly<Record<string, unknown>>): DocumentText | null {
+  return typeof content === 'string' ? { content, loaded_chunks: typeof chunks === 'string' ? chunks : null } : null;
+}
+
 /** The text of the version the document is at, and never of an earlier one. */
 const CURRENT_TEXT = and(
   eq(contents.workspace_id, documents.workspace_id),
@@ -116,6 +119,12 @@ const LIVE = isNull(documents.deleted_at);
 
 const jobIdOf = (metadata: Readonly<Record<string, unknown>>): string | null =>
   typeof metadata['job_id'] === 'string' ? metadata['job_id'] : null;
+
+interface LockedDocument {
+  readonly document: Document;
+  /** An older release wrote it, and the worker did not move the text yet. */
+  readonly textInMetadata: boolean;
+}
 
 interface TextWrite {
   /** The document before the write. Absent when the write creates it. */
@@ -162,13 +171,11 @@ async function writeText(
 ): Promise<void> {
   if (row.source_type !== 'wiki' && previous?.version !== row.version) await replaceOriginal(tx, row, originalId);
   const ofDocument = and(eq(contents.workspace_id, row.workspace_id), eq(contents.document_id, row.id));
-  const content = metadata['raw_content'];
-  if (typeof content !== 'string') {
+  const text = textOf(metadata);
+  if (text === null) {
     await tx.delete(contents).where(ofDocument);
     return;
   }
-  const loadedChunks = metadata['loaded_chunks'];
-  const text = { content, loaded_chunks: typeof loadedChunks === 'string' ? loadedChunks : null };
   const key = { workspace_id: row.workspace_id, document_id: row.id };
   const target = [contents.workspace_id, contents.document_id, contents.version];
   if (row.source_type !== 'wiki') {
@@ -198,7 +205,7 @@ async function writeText(
     if (continued && !separate) await tx.delete(contents).where(ofPrevious);
     if (!separate) editingSince = continued ? run.editing_since : row.updated_at;
   }
-  const pageText = { ...text, links: parseWikilinks(content) };
+  const pageText = { ...text, links: parseWikilinks(text.content) };
   const version = {
     ...pageText,
     name: row.name,
@@ -273,7 +280,7 @@ export function createPostgresDocumentsRepository(
     tx: Pick<NodePgDatabase, 'select'>,
     workspaceId: string,
     id: string,
-  ): Promise<Document | undefined> => {
+  ): Promise<LockedDocument | undefined> => {
     const [row] = await tx
       .select()
       .from(documents)
@@ -288,12 +295,12 @@ export function createPostgresDocumentsRepository(
         and(eq(contents.workspace_id, workspaceId), eq(contents.document_id, id), eq(contents.version, row.version)),
       )
       .limit(1);
-    return _mapRow(row, text);
+    return { document: _mapRow(row, text), textInMetadata: 'raw_content' in (row.metadata as object) };
   };
 
   const applyUpdate = async (
     tx: Pick<NodePgDatabase, 'select' | 'update' | 'insert' | 'delete'>,
-    existing: Document,
+    { document: existing, textInMetadata }: LockedDocument,
     input: UpdateDocumentInput,
   ): Promise<Document | undefined> => {
     const metadata = nextMetadata(existing.metadata, input);
@@ -303,7 +310,7 @@ export function createPostgresDocumentsRepository(
         name: input.name ?? existing.name,
         status: input.status ?? existing.status,
         source_uri: input.source_uri === undefined ? existing.source_uri : input.source_uri,
-        metadata,
+        metadata: storedMetadata(metadata),
         ingest_job_id: jobIdOf(metadata),
         version: input.bump_version === true ? existing.version + 1 : existing.version,
         updated_at: new Date(),
@@ -311,8 +318,9 @@ export function createPostgresDocumentsRepository(
       .where(and(eq(documents.id, existing.id), eq(documents.workspace_id, existing.workspace_id)))
       .returning();
     if (updated === undefined) return undefined;
-    // Only these two can change the text. A change of status leaves it where it is.
-    if (input.metadata !== undefined || input.bump_version === true) {
+    // Only these two can change the text. A change of status leaves it where it is, unless an older
+    // release left it in `metadata`, which no longer has it.
+    if (input.metadata !== undefined || input.bump_version === true || textInMetadata) {
       await writeText(tx, updated, metadata, {
         previous: existing,
         author: input.author,
@@ -320,7 +328,7 @@ export function createPostgresDocumentsRepository(
         original_id: input.original_id,
       });
     }
-    return _mapRow(updated);
+    return _mapRow(updated, textOf(metadata));
   };
 
   return {
@@ -383,7 +391,7 @@ export function createPostgresDocumentsRepository(
             external_id: input.external_id ?? null,
             // Issue #117: persist the corpus byte length so M7 scale reports it.
             size_bytes: input.size_bytes ?? null,
-            metadata,
+            metadata: storedMetadata(metadata),
             ingest_job_id: jobIdOf(metadata),
           })
           .returning();
@@ -391,7 +399,7 @@ export function createPostgresDocumentsRepository(
           throw new Error('PostgresDocumentsRepository.create: INSERT returned no row');
         }
         await writeText(tx, row, metadata, { author: input.author, original_id: input.original_id });
-        return _mapRow(row);
+        return _mapRow(row, textOf(metadata));
       });
     },
 
@@ -476,14 +484,14 @@ export function createPostgresDocumentsRepository(
       // mirrors collections-store-pg pattern. Status transitions validated
       // via assertTransition before the UPDATE fires.
       return db.transaction(async (tx) => {
-        const existing = await lockOne(tx, workspaceId, id);
-        if (existing === undefined) return undefined;
+        const locked = await lockOne(tx, workspaceId, id);
+        if (locked === undefined) return undefined;
 
         if (input.status !== undefined) {
-          assertTransition(existing.status, input.status, 'PostgresDocumentsRepository.update');
+          assertTransition(locked.document.status, input.status, 'PostgresDocumentsRepository.update');
         }
 
-        return applyUpdate(tx, existing, input);
+        return applyUpdate(tx, locked, input);
       });
     },
 
@@ -500,15 +508,15 @@ export function createPostgresDocumentsRepository(
       // never spans the multi-second URL fetch: the caller fetches FIRST, then
       // calls this with the state it observed pre-fetch.
       const write = async (tx: Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>): Promise<UpdateIfUnchangedOutcome> => {
-        const existing = await lockOne(tx, workspaceId, id);
-        if (existing === undefined) return { outcome: 'not_found' };
-        if (!isExpectedState(existing, expected)) return { outcome: 'conflict' };
+        const locked = await lockOne(tx, workspaceId, id);
+        if (locked === undefined) return { outcome: 'not_found' };
+        if (!isExpectedState(locked.document, expected)) return { outcome: 'conflict' };
 
         if (input.status !== undefined) {
-          assertTransition(existing.status, input.status, 'PostgresDocumentsRepository.updateIfUnchanged');
+          assertTransition(locked.document.status, input.status, 'PostgresDocumentsRepository.updateIfUnchanged');
         }
 
-        const updated = await applyUpdate(tx, existing, input);
+        const updated = await applyUpdate(tx, locked, input);
         return updated === undefined ? { outcome: 'conflict' } : { outcome: 'updated', document: updated };
       };
       // Only a new text can store more. The changes of status are many, and are not checked.
@@ -632,7 +640,7 @@ export function createPostgresDocumentsRepository(
       // via `version + 1` so a lost update cannot skip a revision. Status resets
       // to 'pending' so the worker re-processes the new content.
       return inTransaction(workspaceId, async (tx) => {
-        const existing = await lockOne(tx, workspaceId, id);
+        const existing = (await lockOne(tx, workspaceId, id))?.document;
         if (existing === undefined) return undefined;
         const metadata = input.metadata ?? existing.metadata;
 
@@ -645,7 +653,7 @@ export function createPostgresDocumentsRepository(
             sha256_hash: input.sha256_hash,
             // Issue #117: a re-ingest with new content updates the corpus byte length.
             size_bytes: input.size_bytes ?? null,
-            metadata,
+            metadata: storedMetadata(metadata),
             ingest_job_id: jobIdOf(metadata),
             status: 'pending',
             version: sql`${documents.version} + 1`,
@@ -655,7 +663,7 @@ export function createPostgresDocumentsRepository(
           .returning();
         if (updated === undefined) return undefined;
         await writeText(tx, updated, metadata, { previous: existing, author: input.author, original_id: input.original_id });
-        return _mapRow(updated);
+        return _mapRow(updated, textOf(metadata));
       });
     },
   };

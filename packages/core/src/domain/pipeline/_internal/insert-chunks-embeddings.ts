@@ -2,13 +2,12 @@
  * Internal helper extracted from R1.5 `ingest.ts:38-83` with EC-3
  * idempotency via existing UNIQUE indexes:
  *   - `chunks_document_id_index` UNIQUE (document_id, index) — schema.ts:192
- *   - `embeddings_chunk_provider_model` UNIQUE (chunk_id, provider, model) — schema.ts:210
+ *   - the primary key of `passage_vectors` (workspace_id, chunk_id, provider, model)
  *
  * Q2 absorbed: `storeStage` re-runs after POST /retry MUST be idempotent
  * — ON CONFLICT (document_id, index) DO UPDATE SET text=EXCLUDED.text
- * RETURNING id gives us the chunk_id whether new or existing, then the
- * embedding INSERT ON CONFLICT (chunk_id, provider, model) DO NOTHING
- * deduplicates the embedding row.
+ * RETURNING id gives us the chunk_id whether new or existing, and the
+ * vector of that passage is replaced.
  *
  * Wraps every (chunk + embedding) pair in the same logical iteration so
  * the caller's BEGIN/COMMIT transaction (T1.4 `storeStage`) preserves
@@ -60,7 +59,6 @@ export async function insertChunksAndEmbeddings(
     const fragment = fragments[i]!;
     const vector = vectors[i]!;
     const candidateChunkId = previousIds?.get(fragment.text)?.shift() ?? makeId('chk');
-    const candidateEmbeddingId = makeId('emb');
 
     // ON CONFLICT (document_id, index) DO UPDATE SET text = EXCLUDED.text
     // RETURNING id — we need the chunk_id (whether new or existing) for
@@ -107,21 +105,11 @@ export async function insertChunksAndEmbeddings(
     );
     const chunkId = chunkResult.rows[0]!.id;
 
-    // Q2 + ADR D5: ON CONFLICT (chunk_id, provider, model) DO NOTHING.
-    // Re-runs produce equivalent (not bit-identical) vectors; first
-    // writer wins.
     await client.query(
-      `INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector)
-       VALUES ($1, $2, $3, $4, $5, $6::vector)
-       ON CONFLICT (chunk_id, provider, model) DO NOTHING`,
-      [
-        candidateEmbeddingId,
-        chunkId,
-        provider,
-        model,
-        vector.length,
-        `[${vector.join(',')}]`,
-      ],
+      `INSERT INTO passage_vectors (workspace_id, collection_id, document_id, chunk_id, provider, model, vector)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::halfvec(1536))
+       ON CONFLICT (workspace_id, chunk_id, provider, model) DO UPDATE SET vector = EXCLUDED.vector`,
+      [workspaceId, collectionId, docId, chunkId, provider, model, `[${vector.join(',')}]`],
     );
   }
 }

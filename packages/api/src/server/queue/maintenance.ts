@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import type { OriginalStorage } from '../originals/original-storage.js';
 import { sweepOriginals } from '../originals/originals.js';
 
+import { moveDocumentTexts } from './document-texts-move.js';
 import { startPeriodicTask } from './periodic-task.js';
 import { purgeExpiredTrash } from './trash-purge.js';
 import { indexLargeWorkspaces } from './vector-index.js';
@@ -32,6 +33,7 @@ export function startMaintenance(options: {
     });
   const tasks = [
     start('trash', 60 * MINUTE, (stopped) => purgeExpiredTrash(pool, stopped), 'expired items removed'),
+    start('document texts', 60 * MINUTE, (stopped) => moveDocumentTexts(pool, stopped), 'documents moved out of metadata'),
     start('vector index', 10 * MINUTE, (stopped) => indexLargeWorkspaces(pool, { stopped }), 'passages added'),
   ];
   if (originalStorage !== undefined) {

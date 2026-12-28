@@ -78,16 +78,16 @@ describe('storeStage', () => {
     expect(chunkInsert?.text).toMatch(/RETURNING id/);
   });
 
-  it('emits ON CONFLICT (chunk_id, provider, model) DO NOTHING on embeddings INSERT', async () => {
+  it('replaces the vector of a passage that has one from the same model', async () => {
     const { client, calls } = makeFakeClient({});
     const pool = makePoolForClient(client);
 
     await storeStage({ pool }, embedded(1), target);
 
     const embeddingInsert = calls.find((c) =>
-      c.text.startsWith('INSERT INTO embeddings'),
+      c.text.startsWith('INSERT INTO passage_vectors'),
     );
-    expect(embeddingInsert?.text).toMatch(/ON CONFLICT \(chunk_id, provider, model\) DO NOTHING/);
+    expect(embeddingInsert?.text).toMatch(/ON CONFLICT \(workspace_id, chunk_id, provider, model\) DO UPDATE SET vector/);
   });
 
   it('wraps inserts in BEGIN/COMMIT', async () => {
