@@ -6,6 +6,7 @@ start() {
   local environment
   environment=$(mktemp -d)/venv
   uv venv --quiet --python 3.12 "$environment"
-  (umask 022 && VIRTUAL_ENV=$environment uv pip sync --quiet --link-mode copy --torch-backend cpu "stacks/requirements/$system.txt")
+  (umask 022 && VIRTUAL_ENV=$environment uv pip sync --quiet --exclude-newer 2026-12-22 \
+    --link-mode copy --torch-backend cpu "stacks/requirements/$system.txt")
   measuring=("$environment/bin/python")
 }
