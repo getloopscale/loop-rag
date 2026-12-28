@@ -121,6 +121,8 @@ export interface QueryOptions {
 /** Options for `pipeline.answer`. Extends QueryOptions and adds LLM-side
  * controls. */
 export interface AnswerOptions extends QueryOptions {
+  /** How to run the searches that the model asks for. Default: like the search of the question. */
+  further_strategy?: RetrieveParams['strategy'];
   model?: string;
   temperature?: number;
   maxTokens?: number;

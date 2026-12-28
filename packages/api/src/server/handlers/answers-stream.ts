@@ -31,6 +31,7 @@ import type { Pipeline } from 'looprag-core/pipeline';
 import { RerankerError } from 'looprag-core/rerankers';
 import { RetrieverError } from 'looprag-core/retrievers';
 
+import { furtherStrategy } from './_internal/further-strategy.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { isInfraRetrieverError, jsonErr } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
@@ -180,6 +181,7 @@ export async function pumpAnswerStream(
       // Forward the selected retriever; the dispatcher resolves it before the
       // first token is yielded (D3).
       ...(req.strategy !== undefined ? { strategy: req.strategy } : {}),
+      ...furtherStrategy(req),
       collection: req.collection_id,
       // issue #61 — 2nd-layer tenant isolation from the resolved Principal (via analytics ctx).
       ...(analytics?.workspaceId !== undefined ? { workspaceId: analytics.workspaceId } : {}),

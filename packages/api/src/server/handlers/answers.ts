@@ -53,6 +53,7 @@ import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
+import { furtherStrategy } from './_internal/further-strategy.js';
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
 import {
   DEFAULT_ANSWER_DEADLINE_MS,
@@ -398,6 +399,7 @@ export function registerAnswersRoutes(
         // Honor the selected retriever; the pipeline's dispatcher routes it.
         // Default 'vector' via the schema.
         strategy: effectiveStrategy,
+        ...furtherStrategy(req),
         collection: req.collection_id,
         // issue #61 — 2nd-layer tenant isolation from the resolved Principal (never the body).
         workspaceId: getPrincipal(c).workspaceId,

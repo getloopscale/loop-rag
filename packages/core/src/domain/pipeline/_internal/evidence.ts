@@ -24,8 +24,8 @@ export const MAX_SEARCHES = 3;
 export const EVIDENCE_PROMPT = `You choose the evidence for a question. Someone else answers it from the passages you choose, and sees nothing else.
 Each passage starts with a marker like [abc1234], followed by the document and the section it comes from in parentheses.
 Reply with these lines and nothing else:
-USE: the markers of the passages that the answer needs, or "none". Choose the smallest set that is enough. A passage about another place, person, product or period than the question asks about is not evidence, also when the names are almost the same. A rule that covers the case of the question is evidence. When a passage was replaced by a newer one, choose the one that is in force. When two passages disagree and nothing says which one is in force, choose both.
-SEARCH: a short search for one thing that is still missing, in the language of the question. Write one to ${MAX_SEARCHES} of these lines only when the chosen passages do not answer the whole question. Search for each document, place or item apart, and use the names that the passages gave you.`;
+USE: the markers of the passages that the answer needs, or "none". Choose the smallest set that is enough, and keep each passage that leads from one fact to the next, such as the one that says where something happened before the one about that place. A passage about another place, person, product or period than the question asks about is not evidence, also when the names are almost the same. A rule that covers the case of the question is evidence. When a passage was replaced by a newer one, choose the one that is in force. When two passages disagree and nothing says which one is in force, choose both.
+SEARCH: a short search for one thing that is still missing, in the language of the question. Write one to ${MAX_SEARCHES} of these lines only when the chosen passages do not answer the whole question. Search for each document, place or item apart, and use the names that the passages gave you. When it has a number or a code, write only what it is and that number, such as "invoice 4417".`;
 
 export type Usage = LlmResponse['usage'];
 
@@ -77,6 +77,7 @@ export async function gatherEvidence(
   const seen = new Map(first.map((passage) => [passage.id, passage]));
   let candidates = first;
   let usage: Usage;
+  const searchOpts = opts.further_strategy === undefined ? opts : { ...opts, strategy: opts.further_strategy };
 
   for (let round = 0; ; round += 1) {
     const shown = [...chosen.values(), ...candidates];
@@ -97,7 +98,7 @@ export async function gatherEvidence(
     }
     if (choice.searches.length === 0 || round === MAX_ROUNDS) break;
 
-    const found = await Promise.all(choice.searches.map((search) => queryImpl(deps, search, opts)));
+    const found = await Promise.all(choice.searches.map((search) => queryImpl(deps, search, searchOpts)));
     candidates = [];
     for (const passage of found.flat()) {
       if (seen.has(passage.id)) continue;

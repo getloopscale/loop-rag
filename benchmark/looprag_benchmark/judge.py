@@ -16,6 +16,7 @@ Each verdict has:
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Literal
@@ -69,6 +70,29 @@ def the_judge():
     return model_of(JUDGE_MODEL, effort="medium")
 
 
+#: How the systems point to a source: [abc1234], [[1]](address), 【1】, (Source: file) and a list at the end.
+SOURCES = re.compile(r"""\s*(?:\n\#+\s*(?:References|Sources|Referências|Fontes|Referencias|Fuentes)\b.*\Z
+                             |\[\[[^\[\]]{1,60}\]\](?:\([^)]*\))?
+                             |\[[\w\s,;^-]{1,60}\](?:\([^)]*\))?
+                             |【[^】]{1,60}】
+                             |\((?:[^()]*\W)?(?:Sources?|Fontes?|Fuentes?)\b[^:()]{0,40}:[^)]*\)
+                             )""", re.DOTALL | re.VERBOSE)
+
+
+def without_sources(answer: str) -> str:
+    """The answer as a reader takes it: a mark such as "(Source: d62_1_0)" claims nothing."""
+    return SOURCES.sub("", answer).strip()
+
+
+class Support(Faithfulness):
+    """The metric as RAGAS has it, which also keeps the claims it refused and why."""
+
+    async def _create_verdicts(self, statements, context):
+        verdicts = await super()._create_verdicts(statements, context)
+        self.refused = [{"claim": v.statement, "reason": v.reason} for v in verdicts.statements if not v.verdict]
+        return verdicts
+
+
 async def outcome_of(llm, question: dict, answer: str) -> Outcome:
     if not answer.strip():
         return Outcome(reason="there is no answer", outcome="wrong")
@@ -94,7 +118,7 @@ async def context_scores(question: dict, passages: list[dict]) -> dict:
 
 async def judge_one(llm, question: dict, record: dict, with_noise: bool) -> dict:
     verdict = {"id": record["id"], "round": record["round"]}
-    answer, texts = record["answer"], [passage["text"] for passage in record["passages"]]
+    answer, texts = without_sources(record["answer"]), [passage["text"] for passage in record["passages"]]
     judged = await outcome_of(llm, question, answer)
     verdict |= {"outcome": judged.outcome, "reason": judged.reason}
     verdict |= await context_scores(question, record["passages"])
@@ -103,8 +127,11 @@ async def judge_one(llm, question: dict, record: dict, with_noise: bool) -> dict
         return verdict
     if not texts:
         return verdict | {"faithfulness": 0.0}
-    score = await Faithfulness(llm=llm).ascore(user_input=question["text"], response=answer, retrieved_contexts=texts)
+    support = Support(llm=llm)
+    score = await support.ascore(user_input=question["text"], response=answer, retrieved_contexts=texts)
     verdict["faithfulness"] = None if score.value != score.value else score.value
+    if refused := getattr(support, "refused", None):
+        verdict["unsupported"] = refused
     if with_noise and question["answer"]:
         noise = await NoiseSensitivity(llm=llm).ascore(
             user_input=question["text"], response=answer, reference=question["answer"], retrieved_contexts=texts)

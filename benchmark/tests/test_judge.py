@@ -56,3 +56,17 @@ def test_an_answer_without_passages_is_not_supported():
 def test_a_question_without_an_answer_has_no_context_scores():
     verdict = judged(Model("refused"), {**QUESTION, "kind": "none", "answer": "", "documents": []}, "I do not know.")
     assert "context_recall" not in verdict
+
+
+@pytest.mark.parametrize(("written", "judged"), [
+    ("It is 74 euros. [abc1234]", "It is 74 euros."),
+    ("It is 74 euros [1][2], or more 【3】.", "It is 74 euros, or more."),
+    ("It is 74 euros (Source: d6268dcd_AcxdB_1_0; d6268dcd_Bcx_1_0).", "It is 74 euros."),
+    ("São 74 euros. (Fonte da ocorrência: xn0I30_1_0)", "São 74 euros."),
+    ("Son 74 euros. (Fuente: a_1_0)", "Son 74 euros."),
+    ("It is 74 euros. (incident 1: Source: a_1_0; incident 2: Source: b_1_0)", "It is 74 euros."),
+    ("It is 74 euros. [[1]](http://a/b)\n\n### References\n\n- [1] guide.html", "It is 74 euros."),
+    ("It is 74 euros (with a receipt).", "It is 74 euros (with a receipt)."),
+])
+def test_the_marks_of_the_sources_are_not_claims(written, judged):
+    assert judge.without_sources(written) == judged
