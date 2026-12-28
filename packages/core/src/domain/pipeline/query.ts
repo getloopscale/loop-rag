@@ -14,6 +14,8 @@ import type { PipelineDeps, QueryOptions } from './types.js';
 
 const DEFAULT_TOP_K = 5;
 
+const PASSED_ON = new Set(['RetrieverError', 'RerankerError', 'EmbedderError', 'BreakerOpenError', 'AbortError']);
+
 export async function queryImpl(
   deps: PipelineDeps,
   question: string,
@@ -53,8 +55,8 @@ export async function queryImpl(
 
     return chunks;
   } catch (e) {
-    // RetrieverError / RerankerError propagate unwrapped.
-    if (e instanceof Error && (e.name === 'RetrieverError' || e.name === 'RerankerError')) throw e;
+    // The API answers each of these with a status of its own. Inside a PipelineError they would be a 422.
+    if (e instanceof Error && PASSED_ON.has(e.name)) throw e;
     throw new PipelineError('query failed', e, { question });
   }
 }
