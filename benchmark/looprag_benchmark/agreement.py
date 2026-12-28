@@ -39,8 +39,8 @@ First label, "outcome":
   It is this label, and never correct or wrong, whatever the truth is.
 - correct: it conveys the truth, as far as the question asks for it. What the truth adds beyond the question may be
   missing. Wording, language, extra detail and number format do not matter.
-- wrong: every other case, among them an answer to only a part of the question, and any value given when the truth is that the documents
-  do not have the answer.
+- wrong: every other case, among them an answer to only a part of the question, and any value given when the truth
+  is that the documents do not have the answer.
 
 Second label, "supported": true when each claim of the answer can be read in the passages or follows from them by a
 direct inference such as a sum, a date comparison or a translation. The truth above does not count as a passage.

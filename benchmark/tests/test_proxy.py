@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from looprag_benchmark.proxy import Ledger, serve
+from looprag_benchmark.proxy import Ledger, code_of, serve
 
 USAGE = {"prompt_tokens": 1_000_000, "completion_tokens": 1_000_000}
 
@@ -101,3 +101,9 @@ def test_the_slower_tier_costs_half(proxy):
     body = {"model": "gpt-5.6-luna", "service_tier": "flex", "messages": []}
     post(f"{url}/judge/v1/chat/completions", body)
     assert ledger.systems["judge"]["dollars"] == pytest.approx(0.70)
+
+
+def test_the_log_has_the_code_of_an_error_and_not_its_message():
+    message = b'{"error": {"message": "The key key_123 of org-456 is over its limit.", "code": "insufficient_quota"}}'
+    assert code_of(message) == "insufficient_quota"
+    assert code_of(b"<html>org-456</html>") == "unknown"

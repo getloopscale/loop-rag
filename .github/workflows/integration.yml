@@ -314,6 +314,45 @@ jobs:
           ISOLATION_INTERNAL: "false"
         run: dev/isolation/run.sh
 
+  # The harder question set of benchmark/: 270 questions in three languages, on the half that may be
+  # used to adjust the service. A person starts this workflow on the commit of each pull request, so a
+  # drop is seen before the merge. It costs about 0.10 dollars, and stops at 0.40.
+  quality:
+    name: quality (hard questions, real provider)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        run: pipx install uv==0.12.17
+      - name: Ask the questions
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: benchmark/run.sh looprag tuning 0.40 "$RUNNER_TEMP/quality"
+      - name: Compare with the limits
+        working-directory: benchmark
+        run: |
+          set -o pipefail
+          {
+            echo "### Quality of the answers"
+            uv run --no-sync python -m looprag_benchmark.gate "$RUNNER_TEMP/quality/set" "$RUNNER_TEMP/quality/answers.jsonl" limits.json
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publish the cost in the run summary
+        if: ${{ !cancelled() }}
+        run: if [ -f "$RUNNER_TEMP/quality/report.md" ]; then cat "$RUNNER_TEMP/quality/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Keep the answers
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quality
+          path: |
+            ${{ runner.temp }}/quality/*.json*
+            ${{ runner.temp }}/quality/*.md
+          if-no-files-found: ignore
+
   # The last release and this version in turns on one database, so that an upgrade can be undone.
   rollback:
     name: rollback (the last release on the upgraded database)

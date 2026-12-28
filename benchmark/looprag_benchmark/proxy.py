@@ -43,6 +43,15 @@ def cost(model: str, usage: dict, tier: str | None = None) -> float:
     return dollars / 2 if tier == "flex" else dollars
 
 
+def code_of(content: bytes) -> str:
+    """The code of an error of the provider, without its message."""
+    try:
+        error = json.loads(content)["error"]
+        return str(error.get("code") or error.get("type") or "unknown")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return "unknown"
+
+
 class Ledger:
     """What each system spent, in a file that survives the proxy."""
 
@@ -132,7 +141,8 @@ def handler(ledger: Ledger, key: str, upstream: str) -> type[BaseHTTPRequestHand
                     content = response.read()
             except urllib.error.HTTPError as error:
                 content = error.read()
-                print(f"{system}: {error.code} {content[:300]!r}", file=sys.stderr, flush=True)
+                # The message can name the account, and the log is published with the result.
+                print(f"{system}: {error.code} {code_of(content)}", file=sys.stderr, flush=True)
                 return self.reply(error.code, content)
             except OSError as error:
                 return self.refuse(502, f"the provider did not answer: {type(error).__name__}")
