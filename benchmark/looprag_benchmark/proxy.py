@@ -27,6 +27,8 @@ PRICES = {
     "gpt-6.1-terra": (1.00, 0.05, 5.00),
     "text-embedding-3-small": (0.02, 0.02, 0.0),
 }
+#: Fewer output tokens than this can end the answer before it starts.
+ROOM_TO_THINK = 4096
 PATHS = ("chat/completions", "embeddings", "responses")
 
 
@@ -67,9 +69,16 @@ def prepare(system: str, path: str, body: dict) -> dict:
         body["model"] = EMBEDDING_MODEL if path == "embeddings" else ANSWER_MODEL
     if body["model"] not in PRICES:
         raise ValueError(f"no price for the model {body['model']}")
+    if system != JUDGE_CALLER:
+        # The model refuses both. Systems that send them were written for older models.
+        body.pop("temperature", None)
+        body.pop("top_p", None)
     if path == "chat/completions":
         if "max_tokens" in body:
             body["max_completion_tokens"] = body.pop("max_tokens")
+        if system != JUDGE_CALLER and "max_completion_tokens" in body:
+            # The model thinks inside this limit.
+            body["max_completion_tokens"] = max(body["max_completion_tokens"], ROOM_TO_THINK)
         if body.get("stream"):
             body["stream_options"] = {**(body.get("stream_options") or {}), "include_usage": True}
     return body

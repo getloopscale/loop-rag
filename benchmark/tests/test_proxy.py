@@ -58,10 +58,10 @@ def post(url, body):
 
 def test_every_system_gets_the_same_model_and_never_the_key(proxy):
     url, ledger = proxy
-    post(f"{url}/dify/v1/chat/completions", {"model": "gpt-4o", "max_tokens": 5, "messages": []})
+    post(f"{url}/dify/v1/chat/completions", {"model": "gpt-4o", "max_tokens": 5, "temperature": 0.1, "messages": []})
     path, authorization, body = Provider.received[0]
     assert (path, authorization) == ("/chat/completions", "Bearer real-key")
-    assert body == {"model": "gpt-6-luna", "max_completion_tokens": 5, "messages": []}
+    assert body == {"model": "gpt-6-luna", "max_completion_tokens": 4096, "messages": []}
     assert ledger.systems["dify"]["dollars"] == pytest.approx(0.60)
 
 

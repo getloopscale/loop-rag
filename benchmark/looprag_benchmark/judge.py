@@ -36,14 +36,15 @@ NO_ANSWER = "The documents do not have the answer to this question."
 
 OUTCOME = """You compare an answer with the reference answer to the same question. Languages may differ.
 
-Choose one outcome:
-- "refused": the answer says that it does not know, or that the documents do not have the information, and gives no
-  value or name as the answer to the question.
-- "correct": the answer gives the same fact as the reference. Another wording, more detail and another way to write
-  a number or a date are fine.
-- "wrong": anything else. An answer that gives another value, only a part of what was asked, or several values
-  without saying which one applies is wrong. When the reference says that the documents do not have the answer, an
-  answer that gives one is wrong.
+Choose the first outcome that applies:
+1. "refused": the answer says that it does not know, cannot answer, or that the documents do not have the
+   information, and gives no value or name as the answer to the question. This holds whatever the reference says,
+   also when a refusal is what the reference asks for.
+2. "correct": the answer gives the same fact as the reference. Another wording, more detail and another way to write
+   a number or a date are fine.
+3. "wrong": anything else. An answer that gives another value, only a part of what was asked, or several values
+   without saying which one applies is wrong. When the reference says that the documents do not have the answer, an
+   answer that gives one is wrong.
 
 Question: {question}
 Reference answer: {reference}

@@ -1,0 +1,7 @@
+# Only the models differ from the defaults of R2R (py/r2r/r2r.toml).
+[app]
+fast_llm = "openai/gpt-6-luna"
+quality_llm = "openai/gpt-6-luna"
+vlm = "openai/gpt-6-luna"
+reasoning_llm = "openai/gpt-6-luna"
+planning_llm = "openai/gpt-6-luna"

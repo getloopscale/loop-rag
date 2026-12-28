@@ -12,7 +12,8 @@ from pathlib import Path
 
 from .systems.base import System
 
-SYSTEMS = {"looprag": "LoopRag"}
+SYSTEMS = {"looprag": "LoopRag", "lightrag": "LightRag", "r2r": "R2R", "ragflow": "RagFlow", "onyx": "Onyx",
+           "dify": "Dify", "openrag": "OpenRag"}
 AT_ONCE = 4
 
 

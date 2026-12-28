@@ -79,7 +79,7 @@ on:
       benchmark_system:
         description: The system to measure there
         type: choice
-        options: [looprag]
+        options: [looprag, lightrag, r2r, ragflow, onyx, dify, openrag]
         default: looprag
       benchmark_half:
         description: Half of the hard questions. The held out one is for final results only
@@ -119,13 +119,22 @@ jobs:
     name: benchmark, ${{ inputs.benchmark_system }} on the ${{ inputs.benchmark_half }} half
     if: ${{ inputs.benchmark }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
       - name: Install uv
         run: pipx install uv==0.12.17
+      # The largest of the compared systems ask for more memory and disk than the machine has free.
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a
+          sudo fallocate -l 12G /benchmark-swap && sudo chmod 600 /benchmark-swap
+          sudo mkswap /benchmark-swap && sudo swapon /benchmark-swap
+          sudo sysctl -w vm.max_map_count=262144
+          nproc && free -m && df -h /
       - name: Measure
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

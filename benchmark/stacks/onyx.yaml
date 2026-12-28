@@ -1,0 +1,14 @@
+services:
+  api_server:
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      inference_model_server: { condition: service_started, required: false }
+    environment:
+      # With code mode the model calls the search from a program, and the answer does not name its passages.
+      - CODE_MODE_ENABLED=false
+  background:
+    depends_on:
+      inference_model_server: { condition: service_started, required: false }
+      indexing_model_server: { condition: service_started, required: false }
+  inference_model_server: { profiles: [local-models] }
+  indexing_model_server: { profiles: [local-models] }

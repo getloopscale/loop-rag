@@ -36,6 +36,7 @@ LABEL = """Label one answer of a question answering system. Read everything befo
 
 First label, "outcome":
 - refused: the answer declines, or says the information is missing, and offers no value or name as the answer.
+  It is this label, and never correct or wrong, whatever the truth is.
 - correct: it conveys the truth completely. Wording, language, extra detail and number format do not matter.
 - wrong: every other case, among them a partial answer, and any value given when the truth is that the documents
   do not have the answer.
