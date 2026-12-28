@@ -40,6 +40,9 @@ export const REQUEST_ROLE = 'rag_app';
 /** The role the worker connects as — the only role the `*_worker_cross_workspace` policies name. */
 export const WORKER_ROLE = 'rag_worker';
 
+/** The word search of migration 0044. It is the only function that PUBLIC may not execute. */
+const WORD_SEARCH = 'public.looprag_passages_with(tsquery, text)';
+
 const LEDGER_SCHEMA = 'drizzle';
 const LEDGER_TABLE = '__drizzle_migrations';
 const LOCK_KEY_SQL = "hashtextextended('looprag:schema-migrations', 0)";
@@ -320,6 +323,7 @@ export async function reconcileRoleGrants(
           await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ${s} TO ${r}`);
           await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ${s} TO ${r}`);
         }
+        await client.query(`GRANT EXECUTE ON FUNCTION ${WORD_SEARCH} TO ${r}`);
       }
       if (present.has(WORKER_ROLE)) {
         // Every table 0027 policed, read from the catalog rather than restated here.

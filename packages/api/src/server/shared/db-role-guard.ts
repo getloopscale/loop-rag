@@ -40,6 +40,8 @@ export interface RolePosture {
   readonly bypassRls: boolean;
   /** Member of `rag_worker`, the role the worker's cross-workspace policies name. */
   readonly workerMember: boolean;
+  /** Owns `chunks`, or is a member of the role that does. Its policy reads every workspace (migration 0044). */
+  readonly owner: boolean;
 }
 
 const POSTURE_SQL = `
@@ -48,7 +50,9 @@ const POSTURE_SQL = `
          COALESCE((SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user), false) AS bypass_rls,
          EXISTS (SELECT 1 FROM pg_roles r
                   WHERE r.rolname = '${WORKER_ROLE}'
-                    AND pg_has_role(current_user, r.oid, 'MEMBER')) AS worker_member
+                    AND pg_has_role(current_user, r.oid, 'MEMBER')) AS worker_member,
+         COALESCE((SELECT pg_has_role(current_user, relowner, 'MEMBER')
+                     FROM pg_class WHERE oid = to_regclass('public.chunks')), false) AS owner
 `;
 
 /** Reads the connection's role posture from the catalog. */
@@ -58,6 +62,7 @@ export async function measureRolePosture(pool: Pool): Promise<RolePosture> {
     superuser: boolean;
     bypass_rls: boolean;
     worker_member: boolean;
+    owner: boolean;
   }>(POSTURE_SQL);
   const row = res.rows[0];
   if (row === undefined) {
@@ -68,6 +73,7 @@ export async function measureRolePosture(pool: Pool): Promise<RolePosture> {
     superuser: row.superuser,
     bypassRls: row.bypass_rls,
     workerMember: row.worker_member,
+    owner: row.owner,
   };
 }
 
@@ -79,11 +85,11 @@ function privilegedReason(posture: RolePosture): string | undefined {
 
 /** The refusal for the request connection, or `undefined` when RLS binds its role. Pure. */
 export function requestRoleRefusal(posture: RolePosture): string | undefined {
-  const reason = privilegedReason(posture);
+  const reason = privilegedReason(posture) ?? (posture.owner ? 'owns the tables' : undefined);
   if (reason === undefined) return undefined;
   return (
     `the request connection authenticates as "${posture.role}", which ${reason}, so the ` +
-    'row level security of migration 0027 does not apply to it and one workspace could read ' +
+    'row level security does not keep it in one workspace and one workspace could read ' +
     `another's data with no error. Point LOOPRAG_PG_URI at a NOSUPERUSER NOBYPASSRLS role ` +
     `(\`${REQUEST_ROLE}\`) and let the migrate command grant it; the schema owner belongs in ` +
     'LOOPRAG_MIGRATE_PG_URI only.'

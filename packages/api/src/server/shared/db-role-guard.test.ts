@@ -11,6 +11,7 @@ const contained: RolePosture = {
   superuser: false,
   bypassRls: false,
   workerMember: false,
+  owner: false,
 };
 
 describe('requestRoleRefusal', () => {
@@ -27,6 +28,10 @@ describe('requestRoleRefusal', () => {
     const refusal = requestRoleRefusal({ ...contained, role: 'owner', bypassRls: true });
 
     expect(refusal).toContain('BYPASSRLS');
+  });
+
+  it('refuses the owner of the tables, which reads the passages of every workspace', () => {
+    expect(requestRoleRefusal({ ...contained, role: 'looprag', owner: true })).toContain('owns the tables');
   });
 
   it('accepts a request role that row level security binds', () => {

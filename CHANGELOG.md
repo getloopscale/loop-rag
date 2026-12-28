@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The local database is the official pgvector image, on PostgreSQL 19, instead of LoopDB. It uses a new volume, `looprag_pgdata_19`, so a local installation starts empty after the update. The old volume is not removed. (#417)
 - The map of links and `GET /v1/wiki/drift` read the stored links of the pages instead of their texts. (#437)
 
+- The upgrade builds an index on the words of all passages, and passages cannot be written while it does. It creates the PostgreSQL extension `btree_gin`, which the owner of the database can do without being a superuser. (#454)
+- **Breaking:** the server refuses to start when `LOOPRAG_PG_URI` connects as the owner of the tables. Use the role `rag_app`, and keep the owner in `LOOPRAG_MIGRATE_PG_URI`. (#454)
+
 ### Deprecated
 
 - The settings of the MCP server have names of their own: `LOOPRAG_MCP_RESOURCE`, `LOOPRAG_MCP_OAUTH_ISSUER`, `LOOPRAG_MCP_OAUTH_JWKS_URI`, `LOOPRAG_MCP_SCOPES_SUPPORTED`, `LOOPRAG_MCP_REQUIRED_SCOPES` and `LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM`. The former ones (`LOOPMCP_*`, `LOOPSCALE_OAUTH_ISSUER`, `LOOPSCALE_OAUTH_JWKS_URI`) work for one more release, and the log says which name to set. (#419)
@@ -42,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The vector search of a workspace or collection with more than 10,000 passages finds its nearest passages when it shares the database with many others. The index ranked the passages of everyone first and filtered them later, so it could return few results, or none. Up to 50,000 passages are now ranked one by one, and larger workspaces have an index that keeps looking until it has enough. (#217)
+- The search by words reads only the passages that have the words. It read every passage of the workspace, and a few of those searches in large workspaces could take all the connections of the server, so that other requests failed. (#454)
 - A document whose indexing failed because of the model provider, the network or the database is tried again after 15 seconds, and then up to four more times over about 50 minutes. It failed at the first error. (#422)
 - A document whose worker died goes back to the queue by itself, about a minute later. The same happens when the queue refused the job of a save. A document that stops its worker four times fails, and can be retried. (#347)
 - A document is not created when the queue refuses its job. It stayed in `pending` for good. (#347)
