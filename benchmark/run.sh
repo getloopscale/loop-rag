@@ -6,6 +6,7 @@
 # Needs Docker and uv. The system reaches the models only through the proxy, which holds the key
 # and stops at the given number of dollars. JUDGE=yes judges the answers with RAGAS, NOISE_QUESTIONS
 # is how many of them get the noise sensitivity, and AGREEMENT=yes compares the judge with labels.
+# ANSWERS=<folder of an earlier run> judges those answers again and does not start the system.
 set -euo pipefail
 cd "$(dirname "$0")"
 system=$1 half=$2 dollars=$3 output=$4
@@ -37,10 +38,14 @@ if [ "${JUDGE:-}" = yes ] || [ "${AGREEMENT:-}" = yes ]; then uv sync --locked -
 uv run --no-sync python -m looprag_benchmark.build "$half" "$output/set"
 OPENAI_API_KEY=$key uv run --no-sync python -m looprag_benchmark.proxy "$output/spent.json" "$dollars" 2>"$output/proxy.log" &
 proxy=$!
-start
-curl --silent --fail --output /dev/null --retry 200 --retry-delay 3 --retry-all-errors "$health"
-export LOOPRAG_ADMIN_BOOTSTRAP_TOKEN=benchmark-bootstrap
-"${measuring[@]}" -m looprag_benchmark.measure "$system" "$output/set" "$output/answers.jsonl" "$@" | tee "$output/run.json"
+if [ -n "${ANSWERS:-}" ]; then
+  cp "$ANSWERS/answers.jsonl" "$ANSWERS/run.json" "$output/"
+else
+  start
+  curl --silent --fail --output /dev/null --retry 200 --retry-delay 3 --retry-all-errors "$health"
+  export LOOPRAG_ADMIN_BOOTSTRAP_TOKEN=benchmark-bootstrap
+  "${measuring[@]}" -m looprag_benchmark.measure "$system" "$output/set" "$output/answers.jsonl" "$@" | tee "$output/run.json"
+fi
 export JUDGE_URL=http://127.0.0.1:8090/judge/v1
 agreed=0
 if [ "${AGREEMENT:-}" = yes ]; then

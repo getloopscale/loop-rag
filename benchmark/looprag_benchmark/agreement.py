@@ -16,7 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .judge import AT_ONCE, NO_ANSWER, judge_one, model_of
+from .judge import AT_ONCE, NO_ANSWER, judge_one, model_of, the_judge
 from .score import says
 from .world import LANGUAGES
 
@@ -37,8 +37,9 @@ LABEL = """Label one answer of a question answering system. Read everything befo
 First label, "outcome":
 - refused: the answer declines, or says the information is missing, and offers no value or name as the answer.
   It is this label, and never correct or wrong, whatever the truth is.
-- correct: it conveys the truth completely. Wording, language, extra detail and number format do not matter.
-- wrong: every other case, among them a partial answer, and any value given when the truth is that the documents
+- correct: it conveys the truth, as far as the question asks for it. What the truth adds beyond the question may be
+  missing. Wording, language, extra detail and number format do not matter.
+- wrong: every other case, among them an answer to only a part of the question, and any value given when the truth is that the documents
   do not have the answer.
 
 Second label, "supported": true when each claim of the answer can be read in the passages or follows from them by a
@@ -98,8 +99,7 @@ async def label_one(llm, question: dict, record: dict) -> Label:
 
 
 async def compare(questions: dict[str, dict], chosen: list[dict]) -> list[dict]:
-    from .judge import JUDGE_MODEL
-    judge, labeller, slots = model_of(JUDGE_MODEL), model_of(LABEL_MODEL), asyncio.Semaphore(AT_ONCE)
+    judge, labeller, slots = the_judge(), model_of(LABEL_MODEL), asyncio.Semaphore(AT_ONCE)
 
     async def both(record: dict) -> dict:
         async with slots:
