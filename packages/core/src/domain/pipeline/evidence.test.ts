@@ -103,6 +103,21 @@ describe('the evidence of an answer', () => {
     expect(strategies).toEqual(['vector', 'hybrid']);
   });
 
+  it('is searched for once more with the words of the question when the model finds none and asks for nothing', async () => {
+    const { deps, asked } = setUp('USE: none', 'USE: wren001', ANSWER);
+    const strategies: unknown[] = [];
+    deps.retriever.retrieve = ({ strategy }) => {
+      strategies.push(strategy);
+      return Promise.resolve(strategy === 'hybrid' ? [WREN] : [LARK]);
+    };
+
+    const answer = await answerImpl(deps, QUESTION, { further_strategy: 'hybrid' });
+
+    expect(strategies).toEqual(['vector', 'hybrid']);
+    expect(asked[1]![1]!.content).toContain(WREN.text);
+    expect(answer.answer).toBe(ANSWER);
+  });
+
   it('comes from a much larger search when the question is about all of something', async () => {
     const { deps, asked } = setUp('USE: lark001\nALL: cars', 'USE: lark001 wren001', ANSWER);
     const sizes: unknown[] = [];
