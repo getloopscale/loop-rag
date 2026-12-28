@@ -69,6 +69,15 @@ def the_judge():
     return model_of(JUDGE_MODEL, effort="medium")
 
 
+class Support(Faithfulness):
+    """The metric as RAGAS has it, which also keeps the claims it refused and why."""
+
+    async def _create_verdicts(self, statements, context):
+        verdicts = await super()._create_verdicts(statements, context)
+        self.refused = [{"claim": v.statement, "reason": v.reason} for v in verdicts.statements if not v.verdict]
+        return verdicts
+
+
 async def outcome_of(llm, question: dict, answer: str) -> Outcome:
     if not answer.strip():
         return Outcome(reason="there is no answer", outcome="wrong")
@@ -103,8 +112,11 @@ async def judge_one(llm, question: dict, record: dict, with_noise: bool) -> dict
         return verdict
     if not texts:
         return verdict | {"faithfulness": 0.0}
-    score = await Faithfulness(llm=llm).ascore(user_input=question["text"], response=answer, retrieved_contexts=texts)
+    support = Support(llm=llm)
+    score = await support.ascore(user_input=question["text"], response=answer, retrieved_contexts=texts)
     verdict["faithfulness"] = None if score.value != score.value else score.value
+    if refused := getattr(support, "refused", None):
+        verdict["unsupported"] = refused
     if with_noise and question["answer"]:
         noise = await NoiseSensitivity(llm=llm).ascore(
             user_input=question["text"], response=answer, reference=question["answer"], retrieved_contexts=texts)
