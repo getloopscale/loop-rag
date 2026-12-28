@@ -32,7 +32,7 @@ Each passage starts with a marker like [abc1234], followed by the document and t
 Reply with these lines and nothing else:
 USE: the markers of the passages that the answer needs, or "none". Choose the smallest set that is enough, and keep each passage that leads from one fact to the next, such as the one that says where something happened before the one about that place. A passage about another place, person, product or period than the question asks about is not evidence, also when the names are almost the same. When the passages have two names that differ in one letter or one accent, those are two different things, and only the one written as in the question counts. A rule that covers the case of the question is evidence. When a passage was replaced by a newer one, choose the one that is in force. When two passages disagree and nothing says which one is in force, choose both.
 SEARCH: a short search for one thing that is still missing, in the language of the question. Write one to ${MAX_SEARCHES} of these lines only when the chosen passages do not answer the whole question. Search for each document, place or item apart, and use the names that the passages gave you. When it has a number or a code, write only what it is and that number, such as "invoice 4417". When you choose no passage, always write one, with other words than the question.
-ALL: a short search for all of something, when the question asks for a list, a count, a total or the largest of a group that it does not name one by one. A search returns only a few passages, and this one returns many. Write it instead of SEARCH, unless you already see the results of one, and then choose every passage of the group.`;
+ALL: a short search for all of something. Always write this line first, before any SEARCH, when the question asks for a list, a count or a total, or says "all" or "which ones". You see only the first few passages, so there may be more of the same even when these look complete. This search returns many. Leave the line out only when it was already made, and then choose every passage of the group.`;
 
 export type Usage = LlmResponse['usage'];
 
@@ -102,13 +102,15 @@ export async function gatherEvidence(
     });
   };
 
+  // Without this the model cannot tell whether what it sees is all there is.
+  let made = '';
   for (let round = 0; ; round += 1) {
     const shown = [...chosen.values(), ...candidates];
     const { text, shortIdMap } = formatChunksForPrompt(shown);
     const reply = await deps.llmProvider.generate(
       [
         { role: 'system', content: EVIDENCE_PROMPT },
-        { role: 'user', content: `Passages:\n${text}\n\nQuestion: ${question}` },
+        { role: 'user', content: `Passages:\n${text}\n\n${made}Question: ${question}` },
       ],
       generateOpts,
     );
@@ -121,6 +123,7 @@ export async function gatherEvidence(
     }
     if (choice.searches.length === 0 || round === MAX_ROUNDS) break;
 
+    made += choice.searches.map(({ text, all }) => `${all ? 'ALL' : 'SEARCH'} already made: ${text}\n`).join('');
     const found = await Promise.all(choice.searches.map(search));
     candidates = [];
     for (const passage of found.flat()) {

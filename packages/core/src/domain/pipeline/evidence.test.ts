@@ -114,6 +114,8 @@ describe('the evidence of an answer', () => {
     await answerImpl(deps, QUESTION);
 
     expect(sizes).toEqual([[QUESTION, 5], ['cars', 50]]);
+    expect(asked[0]![1]!.content).not.toContain('already made');
+    expect(asked[1]![1]!.content).toContain('ALL already made: cars');
     expect(asked[2]![1]!.content).toContain(WREN.text);
   });
 
