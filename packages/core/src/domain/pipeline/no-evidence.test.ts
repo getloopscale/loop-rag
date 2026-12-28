@@ -103,13 +103,15 @@ describe('a question the documents do not answer', () => {
 
     expect(whole.confidence).toBeUndefined();
     expect(streamed.done).not.toHaveProperty('confidence');
-    expect(llmProvider.generate).toHaveBeenCalledTimes(1);
+    // The choice of the passages, for each of the two, and the refusal itself.
+    expect(llmProvider.generate).toHaveBeenCalledTimes(3);
     expect(grader.gradeGroundedness).not.toHaveBeenCalled();
   });
 
   it('is what the second attempt of self_check may end in', async () => {
     const { deps, llmProvider, grader } = setup(['The limit is 300 euros [abc1234].']);
     llmProvider.generate
+      .mockResolvedValueOnce({ text: 'USE: abc1234', finishReason: 'stop', raw: null })
       .mockResolvedValueOnce({ text: 'The limit is 300 euros [abc1234].', finishReason: 'stop', raw: null })
       .mockResolvedValueOnce({ text: REFUSAL_ANSWER, finishReason: 'stop', raw: null });
 

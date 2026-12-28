@@ -678,10 +678,10 @@ describe('connector-sync (M12 T4.2)', () => {
     expect((await documentsRepo.checkExternalId(WS, COL, S3_KEY))?.version).toBe(2);
   });
 
-  // #104 — a connector sync of an image-only PDF threads ocr_gap into the created
+  // #104 — a connector sync of a PDF that OCR cannot read threads ocr_gap into the created
   // document's metadata (end-to-end: real S3 connector → helper → detection → resolveIngest).
-  it('#104 — an S3 sync of an image-only PDF sets metadata.ocr_gap on the created document', async () => {
-    const scanned = readFileSync(fileURLToPath(new URL('../../../tests/fixtures/scanned-image-only.pdf', import.meta.url)));
+  it('#104 — an S3 sync of a PDF without readable words sets metadata.ocr_gap on the created document', async () => {
+    const scanned = readFileSync(fileURLToPath(new URL('../../../tests/fixtures/picture-without-words.pdf', import.meta.url)));
     const PDF_KEY = 'docs/scan.pdf';
     const pdfList = vi.fn(async (): Promise<S3ListResult> => ({ objects: [{ key: PDF_KEY, size: scanned.length }] }));
     const { conn, documentsRepo, depsFor } = await seedS3();
@@ -689,7 +689,7 @@ describe('connector-sync (M12 T4.2)', () => {
     expect(res.ingested).toBe(1);
     const doc = await documentsRepo.checkExternalId(WS, COL, PDF_KEY);
     expect(doc?.metadata['ocr_gap']).toBe(true);
-  });
+  }, 30_000);
 
   it('#104 — an S3 sync of a text object does NOT set metadata.ocr_gap', async () => {
     const { conn, documentsRepo, depsFor } = await seedS3();

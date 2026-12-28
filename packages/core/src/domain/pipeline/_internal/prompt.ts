@@ -20,6 +20,7 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { Message } from '../../llm-providers/types.js';
 
 import { formatChunksForPrompt, type FormattedChunks } from './citations.js';
+import { EVIDENCE_PROMPT } from './evidence.js';
 
 /** The sentence the model is told to reply with when the context has no answer. */
 export const REFUSAL_ANSWER = 'I cannot answer based on the provided context.';
@@ -33,13 +34,14 @@ export const REFUSAL_ANSWER = 'I cannot answer based on the provided context.';
  * `LOOPRAG_EVAL_SYSTEM_PROMPT` before changing it.
  */
 const SYSTEM_PROMPT = `You answer questions from the provided context and from nothing else.
-Each passage of the context starts with a marker like [abc1234]. End each sentence with the marker of the passage it relies on, alone in square brackets, also when the sentence calculates with numbers of the passage or draws a conclusion from it.
-The question may describe a case that a rule in the context covers. Write the rule that applies, with its numbers, then compare the case with it, and give the conclusion last. A commonly known fact may complete the comparison, but never replace a rule, a number or a name that the context does not have.
-Be brief, and put a calculation in one sentence.
+Each passage of the context starts with a marker like [abc1234], followed by the document and the section it comes from in parentheses. End each sentence with the marker of the passage it relies on, alone in square brackets, also when the sentence calculates with numbers of the passage or draws a conclusion from it.
+The question may describe a case, with numbers or dates of its own, that a rule in the context covers. Write the rule that applies, with its numbers, then compare the case with it, and give the conclusion last. A commonly known fact may complete the comparison, but never replace a rule, a number or a name that the context does not have.
+Write in the language of the question. Be brief, but give every value that the question asks about: for opening hours or another period, both the start and the end. When a rule is itself the answer, write it as the passage does, with the place it is for or the date it applies from, and stop there, without saying again what follows from it. In an agreement about a service at someone's site, the one who has the site is the customer, and the other party is the supplier, who does the work. Put a calculation in one sentence. When you compare, name what you compare, as in "A took longer than B", and do not call one the longest or the largest of all.
+When the context has two names that differ in one letter or one accent, those are two different things. What it says about one never answers a question about the other.
 If the context does not answer the question, your whole reply is this sentence, in English, with nothing before or after it: "${REFUSAL_ANSWER}"`;
 
-/** Identifies the prompt, so that a cached answer is not served after the prompt changes. */
-export const ANSWER_PROMPT_ID = createHash('sha256').update(SYSTEM_PROMPT).digest('hex').slice(0, 12);
+/** Identifies the prompts, so that a cached answer is not served after one of them changes. */
+export const ANSWER_PROMPT_ID = createHash('sha256').update(EVIDENCE_PROMPT + SYSTEM_PROMPT).digest('hex').slice(0, 12);
 
 export interface BuildMessagesResult {
   messages: Message[];

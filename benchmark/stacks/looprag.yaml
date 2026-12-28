@@ -1,0 +1,20 @@
+# LoopRag for the benchmark, on top of docker-compose.yaml. It reaches the models through the proxy
+# (looprag_benchmark/proxy.py), like the systems it is compared with, and never has the real key.
+x-provider: &provider
+  OPENAI_API_KEY: the-proxy-has-the-key
+  OPENAI_BASE_URL: http://host.docker.internal:8090/looprag/v1
+
+services:
+  api:
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      <<: *provider
+      LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: benchmark-bootstrap
+      # One caller asks everything here. The limits protect a server and do not change an answer.
+      LOOPRAG_RATE_LIMIT_RPM: "100000"
+      LOOPRAG_RATE_LIMIT_MODEL_RPM: "100000"
+      # It keeps an answer for an hour, so the second and the third round would be copies of the first.
+      LOOPRAG_CACHE: "off"
+  worker:
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment: *provider

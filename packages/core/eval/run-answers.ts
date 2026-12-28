@@ -164,7 +164,7 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
            VALUES ($1, $2, $3, 'processing', 'parse', $4, 'text')`,
           [id, WORKSPACE_ID, collection, document.title],
         );
-        await pipeline.ingest({ source: Buffer.from(document.text), doc_id: id, collection_id: collection });
+        await pipeline.ingest({ source: Buffer.from(document.text), doc_id: id, collection_id: collection, name: document.title });
       }
 
       const cases: AnswerCase[] = [];

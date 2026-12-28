@@ -228,7 +228,9 @@ describeIntegration('v9-M3 T2.2 — the OpenAI circuit breaker, end to end', () 
 
     const recovered = await ask();
     expect(recovered.status).toBe(200);
-    expect(vendor.calls()).toBe(1);
+    // The probe is the call that chooses the passages. Its success closes the circuit, and the call
+    // that writes the answer goes through.
+    expect(vendor.calls()).toBe(2);
 
     // (e) — ...and on probe success the circuit is CLOSED again.
     expect(circuit.state).toBe('closed');

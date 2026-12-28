@@ -1,0 +1,53 @@
+"""LoopRag as docker-compose.yaml starts it, with the defaults of `POST /v1/answers`."""
+
+import os
+import time
+from pathlib import Path
+
+from .base import Refused, Reply, call
+
+
+class LoopRag:
+    def __init__(self) -> None:
+        self.url = os.environ.get("LOOPRAG_URL", "http://127.0.0.1:8787")
+        bootstrap = os.environ["LOOPRAG_ADMIN_BOOTSTRAP_TOKEN"]
+        self.key = call("POST", f"{self.url}/v1/admin/keys", bootstrap, {
+            "name": "benchmark", "workspace_id": "benchmark", "scopes": ["rag:read", "rag:write"]})["raw_key"]
+        self.collections: dict[str, str] = {}
+        self.names: dict[str, str] = {}
+
+    def prepare(self, files: list[Path], group: str) -> dict[str, str]:
+        collection = call("POST", f"{self.url}/v1/collections", self.key, {"name": group})["id"]
+        self.collections[group] = collection
+        waiting, refused = {}, {}
+        for file in files:
+            try:
+                stored = call("POST", f"{self.url}/v1/documents", self.key, file=file,
+                              fields={"collection_id": collection})
+            except Refused as reason:
+                refused[file.name] = str(reason)
+            else:
+                waiting[stored["id"]] = file.name
+        self.names |= waiting
+        deadline = time.monotonic() + 900 + len(waiting)
+        for identifier, name in waiting.items():
+            while (status := call("GET", f"{self.url}/v1/documents/{identifier}", self.key)["status"]) != "ready":
+                if status == "failed":
+                    refused[name] = "the indexing failed"
+                    break
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f"{name} is still not indexed")
+                time.sleep(1)
+        return refused
+
+    def ask(self, question: str, group: str) -> Reply:
+        body = {"question": question, "collection_id": self.collections[group]}
+        answer = call("POST", f"{self.url}/v1/answers", self.key, body)
+        passages = [{"document": self.names[chunk["document_id"]], "text": as_the_model_read(chunk)}
+                    for chunk in answer.get("retrieved_chunks") or []]
+        return Reply(answer["answer"], passages)
+
+
+def as_the_model_read(chunk: dict) -> str:
+    """The model gets the headings above a passage, so the judge gets them as well."""
+    return "\n\n".join([*([" > ".join(path)] if (path := chunk["metadata"].get("headingPath")) else []), chunk["text"]])

@@ -1,0 +1,144 @@
+/**
+ * Chooses the passages that an answer is written from, and searches again for what is missing.
+ *
+ * A search returns what is close to the question, which is not the same as what answers it: next to
+ * the guide of the right site comes the guide of a site with almost the same name. And one search
+ * finds one thing, while "which of the two sites is larger" needs a passage of each. So before the
+ * answer, the model marks the passages it needs and asks for further searches.
+ */
+import type { ScoredChunk } from 'looprag-contract/chunk';
+
+import type { GenerateOptions, LlmResponse } from '../../llm-providers/types.js';
+import { queryImpl } from '../query.js';
+import type { AnswerOptions, PipelineDeps } from '../types.js';
+
+import { formatChunksForPrompt } from './citations.js';
+
+/** How many times the model may ask for further searches. */
+export const MAX_ROUNDS = 2;
+
+/** How many searches it may ask for at once. */
+export const MAX_SEARCHES = 3;
+
+/** The passages of a further search. The model drops what it does not need, so more of them only cost tokens. */
+const FURTHER_TOP_K = 10;
+
+/** The passages of a search for all of something: a total of the first few would look like the whole. */
+const ALL_TOP_K = 50;
+
+/** Like the prompt of the answer, each sentence here was measured. See `prompt.ts`. */
+export const EVIDENCE_PROMPT = `You choose the evidence for a question. Someone else answers it from the passages you choose, and sees nothing else.
+Each passage starts with a marker like [abc1234], followed by the document and the section it comes from in parentheses.
+Reply with these lines and nothing else:
+USE: the markers of the passages that the answer needs, or "none". Choose the smallest set that is enough, and keep each passage that leads from one fact to the next, such as the one that says where something happened before the one about that place. A passage about another place, person, product, period or activity than the question asks about is not evidence, also when the names are almost the same. When the passages have two names that differ in one letter or one accent, those are two different things, and only the one written as in the question counts. A rule that covers the case of the question is evidence. When a passage was replaced by a newer one, choose the one that is in force. When two passages disagree and nothing says which one is in force, choose both.
+SEARCH: a short search for one thing that is still missing, in the language of the question. Write one to ${MAX_SEARCHES} of these lines only when the chosen passages do not answer the whole question. Search for each document, place or item apart, and use the names that the passages gave you. When it has a number or a code, write only what it is and that number, such as "invoice 4417". When you choose no passage, always write one, with other words than the question.
+ALL: a short search for all of something. Always write this line first, before any SEARCH, when the question asks for a list, a count or a total, or says "all" or "which ones". You see only the first few passages, so there may be more of the same even when these look complete. This search returns many. Leave the line out only when it was already made, and then choose every passage of the group.`;
+
+export type Usage = LlmResponse['usage'];
+
+export function addUsage(a: Usage, b: Usage): Usage {
+  if (a === undefined || b === undefined) return a ?? b;
+  return {
+    promptTokens: a.promptTokens + b.promptTokens,
+    completionTokens: a.completionTokens + b.completionTokens,
+    totalTokens: a.totalTokens + b.totalTokens,
+  };
+}
+
+interface Choice {
+  readonly markers: readonly string[];
+  readonly searches: readonly Search[];
+}
+
+interface Search {
+  readonly text: string;
+  readonly all: boolean;
+}
+
+/** What the reply chose, or `undefined` when it is not in the form that was asked for. */
+export function readChoice(reply: string): Choice | undefined {
+  const values = (label: string): string[] =>
+    [...reply.matchAll(new RegExp(`^\\s*${label}:(.*)$`, 'gmu'))].map((match) => match[1]!.trim());
+  const use = values('USE');
+  const searches = [
+    ...values('ALL').map((text) => ({ text, all: true })),
+    ...[...new Set(values('SEARCH'))].map((text) => ({ text, all: false })),
+  ];
+  if (use.length === 0 && searches.length === 0) return undefined;
+  return {
+    markers: use.join(' ').toLowerCase().match(/[a-z0-9_]{7,8}/gu) ?? [],
+    searches: searches.filter(({ text }) => text !== '').slice(0, MAX_SEARCHES),
+  };
+}
+
+export interface Evidence {
+  /**
+   * What to answer from, in the order to try: the chosen passages, then everything that was found.
+   * The second one is for a refusal, because the choice may have left out what the answer needs.
+   */
+  readonly attempts: readonly ScoredChunk[][];
+  readonly usage: Usage;
+}
+
+/** The passages to answer from, out of those that the first search found and of further searches. */
+export async function gatherEvidence(
+  deps: PipelineDeps,
+  question: string,
+  first: ScoredChunk[],
+  opts: AnswerOptions,
+  generateOpts: GenerateOptions,
+): Promise<Evidence> {
+  const chosen = new Map<string, ScoredChunk>();
+  const seen = new Map(first.map((passage) => [passage.id, passage]));
+  let candidates = first;
+  let usage: Usage;
+  const search = ({ text, all }: Search): Promise<ScoredChunk[]> => {
+    const size = Math.max(opts.top_k ?? 0, all ? ALL_TOP_K : FURTHER_TOP_K);
+    return queryImpl(deps, text, {
+      ...opts,
+      top_k: size,
+      rerank_top_n: size,
+      ...(opts.further_strategy !== undefined && { strategy: opts.further_strategy }),
+    });
+  };
+
+  // Without this the model cannot tell whether what it sees is all there is.
+  let made = '';
+  for (let round = 0; ; round += 1) {
+    const shown = [...chosen.values(), ...candidates];
+    const { text, shortIdMap } = formatChunksForPrompt(shown);
+    const reply = await deps.llmProvider.generate(
+      [
+        { role: 'system', content: EVIDENCE_PROMPT },
+        { role: 'user', content: `Passages:\n${text}\n\n${made}Question: ${question}` },
+      ],
+      generateOpts,
+    );
+    usage = addUsage(usage, reply.usage);
+    const choice = readChoice(reply.text);
+    if (choice === undefined) return { attempts: [[...seen.values()]], usage };
+    for (const marker of choice.markers) {
+      const passage = shortIdMap.get(marker);
+      if (passage !== undefined) chosen.set(passage.id, passage);
+    }
+    // Nothing chosen and nothing asked for would be a refusal after a single search by meaning.
+    const searches =
+      round === 0 && chosen.size === 0 && choice.searches.length === 0 ? [{ text: question, all: false }] : choice.searches;
+    if (searches.length === 0 || round === MAX_ROUNDS) break;
+
+    made += searches.map(({ text, all }) => `${all ? 'ALL' : 'SEARCH'} already made: ${text}\n`).join('');
+    const found = await Promise.all(searches.map(search));
+    candidates = [];
+    for (const passage of found.flat()) {
+      if (seen.has(passage.id)) continue;
+      seen.set(passage.id, passage);
+      candidates.push(passage);
+    }
+    if (candidates.length === 0) break;
+  }
+  const found = [...seen.values()];
+  // The rest of a chosen document costs little, and often has the sentence next to the chosen one.
+  const documents = new Set([...chosen.values()].map((passage) => passage.document_id));
+  const evidence = found.filter((passage) => documents.has(passage.document_id));
+  return { attempts: evidence.length > 0 && evidence.length < found.length ? [evidence, found] : [found], usage };
+}

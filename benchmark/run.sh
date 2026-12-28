@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Measures one system on one half of the questions.
+#
+#   OPENAI_API_KEY=... benchmark/run.sh <system> <tuning|held_out|enterprise> <dollars> <output folder> [rounds] [per kind]
+#
+# Needs Docker and uv. The system reaches the models only through the proxy, which holds the key
+# and stops at the given number of dollars. JUDGE=yes judges the answers with RAGAS, NOISE_QUESTIONS
+# is how many of them get the noise sensitivity, and AGREEMENT=yes compares the judge with labels.
+# ANSWERS=<folder of an earlier run> judges those answers again and does not start the system.
+# With ONLY_MISSING=yes it keeps the verdicts of that run, and judges the answers that have none.
+# `enterprise` is EnterpriseRAG-Bench (enterprise.py): DOCUMENTS is how many of its documents to index,
+# 0 for all, and its own script judges, with JUDGE_MODEL and, with CORRECTION=yes, its own correction
+# of the reference documents. The leaderboard has scores of all the documents, with gpt-5.4 and CORRECTION.
+set -euo pipefail
+cd "$(dirname "$0")"
+system=$1 half=$2 dollars=$3 output=$4
+shift 4
+mkdir -p "$output"
+output=$(cd "$output" && pwd)
+key=${OPENAI_API_KEY:?the proxy needs the key of the provider}
+unset OPENAI_API_KEY
+
+measuring=(uv run --no-sync python)
+# Defines `stack`, `start` and `health`. A library also changes `measuring`.
+# shellcheck source=/dev/null
+source "stacks/$system.sh"
+
+finish() {
+  local status=$?
+  if [ "$status" -ne 0 ]; then
+    stack ps --all >&2 || true
+    stack logs --no-color --tail 60 >&2 || true
+    tail -20 "$output/proxy.log" >&2 || true
+  fi
+  stack down --volumes --remove-orphans >/dev/null 2>&1 || true
+  if [ -n "${proxy:-}" ]; then kill "$proxy" 2>/dev/null || true; fi
+  exit "$status"
+}
+trap finish EXIT
+
+if [ "${JUDGE:-}" = yes ] || [ "${AGREEMENT:-}" = yes ]; then uv sync --locked --quiet --group judge; else uv sync --locked --quiet; fi
+if [ "$half" = enterprise ]; then
+  uv run --no-sync python -m looprag_benchmark.enterprise build "$output/set" "${DOCUMENTS:-5000}"
+else
+  uv run --no-sync python -m looprag_benchmark.build "$half" "$output/set"
+fi
+OPENAI_API_KEY=$key uv run --no-sync python -m looprag_benchmark.proxy "$output/spent.json" "$dollars" 2>"$output/proxy.log" &
+proxy=$!
+if [ -n "${ANSWERS:-}" ]; then
+  cp "$ANSWERS/answers.jsonl" "$ANSWERS/run.json" "$output/"
+  if [ "${ONLY_MISSING:-}" = yes ]; then cp "$ANSWERS/verdicts.jsonl" "$output/"; fi
+else
+  start
+  curl --silent --fail --output /dev/null --retry 200 --retry-delay 3 --retry-all-errors "$health"
+  export LOOPRAG_ADMIN_BOOTSTRAP_TOKEN=benchmark-bootstrap
+  "${measuring[@]}" -m looprag_benchmark.measure "$system" "$output/set" "$output/answers.jsonl" "$@" | tee "$output/run.json"
+fi
+export JUDGE_URL=http://127.0.0.1:8090/judge/v1
+agreed=0
+if [ "${AGREEMENT:-}" = yes ]; then
+  uv run --no-sync python -m looprag_benchmark.agreement "$output/set" "$output" "$output/answers.jsonl" || agreed=$?
+fi
+if [ "$half" = enterprise ]; then
+  uv run --no-sync python -m looprag_benchmark.enterprise answers "$output/set" "$output/answers.jsonl" "$output"
+  if [ "${JUDGE:-}" = yes ]; then
+    model=${JUDGE_MODEL:-gpt-5.6-luna} correction=(--no-correction)
+    if [ "${CORRECTION:-}" = yes ]; then correction=(--updated-questions-file "$output/set/corrected.jsonl"); fi
+    judge=$output/set/judge
+    git init --quiet "$judge"
+    git -C "$judge" sparse-checkout set src
+    git -C "$judge" fetch --quiet --depth 1 --filter=blob:none \
+      https://github.com/onyx-dot-app/EnterpriseRAG-Bench d36685e273713975ee20299bbf1ab64165575b3c
+    git -C "$judge" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+    mkdir -p "$judge/generated_data"
+    ln -s "$output/set/sources" "$judge/generated_data/sources"
+    python=$(uv run --no-sync python -c 'import sys; print(sys.executable)')
+    (cd "$judge" && LLM_API_KEY=the-proxy-has-the-key OPENAI_BASE_URL=$JUDGE_URL LLM_MODEL_NAME=$model \
+      "$python" -m src.scripts.answer_evaluation.metrics_based_eval --parallelism 4 "${correction[@]}" \
+      --answers-file "$output/enterprise-answers.jsonl" --questions-file "$output/set/asked.jsonl" \
+      --results-file "$output/enterprise-results.json") </dev/null >"$output/judge.log"
+    {
+      echo "### $system, EnterpriseRAG-Bench"
+      echo
+      uv run --no-sync python -m looprag_benchmark.enterprise report \
+        "$output/set" "$output" "$model" "${CORRECTION:-no}" "$dollars" || touch "$output/set/not-valid"
+      echo
+      echo '```json'
+      cat "$output/run.json" "$output/spent.json"
+      echo '```'
+    } | tee "$output/report.md"
+    if [ -f "$output/set/not-valid" ]; then exit 1; fi
+  fi
+  exit 0
+fi
+if [ "${JUDGE:-}" = yes ]; then
+  uv run --no-sync python -m looprag_benchmark.judge \
+    "$output/set" "$output/answers.jsonl" "$output/verdicts.jsonl" "${NOISE_QUESTIONS:-0}"
+fi
+{
+  echo "### $system, $half"
+  echo
+  uv run --no-sync python -m looprag_benchmark.score "$output/set" "$output/answers.jsonl"
+  echo
+  echo '```json'
+  cat "$output/run.json" "$output/spent.json"
+  echo '```'
+  if [ -f "$output/agreement.md" ]; then cat "$output/agreement.md"; fi
+} | tee "$output/report.md"
+exit "$agreed"

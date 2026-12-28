@@ -229,21 +229,18 @@ governed by `video_mode` instead.
 
 ### Scanned / image-only PDFs (`ocr_gap`)
 
-The default PDF loader (`unpdf`) reads the **text layer**. An **image-only / scanned PDF** has no
-text layer, so it would otherwise ingest as a near-empty document — just the title. Instead of that
-silent false success, ingest flags the document with `metadata.ocr_gap = true` (a
-server-authoritative signal a caller can never set) and emits a structured
-`[ingest] ocr_gap detected …` log.
+A PDF with next to no text is a scan, and the service reads its pages with OCR, in English, Portuguese
+and Spanish. It does so in both modes and needs no option.
 
-Detection is a chars-per-page heuristic, conservative by default and tunable with
-`LOOPRAG_OCR_GAP_CHARS_PER_PAGE`. It is fail-soft: a PDF it cannot parse is never failed on this
-account.
+When OCR finds no more text than the PDF already had, or the PDF has more than 50 pages, the document
+gets `metadata.ocr_gap = true`: a part of it could not be read. Only the server sets it, and the log
+has a line that starts with `[ingest] ocr_gap detected`.
 
-**Remediation — the docling OCR opt-in.** To actually extract a scanned PDF's body, run an external
-[`docling-serve`](https://github.com/docling-project/docling-serve), point the API at it with
-`LOOPRAG_DOCLING_URL`, and re-ingest with `ingest_mode=hi_res`. The PDF then routes to docling,
-which OCRs image-only pages; a docling failure degrades fail-soft to the default path, so a
-document is never lost.
+"Next to no text" is fewer than 300 characters per page. `LOOPRAG_OCR_GAP_CHARS_PER_PAGE` changes that.
+
+For long or difficult scans, run an external
+[`docling-serve`](https://github.com/docling-project/docling-serve) and set `LOOPRAG_DOCLING_URL`. It then
+reads the scans, and every PDF sent with `ingest_mode=hi_res`. When it fails, the built-in OCR takes over.
 
 > **Note** — `POST /v1/documents/url` cannot run this detection (it fetches content as text and
 > never holds the raw bytes), so it rejects binary documents with a typed
@@ -537,8 +534,7 @@ Connect an external source once, then sync it incrementally. Twelve providers sh
 `google-drive` · `dropbox` · `gmail` · `box` · `zendesk` · `salesforce` · `microsoft-365` ·
 `notion` · `github` · `s3` · `slack` · `web` (crawler)
 
-Binary documents pulled by a connector run the same scanned-PDF detection as a direct upload, so a
-synced image-only PDF arrives flagged with `metadata.ocr_gap` rather than as a title-only success.
+A scanned PDF that a connector brings is read with OCR, as in a direct upload.
 
 ## Answer quality
 
@@ -570,6 +566,11 @@ When the documents have no answer to the question, `outcome` is `no_evidence` in
 `answer` then says so in the language of the question (English, Portuguese or Spanish, and English for
 any other), and `retrieved_chunks` has the closest passages. If the search finds nothing, no model is
 called.
+
+Before it answers, the model chooses the passages it needs out of the `top_k` that the search found.
+When they do not answer the whole question, it asks for up to three further searches, twice at most. For a list, a count or a total it reads up to 50 passages in one search, so a group with more than that can still get a partial answer. The further searches also match words, so that a number or a
+code is found, unless the request has `recency_bias` or `max_chunks_per_document`.
+`retrieved_chunks` has the passages it chose.
 
 `self_check` and `corrective` default to off. Whether they're *worth* their latency and
 token cost is measured, not asserted — see [Evaluation](#evaluation).
@@ -672,6 +673,64 @@ why a real-embedder run rising *less* on the hard benchmark than on the easy one
 harness measures what it claims. Full detail in
 [`packages/core/eval/baselines/real/README.md`](./packages/core/eval/baselines/real/README.md).
 
+### Compared with other systems
+
+Measured on 2026-12-28, in GitHub Actions, on 300 questions in English, Portuguese and Spanish
+(100 each) about 225 documents, with three rounds for each question. The questions need tables, scans, several documents or
+the newest of two versions, and 60 of them have no answer in the documents. Every system had the same
+documents, `gpt-6-luna` to answer and `text-embedding-3-small` to search. The score comes from
+[RAGAS](https://docs.ragas.io/en/stable/) 0.4.4 with `gpt-5.6-luna` as the judge.
+
+| | LoopRag | Onyx 6.0.1 | OpenRAG 0.8.2 | RAGFlow 1.1.0 | R2R 3.6.5 | Dify 1.21.1 |
+|---|---|---|---|---|---|---|
+| Correct and supported by the sources | 97.1% | 89.7% | 90.0% | 58.1% | 41.0% | 29.6% |
+| Correct | 97.6% | 91.7% | 92.4% | 58.8% | 41.8% | 29.6% |
+| Refused when there is no answer | 94.4% | 85.6% | 87.8% | 85.0% | 73.3% | 87.2% |
+| Faithfulness | 99.2% | 98.0% | 93.6% | 97.7% | 93.9% | 92.9% |
+| Context recall | 98.9% | 93.7% | 97.6% | 79.2% | 69.2% | 55.2% |
+| Context precision | 92.2% | 81.3% | 15.1% | 24.5% | 14.4% | 24.4% |
+| Noise sensitivity (lower is better) | 40.2% | 38.0% | 36.1% | 26.1% | 11.4% | 35.3% |
+| Median seconds for an answer | 5.43 | 5.82 | 6.45 | 1.93 | 1.56 | 1.15 |
+| Dollars for a question, with the indexing | 0.00059 | 0.00268 | 0.00111 | 0.00018 | 0.00016 | 0.00016 |
+
+LoopRag gave more answers that are correct and supported than each of the five, with a 95% interval
+that leaves out zero: 7.4 points over Onyx (4.2 to 10.7) and 7.1 over OpenRAG (3.8 to 10.6). These are
+the places where it did not win, or where the result says less than the table suggests:
+
+- **In English it does not beat Onyx or OpenRAG.** The difference is 1.2 points over Onyx (-2.5 to 5.8)
+  and 0.4 over OpenRAG (-2.9 to 3.8). The advantage over these two comes from Portuguese and Spanish.
+- **It refused 94.4% of the questions without an answer, below our target of 95%.** In English it refused 85.0%.
+  The interval against Onyx, OpenRAG and Dify includes zero.
+- **Its noise sensitivity is the highest of the six.** No interval shows a real difference, but only 17
+  to 28 questions could be compared.
+- **RAGFlow, R2R and Dify answer about three to five times faster, for less than a third of the cost.**
+- We wrote the questions. LoopRag was adjusted on another set of 300 made by the same generator, and
+  the other systems were not. Nothing was changed after these 300 were asked.
+- No person labelled the answers. The judge was compared with labels of a third model, `gpt-6.1-terra`,
+  on 112 answers in each language. Cohen's kappa was 1.00 for right or wrong in the three languages,
+  and .98, 1.00 and .93 (English, Portuguese, Spanish) for supported by the sources.
+- Onyx failed on 17 of its 900 answers and OpenRAG on 4, and they count as wrong. Of the 17, 11 were
+  refused for a content policy and 6 ran out of time. One answer of RAGFlow and one of R2R have no
+  verdict, and count in their favour.
+- LoopRag ran without its answer cache and with higher rate limits. The others ran with their official
+  installation. `benchmark/stacks` has every setting.
+
+Not measured on these questions, because the budget ended: LightRAG, LangChain, LlamaIndex, Haystack,
+txtai and LLMWare.
+
+[`benchmark/results.json`](./benchmark/results.json) has every number and interval. To repeat one
+system (Docker, `uv` and an OpenAI key; the third argument is the most it may spend, in dollars):
+
+```bash
+JUDGE=yes NOISE_QUESTIONS=30 benchmark/run.sh looprag held_out 1.50 /tmp/results/looprag 3
+```
+
+On a sample of [EnterpriseRAG-Bench](https://github.com/onyx-dot-app/EnterpriseRAG-Bench), whose
+questions we did not write, LoopRag was correct on 76.0% of 50 questions and gave 65.6% of the expected
+facts, a score of 56.6 of 100. The sample had 5,000 of its 511,958 documents and another judge, so it
+cannot be put next to its leaderboard. The integration workflow fails when the quality of LoopRag
+drops below [`benchmark/limits.json`](./benchmark/limits.json).
+
 ## Testing
 
 ```bash
@@ -731,7 +790,7 @@ Spot an error? Open a PR.</sub>
 | Self-RAG (`self_check`) · CRAG (`corrective`) · web-search fallback | **Shipped** |
 | Multimodal ingest — Office, CSV, images/OCR, audio, video | **Shipped** |
 | Table extraction — PDF (FP-guarded) + Office grids | **Shipped** |
-| Scanned-PDF detection (`ocr_gap`) + docling opt-in | **Shipped** |
+| Scanned PDFs, with OCR built in or docling | **Shipped** |
 | 12 data-source connectors | **Shipped** |
 | Open Wiki (OKF) producer + drift + bundle | **Shipped** |
 | Multi-tenant workspaces · members · RBAC · hashed API keys | **Shipped** |

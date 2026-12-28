@@ -1,0 +1,5 @@
+# Its compose file does not name the host, where the proxy listens.
+services:
+  api: { extra_hosts: ["host.docker.internal:host-gateway"] }
+  worker: { extra_hosts: ["host.docker.internal:host-gateway"] }
+  plugin_daemon: { extra_hosts: ["host.docker.internal:host-gateway"] }

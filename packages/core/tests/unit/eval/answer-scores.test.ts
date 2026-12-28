@@ -11,7 +11,7 @@ import {
 } from '../../../eval/answer-scores.js';
 
 const chunk = (marker: string, text: string): ScoredChunk =>
-  ({ id: `chk_00000000000000000${marker}`, document_id: `doc_${marker}`, text }) as ScoredChunk;
+  ({ id: `chk_00000000000000000${marker}`, document_id: `doc_${marker}`, document_name: 'guide.md', metadata: {}, text }) as ScoredChunk;
 
 const LEAVE = chunk('aaaaaa1', 'Up to 5 unused days move to the next year.');
 const SICK = chunk('bbbbbb2', 'A certificate is needed from the third day on.');

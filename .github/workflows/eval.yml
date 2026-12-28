@@ -72,6 +72,59 @@ on:
       system_prompt:
         description: System prompt of the answers, to try one (empty for the one of the product)
         type: string
+      benchmark:
+        description: Measure only one system on the hard questions of benchmark/ (#464)
+        type: boolean
+        default: false
+      benchmark_system:
+        description: The system to measure there
+        type: choice
+        options: [looprag, lightrag, r2r, ragflow, onyx, dify, openrag, langchain, llamaindex, haystack, txtai, llmware]
+        default: looprag
+      benchmark_half:
+        description: Half of the hard questions (held_out is for final results only), or EnterpriseRAG-Bench
+        type: choice
+        options: [tuning, held_out, enterprise]
+        default: tuning
+      benchmark_dollars:
+        description: The run stops calling the models at this cost
+        type: string
+        default: '0.30'
+      benchmark_size:
+        description: Rounds, and questions of each kind in each language (empty for one round of all)
+        type: string
+      benchmark_judge:
+        description: Judge the answers with RAGAS
+        type: boolean
+        default: false
+      benchmark_noise_questions:
+        description: How many questions get the noise sensitivity, the costly metric
+        type: string
+        default: '0'
+      benchmark_answers_run:
+        description: Judge the answers of this earlier run again, and do not ask the system
+        type: string
+      benchmark_only_missing:
+        description: Of that earlier run, judge only the answers that have no verdict
+        type: boolean
+        default: false
+      benchmark_agreement:
+        description: Compare the judge with labels of a third model
+        type: boolean
+        default: false
+      enterprise_documents:
+        description: Documents of EnterpriseRAG-Bench to index (0 is all of them, too many for this machine)
+        type: string
+        default: '5000'
+      enterprise_judge:
+        description: Judge of EnterpriseRAG-Bench. The leaderboard has gpt-5.4, which costs about 12 times more
+        type: choice
+        options: [gpt-5.6-luna, gpt-5.4]
+        default: gpt-5.6-luna
+      enterprise_correction:
+        description: Correct the reference documents of EnterpriseRAG-Bench, as the leaderboard does. Costly
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -82,9 +135,72 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  benchmark:
+    name: benchmark, ${{ inputs.benchmark_system }} on the ${{ inputs.benchmark_half }} half
+    if: ${{ inputs.benchmark }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        run: pipx install uv==0.12.17
+      # The largest of the compared systems ask for more memory and disk than the machine has free.
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a
+          sudo fallocate -l 12G /benchmark-swap && sudo chmod 600 /benchmark-swap
+          sudo mkswap /benchmark-swap && sudo swapon /benchmark-swap
+          sudo sysctl -w vm.max_map_count=262144
+          nproc && free -m && df -h /
+      - name: Take the answers of the earlier run
+        if: ${{ inputs.benchmark_answers_run }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: benchmark-${{ inputs.benchmark_system }}-${{ inputs.benchmark_half }}
+          path: ${{ runner.temp }}/earlier
+          run-id: ${{ inputs.benchmark_answers_run }}
+          github-token: ${{ github.token }}
+      - name: Measure
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SYSTEM: ${{ inputs.benchmark_system }}
+          HALF: ${{ inputs.benchmark_half }}
+          DOLLARS: ${{ inputs.benchmark_dollars }}
+          SIZE: ${{ inputs.benchmark_size }}
+          JUDGE: ${{ inputs.benchmark_judge && 'yes' || 'no' }}
+          NOISE_QUESTIONS: ${{ inputs.benchmark_noise_questions }}
+          AGREEMENT: ${{ inputs.benchmark_agreement && 'yes' || 'no' }}
+          ONLY_MISSING: ${{ inputs.benchmark_only_missing && 'yes' || 'no' }}
+          DOCUMENTS: ${{ inputs.enterprise_documents }}
+          JUDGE_MODEL: ${{ inputs.enterprise_judge }}
+          CORRECTION: ${{ inputs.enterprise_correction && 'yes' || 'no' }}
+          ANSWERS: ${{ inputs.benchmark_answers_run && format('{0}/earlier', runner.temp) || '' }}
+        run: |
+          read -ra size <<< "$SIZE"
+          benchmark/run.sh "$SYSTEM" "$HALF" "$DOLLARS" "$RUNNER_TEMP/benchmark" "${size[@]}"
+      - name: Publish the result in the run summary
+        if: ${{ !cancelled() }}
+        run: if [ -f "$RUNNER_TEMP/benchmark/report.md" ]; then cat "$RUNNER_TEMP/benchmark/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Keep the answers and the cost
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: benchmark-${{ inputs.benchmark_system }}-${{ inputs.benchmark_half }}
+          path: |
+            ${{ runner.temp }}/benchmark/*.json*
+            ${{ runner.temp }}/benchmark/*.md
+            ${{ runner.temp }}/benchmark/*.log
+          if-no-files-found: ignore
+
   judge-only:
     name: eval, the judge against the labelled claims
-    if: ${{ inputs.judge_only }}
+    if: ${{ inputs.judge_only && !inputs.benchmark }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -121,7 +237,7 @@ jobs:
     name: eval, deterministic tier (no key, no database)
     # Every push to develop already runs this tier on the same code; the nightly run only
     # needs the judge tier.
-    if: ${{ github.event_name != 'schedule' && !inputs.answers_only && !inputs.judge_only }}
+    if: ${{ github.event_name != 'schedule' && !inputs.answers_only && !inputs.judge_only && !inputs.benchmark }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -160,7 +276,7 @@ jobs:
   # if someone adds a PR trigger later, the job stays off the critical path.
   judge:
     name: eval, judge tier (real LLM, scheduled)
-    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.judge_only) }}
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.judge_only && !inputs.benchmark) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 

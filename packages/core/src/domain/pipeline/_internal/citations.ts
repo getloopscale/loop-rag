@@ -23,9 +23,11 @@
 import type { Citation } from 'looprag-contract/answer';
 import type { ScoredChunk } from 'looprag-contract/chunk';
 
+import { originOf } from './outline.js';
+
 export interface FormattedChunks {
   /** Prompt-ready text — each chunk on its own line, prefixed with
-   * `[shortId] {text}`. Newline-separated for readability in LLM context. */
+   * `[shortId] (document > heading)`. Newline-separated for readability in LLM context. */
   text: string;
   /** Map from shortId (7 or 8 char marker token) to the originating
    * ScoredChunk — caller threads this into `extractCitations`. */
@@ -45,15 +47,16 @@ export function formatChunksForPrompt(chunks: ScoredChunk[]): FormattedChunks {
   const shortIdMap = new Map<string, ScoredChunk>();
   const lines: string[] = [];
   for (const chunk of chunks) {
+    const passage = `(${originOf(chunk.document_name, chunk.metadata['headingPath'])})\n${chunk.text}`;
     const shortId = shortIdFor(chunk.id);
     if (shortIdMap.has(shortId)) {
       // EC-3 collision discriminator: use last 8 chars as alternate key.
       const altId = chunk.id.slice(-8);
       shortIdMap.set(altId, chunk);
-      lines.push(`[${altId}] ${chunk.text}`);
+      lines.push(`[${altId}] ${passage}`);
     } else {
       shortIdMap.set(shortId, chunk);
-      lines.push(`[${shortId}] ${chunk.text}`);
+      lines.push(`[${shortId}] ${passage}`);
     }
   }
   return { text: lines.join('\n\n'), shortIdMap };

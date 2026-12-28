@@ -70,6 +70,7 @@ export type {
 } from './types.js';
 export { PipelineError } from './types.js';
 export { ANSWER_PROMPT_ID } from './_internal/prompt.js';
+export { embeddedText } from './_internal/outline.js';
 
 // r4-api-worker-pipeline-wiring v1.1 — public exports for the 4
 // per-stage closures (T1.1-T1.4). Consumed by:

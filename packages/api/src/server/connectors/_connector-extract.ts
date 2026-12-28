@@ -1,6 +1,6 @@
 /**
- * #104 — shared binary-connector extraction: `fileToText` + image-only-PDF `ocr_gap`
- * detection in ONE place, so the 5 binary connectors (S3/Box/Dropbox/GitHub/M365) stay
+ * #104 — shared binary-connector extraction: `readFileText`, which reads a scanned PDF
+ * with OCR and sets `ocr_gap` when that failed, in ONE place, so the 5 binary connectors (S3/Box/Dropbox/GitHub/M365) stay
  * DRY. The connector `fetch()` is the only point that holds the PDF `buf` (needed for the
  * page-count heuristic), so detection runs here and rides on `SourceContent.ocr_gap` →
  * threaded into `metadata.ocr_gap` by `connector-sync`. Detection is fail-soft
@@ -8,8 +8,7 @@
  */
 import type { SourceContent } from 'looprag-core/connectors';
 
-import { fileToText } from '../ingest/file-to-text.js';
-import { detectPdfOcrGap } from '../ingest/ocr-gap.js';
+import { readFileText } from '../ingest/extract-file.js';
 
 /** Extract a source's text and flag an image-only / scanned PDF (`ocr_gap`). */
 export async function extractConnectorSource(
@@ -17,7 +16,6 @@ export async function extractConnectorSource(
   mimeType: string,
   name: string,
 ): Promise<SourceContent> {
-  const text = await fileToText(buf, mimeType, name);
-  const ocrGap = await detectPdfOcrGap({ mime: mimeType, buf, text });
+  const { text, ocrGap } = await readFileText(buf, mimeType, name);
   return { text, mimeType, ...(ocrGap ? { ocr_gap: true } : {}) };
 }

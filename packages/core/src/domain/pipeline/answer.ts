@@ -24,6 +24,7 @@ import type { GenerateOptions, Message } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
+import { addUsage, gatherEvidence } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
 import { isRefusal, refusalFor } from './_internal/refusal.js';
 import { PipelineError } from './types.js';
@@ -45,8 +46,8 @@ export async function answerImpl(
   const createdAt = new Date().toISOString();
 
   try {
-    const chunks = await correctiveRetrieve(deps, question, opts);
-    if (chunks.length === 0) {
+    const found = await correctiveRetrieve(deps, question, opts);
+    if (found.length === 0) {
       return AnswerSchema.parse({
         id: ansId,
         status: 'completed',
@@ -58,8 +59,6 @@ export async function answerImpl(
         updated_at: createdAt,
       } satisfies Partial<Answer>);
     }
-    const { messages, shortIdMap } = buildMessages(question, chunks);
-
     const generateOpts: GenerateOptions = {};
     if (opts.model !== undefined) generateOpts.model = opts.model;
     if (opts.temperature !== undefined) generateOpts.temperature = opts.temperature;
@@ -71,13 +70,21 @@ export async function answerImpl(
     // into the global breaker D2 explicitly rejected.
     if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;
 
-    const llmResult = await deps.llmProvider.generate(messages, generateOpts);
+    const { attempts, usage: spent } = await gatherEvidence(deps, question, found, opts, generateOpts);
+    let chunks = attempts[0]!;
+    let { messages, shortIdMap } = buildMessages(question, chunks);
+    let llmResult = await deps.llmProvider.generate(messages, generateOpts);
+    // M5: token ledger — every call that chose passages or wrote this answer.
+    let usage = addUsage(spent, llmResult.usage);
+    if (isRefusal(llmResult.text) && attempts[1] !== undefined) {
+      chunks = attempts[1];
+      ({ messages, shortIdMap } = buildMessages(question, chunks));
+      llmResult = await deps.llmProvider.generate(messages, generateOpts);
+      usage = addUsage(usage, llmResult.usage);
+    }
     // EC-4 absorbed: when LLM emits no markers, citations is []; no throw.
     let finalText = llmResult.text;
     let citations = extractCitations(finalText, shortIdMap);
-    // M5: token ledger — track usage from the LAST generate call (initial or regen).
-    let usage = llmResult.usage;
-
     // M0 self-rag-self-check: grade groundedness → set confidence; regen once
     // when ungrounded (with a corrective instruction, EC-1). Fail-soft (ADR D3):
     // a grader/regen failure leaves confidence unset and never fails the answer.
@@ -104,7 +111,7 @@ export async function answerImpl(
           ];
           const regen = await deps.llmProvider.generate(regenMessages, generateOpts);
           finalText = regen.text;
-          usage = regen.usage ?? usage; // M5: prefer the regen's usage when present
+          usage = addUsage(usage, regen.usage);
           citations = extractCitations(finalText, shortIdMap); // EC-3: re-extract
           if (!isRefusal(finalText)) {
             confidence = (await deps.grader.gradeGroundedness(finalText, chunks, gradeOpts)) ? 'medium' : 'low';
@@ -126,7 +133,7 @@ export async function answerImpl(
       answer: refused ? refusalFor(question) : finalText,
       outcome: refused ? 'no_evidence' : 'answered',
       citations: refused ? [] : citations,
-      retrieved_chunks: chunks,
+      retrieved_chunks: refused ? found : chunks,
       ...(confidence !== undefined ? { confidence } : {}),
       ...(usage !== undefined
         ? {

@@ -2,8 +2,8 @@
  * #103 — the ingest handler surfaces an observable `ocr_gap` signal for image-only PDFs
  * and treats the flag as server-authoritative. Proven end-to-end over TRACKED real PDF
  * fixtures (committed under tests/fixtures/, so the proof runs in CI — not a dev-only
- * gitignored reference): `scanned-image-only.pdf` (raster page, no text layer → 0 chars →
- * ocr_gap) and `text-layer.pdf` (real text, 377 chars/page → clean).
+ * gitignored reference): `scanned-image-only.pdf` (a page of text as a picture, which OCR reads),
+ * `picture-without-words.pdf` (a title and a photo → ocr_gap) and `text-layer.pdf` (real text → clean).
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,8 @@ import { queueDatabase } from '../support/queue-database.js';
 const mockQueue = { ...queueDatabase, send: async () => 'job_1' } as never;
 const fixture = (name: string): Buffer =>
   readFileSync(fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url)));
-const IMAGE_ONLY_PDF = (): Buffer => fixture('scanned-image-only.pdf');
+const SCANNED_PDF = (): Buffer => fixture('scanned-image-only.pdf');
+const UNREADABLE_PDF = (): Buffer => fixture('picture-without-words.pdf');
 const TEXT_LAYER_PDF = (): Buffer => fixture('text-layer.pdf');
 
 async function newCollection(app: ReturnType<typeof createApp>, name: string): Promise<string> {
@@ -65,11 +66,22 @@ describe('POST /v1/documents — ocr_gap deterministic handler behavior (#103 T1
   });
 });
 
-describe('POST /v1/documents — ocr_gap real PDF fixtures (#103 T2.1, CI-tracked)', () => {
-  it('flags a real image-only PDF (no text layer → ocr_gap:true)', async () => {
+// OCR takes a second alone, and several when every processor is busy with other test files.
+describe('POST /v1/documents — ocr_gap real PDF fixtures (#103 T2.1, CI-tracked)', { timeout: 30_000 }, () => {
+  it('reads a scanned PDF with OCR in the default mode (#471)', async () => {
     const app = createApp({ queue: mockQueue });
-    const col = await newCollection(app, 'ocr-gap-scanned');
-    const metadata = await uploadPdf(app, col, IMAGE_ONLY_PDF(), 'scanned.pdf');
+    const col = await newCollection(app, 'ocr-scanned');
+    const metadata = await uploadPdf(app, col, SCANNED_PDF(), 'scanned.pdf');
+    expect(metadata['ocr_gap']).toBeUndefined();
+    const { items } = (await (await app.request(`/v1/documents?collection_id=${col}`)).json()) as { items: { id: string }[] };
+    const document = await (await app.request(`/v1/documents/${items[0]!.id}`)).text();
+    expect(document).toContain('Ada Lovelace and Charles Babbage');
+  });
+
+  it('flags a PDF whose picture has no words (ocr_gap:true)', async () => {
+    const app = createApp({ queue: mockQueue });
+    const col = await newCollection(app, 'ocr-gap-picture');
+    const metadata = await uploadPdf(app, col, UNREADABLE_PDF(), 'photo.pdf');
     expect(metadata['ocr_gap']).toBe(true);
   });
 
@@ -90,7 +102,7 @@ describe('POST /v1/documents — ocr_gap real PDF fixtures (#103 T2.1, CI-tracke
     });
     const doc = (await created.json()) as { id: string };
     const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(IMAGE_ONLY_PDF())], { type: 'application/pdf' }), 'scanned.pdf');
+    form.append('file', new Blob([new Uint8Array(UNREADABLE_PDF())], { type: 'application/pdf' }), 'scanned.pdf');
     await app.request(`/v1/documents/${doc.id}/file`, { method: 'PUT', body: form });
     const got = await app.request(`/v1/documents/${doc.id}`);
     const fetched = (await got.json()) as { metadata: Record<string, unknown> };
@@ -108,7 +120,7 @@ describe('POST /v1/documents — ocr_gap real PDF fixtures (#103 T2.1, CI-tracke
     });
     const doc = (await created.json()) as { id: string };
     const scan = new FormData();
-    scan.append('file', new Blob([new Uint8Array(IMAGE_ONLY_PDF())], { type: 'application/pdf' }), 'scanned.pdf');
+    scan.append('file', new Blob([new Uint8Array(UNREADABLE_PDF())], { type: 'application/pdf' }), 'scanned.pdf');
     await app.request(`/v1/documents/${doc.id}/file`, { method: 'PUT', body: scan });
     const afterScan = (await (await app.request(`/v1/documents/${doc.id}`)).json()) as { metadata: Record<string, unknown> };
     expect(afterScan.metadata['ocr_gap']).toBe(true);

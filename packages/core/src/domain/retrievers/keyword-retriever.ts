@@ -21,8 +21,22 @@ import type { Retriever } from './types.js';
 
 export interface KeywordRetrieverOptions {
   pool: Pool;
-  /** Return only the passages that have every word of the question. Default: any word is enough. */
+  /**
+   * Return only the passages that have every word of the question, or, when some of its words have a
+   * digit, every one of those. Default: any word is enough.
+   */
   everyWord?: boolean;
+}
+
+/**
+ * The words that a passage must have. A code or a number tells which passage it is, and the words
+ * around it are often others: "pump N-021" is "Model N-021" in the data sheet.
+ */
+function required(question: string): string {
+  // Quotes and - have a meaning of their own.
+  if (/"|(?:^|\s)-\S/.test(question)) return question;
+  const codes = question.split(/\s+/).filter((word) => /\d/.test(word));
+  return codes.length > 0 ? codes.join(' ') : question;
 }
 
 interface RawKeywordRow {
@@ -61,6 +75,7 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
 
       const builder = new ParamBuilder();
       const queryPh = builder.bind(params.query);
+      const requiredPh = builder.bind(everyWord ? required(params.query) : params.query);
       const filterRes = composeFilter(params.filter, builder);
       const collPh =
         params.collection !== undefined ? builder.bind(params.collection) : undefined;
@@ -82,7 +97,7 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
 
       const sql = `
         WITH asked AS MATERIALIZED (
-          SELECT looprag_search_query(${queryPh}, ${everyWord}) AS query, looprag_search_words(${queryPh}) AS words
+          SELECT looprag_search_query(${requiredPh}, ${everyWord}) AS query, looprag_search_words(${queryPh}) AS words
         )
         SELECT
           c.id, c.text, c.index, c.metadata, c.content_type, c.media_track,

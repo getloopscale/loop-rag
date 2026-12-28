@@ -81,6 +81,8 @@ export interface IngestInput {
   sourceUri?: string;
   doc_id: string;
   collection_id: string;
+  /** The name of the document. Its passages carry it when the text has no title. */
+  name?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -119,6 +121,8 @@ export interface QueryOptions {
 /** Options for `pipeline.answer`. Extends QueryOptions and adds LLM-side
  * controls. */
 export interface AnswerOptions extends QueryOptions {
+  /** How to run the searches that the model asks for. Default: like the search of the question. */
+  further_strategy?: RetrieveParams['strategy'];
   model?: string;
   temperature?: number;
   maxTokens?: number;
