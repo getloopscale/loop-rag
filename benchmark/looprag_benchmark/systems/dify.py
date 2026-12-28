@@ -46,7 +46,7 @@ class Dify:
         self.key = self.console("POST", "/datasets/api-keys", {})["token"]
 
     def console(self, method: str, path: str, body: dict | None = None) -> dict:
-        return call(method, f"{URL}/console/api{path}", "none", body, headers=self.headers)
+        return call(method, f"{URL}/console/api{path}", None, body, headers=self.headers)
 
     def install_plugin(self) -> None:
         plugin = "/workspaces/current/plugin"

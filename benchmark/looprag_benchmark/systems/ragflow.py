@@ -17,7 +17,7 @@ MODELS = {"chat": "gpt-6-luna", "embedding": "text-embedding-3-small"}
 class RagFlow:
     def __init__(self) -> None:
         self.chats: dict[str, str] = {}
-        self.token = ""
+        self.token: str | None = None
         self.request("POST", "/users", {**ACCOUNT, "nickname": "benchmark"})
         login = urllib.request.Request(f"{URL}/auth/login", json.dumps(ACCOUNT).encode(),
                                        {"content-type": "application/json"})

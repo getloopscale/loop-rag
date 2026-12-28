@@ -12,6 +12,7 @@ PROXY = "http://host.docker.internal:8090/openrag/v1"
 class OpenRag:
     def __init__(self) -> None:
         self.files: dict[str, list[str]] = {}
+        self.key: str | None = None
         # Its `openai` provider checks the key at api.openai.com whatever the address is, and this one does not.
         self.request("POST", "/onboarding", {
             "llm_provider": "hosted_vllm", "llm_model": "gpt-6-luna",
@@ -20,7 +21,7 @@ class OpenRag:
         self.key = self.request("POST", "/keys", {"name": "benchmark"})["api_key"]
 
     def request(self, method: str, path: str, body: dict | None = None) -> dict:
-        return call(method, URL + path, getattr(self, "key", "none"), body)
+        return call(method, URL + path, self.key, body)
 
     def prepare(self, files: list[Path], group: str) -> dict[str, str]:
         refused, waiting = {}, {}

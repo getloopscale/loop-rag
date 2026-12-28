@@ -37,11 +37,11 @@ class System(Protocol):
     def ask(self, question: str, group: str) -> Reply: ...
 
 
-def call(method: str, url: str, token: str, body: dict | None = None, file: Path | None = None,
+def call(method: str, url: str, token: str | None, body: dict | None = None, file: Path | None = None,
          fields: dict[str, str] | None = None, timeout: float = 300, headers: dict[str, str] | None = None,
          file_field: str = "file") -> dict:
     """One JSON request, or a form when there is a file."""
-    headers, content = {"authorization": f"Bearer {token}", **(headers or {})}, None
+    headers, content = {**({"authorization": f"Bearer {token}"} if token else {}), **(headers or {})}, None
     if file is not None:
         boundary = uuid.uuid4().hex
         headers["content-type"] = f"multipart/form-data; boundary={boundary}"

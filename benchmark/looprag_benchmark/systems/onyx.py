@@ -25,17 +25,19 @@ class Onyx:
                                       "supports_image_input": True, "supports_reasoning": True}]})["id"]
         for kind in ("default", "default-vision"):
             self.request("POST", f"/admin/llm/{kind}", {"provider_id": provider, "model_name": "gpt-6-luna"})
+        # With `openai` Onyx sends the texts to api.openai.com whatever the address is.
         self.request("PUT", "/admin/embedding/embedding-provider", {
-            "provider_type": "openai", "api_key": "the-proxy-has-the-key", "api_key_changed": True, "api_url": PROXY})
+            "provider_type": "openai_compatible", "api_key": "the-proxy-has-the-key", "api_key_changed": True,
+            "api_url": PROXY})
         self.request("POST", "/search-settings/set-new-search-settings", {
             "model_name": "text-embedding-3-small", "model_dim": 1536, "normalize": False, "query_prefix": "",
-            "passage_prefix": "", "provider_type": "openai", "index_name": None, "multipass_indexing": False,
+            "passage_prefix": "", "provider_type": "openai_compatible", "index_name": None, "multipass_indexing": False,
             "enable_contextual_rag": False, "switchover_type": "instant"})
         self.wait(lambda: self.request("GET", "/search-settings/get-current-search-settings")["model_name"]
                   == "text-embedding-3-small", "the embedding model", 600)
 
     def request(self, method: str, path: str, body: dict | None = None, file: Path | None = None):
-        return call(method, URL + path, "none", body, file, headers=self.cookie, file_field="files")
+        return call(method, URL + path, None, body, file, headers=self.cookie, file_field="files")
 
     def wait(self, ready, what: str, seconds: float) -> None:
         deadline = time.monotonic() + seconds
