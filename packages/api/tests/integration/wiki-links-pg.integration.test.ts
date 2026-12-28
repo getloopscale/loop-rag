@@ -109,6 +109,7 @@ describeIntegration('links between wiki pages', () => {
     const pool = await getPool();
     // The release before the links, and the one before `document_contents`.
     await pool.query('UPDATE document_contents SET links = NULL WHERE document_id = $1', [start]);
+    await pool.query(`UPDATE documents SET metadata = metadata || '{"raw_content": "[[one]]"}' WHERE id = $1`, [before]);
     await pool.query('DELETE FROM document_contents WHERE document_id = $1', [before]);
 
     expect((await map()).links).toEqual(['before.md - one.md', 'one.md - start.md']);

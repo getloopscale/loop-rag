@@ -1,7 +1,8 @@
-/** Where the text of a document is stored, and what the release before this one still reads (#343). */
+/** Where the text of a document is stored, and how it leaves the place it had before (#343). */
 import type { Pool } from 'pg';
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
+import { moveDocumentTexts } from '../../src/server/queue/document-texts-move.js';
 import type { Document } from '../../src/server/store/documents-store.js';
 import { createPostgresDocumentsRepository } from '../../src/server/store/documents-store-pg.js';
 
@@ -36,7 +37,6 @@ describeIntegration('the text of a document', () => {
       )
     ).rows;
 
-  /** What the previous release reads and writes: the metadata object, and nothing else. */
   const metadataOf = async (id: string): Promise<Record<string, unknown>> => {
     const { rows } = await pool.query<{ metadata: Record<string, unknown> }>(
       'SELECT metadata FROM documents WHERE id = $1',
@@ -45,11 +45,14 @@ describeIntegration('the text of a document', () => {
     return rows[0]?.metadata ?? {};
   };
 
-  it('is stored by version, byte for byte, and is still where the previous release looks', async () => {
-    const { id } = await create();
+  it('is stored by version, byte for byte, and nowhere else', async () => {
+    const created = await create();
+    const { id } = created;
+    await repository.update(WS, id, { job_id: 'job-1' });
+    expect(created.metadata).toEqual({ raw_content: TEXT, team: 'ops' });
     expect(await texts(id)).toEqual([{ version: 1, content: TEXT }]);
-    expect((await repository.get(WS, id))?.metadata['raw_content']).toBe(TEXT);
-    expect((await metadataOf(id))['raw_content']).toBe(TEXT);
+    expect((await repository.get(WS, id))?.metadata).toEqual({ raw_content: TEXT, team: 'ops', job_id: 'job-1' });
+    expect(await metadataOf(id)).toEqual({ team: 'ops' });
   });
 
   it('follows the version when it is replaced', async () => {
@@ -89,15 +92,50 @@ describeIntegration('the text of a document', () => {
     expect((await repository.list(WS))[0]?.metadata['raw_content']).toBe('written by the previous release');
   });
 
-  it('is found when the next release has taken it out of metadata', async () => {
-    const { id } = await create();
-    await repository.update(WS, id, { job_id: 'job-1' });
-    await pool.query("UPDATE documents SET metadata = metadata - 'raw_content' - 'job_id' WHERE id = $1", [id]);
-    const expected = { raw_content: TEXT, team: 'ops', job_id: 'job-1' };
-    expect((await repository.get(WS, id))?.metadata).toEqual(expected);
-    expect((await repository.list(WS))[0]?.metadata).toEqual(expected);
-    const outcome = await repository.updateIfUnchanged(WS, id, { status: 'processing' }, { jobId: 'job-1' });
+  /** As the releases before `document_contents` stored a document. */
+  const storeAsBefore = async (id: string, sourceType: string, metadata: Record<string, unknown>): Promise<void> => {
+    await pool.query(
+      `INSERT INTO documents (id, workspace_id, collection_id, status, name, source_type, source_uri, sha256_hash, version, metadata)
+       VALUES ($1, $2, $3, 'ready', $1, $4, 'https://example.com', $1, 3, $5)`,
+      [id, WS, COL, sourceType, metadata],
+    );
+  };
+
+  it('survives a change of status when an older release left it in metadata', async () => {
+    await storeAsBefore('old', 'raw', { raw_content: TEXT, job_id: 'job-1', team: 'ops' });
+    const outcome = await repository.updateIfUnchanged(WS, 'old', { status: 'ready' }, { jobId: 'job-1' });
     expect(outcome.outcome).toBe('updated');
+    expect((await repository.get(WS, 'old'))?.metadata).toEqual({ raw_content: TEXT, job_id: 'job-1', team: 'ops' });
+    expect(await metadataOf('old')).toEqual({ team: 'ops' });
+  });
+
+  it('is moved out of metadata, with what the API answers unchanged', async () => {
+    const page = `${TEXT}\n[[Travel]]`;
+    await storeAsBefore('file', 'raw', { raw_content: TEXT, loaded_chunks: '[]', job_id: 'job-1', team: 'ops' });
+    await storeAsBefore('page', 'wiki', { raw_content: page, okf: { type: 'note' } });
+    await storeAsBefore('empty', 'raw', { raw_content: '' });
+    await storeAsBefore('none', 'url', { job_id: 'job-2' });
+    for (let n = 0; n < 250; n += 1) await storeAsBefore(`many-${String(n)}`, 'raw', { raw_content: `text ${String(n)}` });
+    const before = await repository.list(WS);
+
+    expect(await moveDocumentTexts(pool)).toBe(254);
+    const byId = (documents: Document[]): Document[] => [...documents].sort((a, b) => (a.id < b.id ? -1 : 1));
+    expect(byId(await repository.list(WS))).toEqual(byId(before));
+    const { rows } = await pool.query(`SELECT id FROM documents WHERE metadata ?| ARRAY['raw_content', 'loaded_chunks', 'job_id']`);
+    expect(rows).toEqual([]);
+    expect(await texts('page')).toEqual([{ version: 3, content: page }]);
+    const { rows: links } = await pool.query<{ links: { target: string }[] }>(`SELECT links FROM document_contents WHERE document_id = 'page'`);
+    expect(JSON.stringify(links[0]?.links)).toContain('Travel');
+    expect(await moveDocumentTexts(pool)).toBe(0);
+  });
+
+  it('is not removed from metadata when the stored one differs', async () => {
+    const { id } = await create();
+    await pool.query(`UPDATE documents SET metadata = '{"raw_content": "another"}' WHERE id = $1`, [id]);
+    await storeAsBefore('zz', 'raw', { raw_content: TEXT });
+    await expect(moveDocumentTexts(pool)).rejects.toThrow('1 documents keep a text in metadata');
+    expect(await metadataOf(id)).toEqual({ raw_content: 'another' });
+    expect(await metadataOf('zz')).toEqual({});
   });
 
   it('is the text of its own version for a writer that waited for another', async () => {

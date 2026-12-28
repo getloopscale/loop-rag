@@ -48,6 +48,16 @@ describeIntegration('passage vectors migration', () => {
         workspace_id: id, collection_id: id, document_id: id, chunk_id: id, provider: 'p', model: 'm', in_index: false, same: true,
       })),
     );
+    // The former table gives its disk back, and still takes what the previous release writes.
+    expect((await superuser.query('SELECT 1 FROM embeddings')).rowCount).toBe(0);
+    await superuser.query(
+      `INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector)
+       VALUES ('again', 'ws-a', 'p', 'm', 1536, array_fill(0.5::real, ARRAY[1536])::vector)`,
+    );
+    const replaced = await superuser.query<{ chunk_id: string }>(
+      `SELECT chunk_id FROM passage_vectors WHERE vector = array_fill(0.5::real, ARRAY[1536])::halfvec(1536)`,
+    );
+    expect(replaced.rows).toEqual([{ chunk_id: 'ws-a' }]);
     const open = await superuser.query(
       `SELECT relname FROM pg_class WHERE (relname IN ('chunks', 'embeddings') OR relname LIKE 'passage_vectors%')
           AND relkind IN ('r', 'p') AND NOT (relrowsecurity AND relforcerowsecurity)`,

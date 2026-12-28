@@ -27,7 +27,7 @@ const DEFAULT_INTERVAL_MS = 15_000;
 const uuidOrNull = (expression: string): string =>
   `CASE WHEN pg_input_is_valid(${expression}, 'uuid') THEN (${expression})::uuid END`;
 
-/** The previous release writes the id in `metadata` alone (#343). */
+/** The releases before 0.0.0-rc.103 wrote the id in `metadata` alone (#343). */
 const JOB_IDS = [uuidOrNull('d.ingest_job_id'), uuidOrNull(`d.metadata->>'job_id'`)];
 
 /**
@@ -75,7 +75,7 @@ async function sendAgain(
   const jobId = await sendIngestJob(queue, workspaceId, documentId, { ...options, db });
   await client.query(
     `UPDATE documents SET status = 'pending', updated_at = now(), ingest_job_id = $3,
-            metadata = jsonb_set(metadata, '{job_id}', to_jsonb($3::text))
+            metadata = CASE WHEN metadata ? 'raw_content' THEN jsonb_set(metadata, '{job_id}', to_jsonb($3::text)) ELSE metadata - 'job_id' END
       WHERE workspace_id = $1 AND id = $2`,
     [workspaceId, documentId, jobId],
   );
@@ -123,7 +123,8 @@ export async function retryIngestLater(
   await inTransaction(pool, async (client) => {
     const { rowCount } = await client.query(
       `SELECT 1 FROM documents WHERE workspace_id = $1 AND id = $2 AND status IN ('pending', 'processing')
-          AND metadata->>'job_id' = $3 FOR UPDATE`,
+          AND CASE WHEN metadata ? 'raw_content' THEN metadata->>'job_id' ELSE coalesce(metadata->>'job_id', ingest_job_id) END = $3
+          FOR UPDATE`,
       [workspaceId, documentId, job.id],
     );
     // A save or a delete got there first, and the document is no longer of this job.

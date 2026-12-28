@@ -70,7 +70,7 @@ describeIntegration('the trash', () => {
       `SELECT count(*)::int AS n FROM documents WHERE id = $1
        UNION ALL SELECT count(*)::int FROM document_contents WHERE document_id = $1
        UNION ALL SELECT count(*)::int FROM chunks WHERE document_id = $1
-       UNION ALL SELECT count(*)::int FROM embeddings WHERE chunk_id = 'chk_' || split_part($1, '_', 2)`,
+       UNION ALL SELECT count(*)::int FROM passage_vectors WHERE document_id = $1`,
       [id],
     );
     return rows.map((row) => row.n);

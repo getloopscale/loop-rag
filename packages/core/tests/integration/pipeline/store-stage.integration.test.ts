@@ -108,9 +108,7 @@ describeIntegration('storeStage integration (T1.4 + EC-3 + EC-8)', () => {
     await storeStage({ pool }, embedded, { doc_id: docId, collection_id: collectionId });
 
     const countResult = await pool.query<{ count: string }>(
-      `SELECT count(*) FROM embeddings e
-       JOIN chunks c ON c.id = e.chunk_id
-       WHERE c.document_id = $1`,
+      `SELECT count(*) FROM passage_vectors WHERE document_id = $1`,
       [docId],
     );
     expect(Number(countResult.rows[0]?.count ?? -1)).toBe(3);

@@ -177,11 +177,11 @@ describeIntegration('issue #71 — updateIfUnchanged optimistic concurrency', ()
     // loser's write never fired (its 'conflict' means the UPDATE was skipped).
     const winner = a.outcome === 'updated' ? a : b;
     if (winner.outcome !== 'updated') throw new Error('unreachable: no winner');
-    const row = await (await getPool()).query<{ metadata: { job_id?: string } }>(
-      'SELECT metadata FROM documents WHERE id = $1',
+    const row = await (await getPool()).query<{ ingest_job_id: string | null }>(
+      'SELECT ingest_job_id FROM documents WHERE id = $1',
       [id],
     );
-    const persistedJobId = row.rows[0]?.metadata.job_id;
+    const persistedJobId = row.rows[0]?.ingest_job_id;
     expect(persistedJobId).toBe((winner.document.metadata as { job_id?: string }).job_id);
     expect(['JA', 'JB']).toContain(persistedJobId);
   });
@@ -206,11 +206,11 @@ describeIntegration('issue #74 — PUT re-ingest of a non-ready doc → Postgres
     );
   }
   async function persistedJobId(): Promise<unknown> {
-    const row = await (await getPool()).query<{ metadata: { job_id?: string } }>(
-      'SELECT metadata FROM documents WHERE id = $1',
+    const row = await (await getPool()).query<{ ingest_job_id: string | null }>(
+      'SELECT ingest_job_id FROM documents WHERE id = $1',
       [DOC],
     );
-    return row.rows[0]?.metadata.job_id;
+    return row.rows[0]?.ingest_job_id;
   }
 
   it('re-ingest of a `processing` doc → 202, cancels the in-flight job, ends `pending` with one fresh non-empty job_id', async () => {

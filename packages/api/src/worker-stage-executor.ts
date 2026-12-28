@@ -183,9 +183,9 @@ async function findStoredVectors(
   texts: readonly string[],
 ): Promise<Map<string, number[]>> {
   const { rows } = await pool.query<{ text: string; vector: string }>(
-    `SELECT DISTINCT ON (c.text) c.text, e.vector::text AS vector
+    `SELECT DISTINCT ON (c.text) c.text, v.vector::text AS vector
        FROM chunks c
-       JOIN embeddings e ON e.chunk_id = c.id AND e.provider = $2 AND e.model = $3
+       JOIN passage_vectors v ON v.workspace_id = c.workspace_id AND v.chunk_id = c.id AND v.provider = $2 AND v.model = $3
       WHERE c.document_id = $1 AND c.text = ANY ($4::text[])`,
     [documentId, provider, model, texts],
   );
