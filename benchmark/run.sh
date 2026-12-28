@@ -7,6 +7,7 @@
 # and stops at the given number of dollars. JUDGE=yes judges the answers with RAGAS, NOISE_QUESTIONS
 # is how many of them get the noise sensitivity, and AGREEMENT=yes compares the judge with labels.
 # ANSWERS=<folder of an earlier run> judges those answers again and does not start the system.
+# With ONLY_MISSING=yes it keeps the verdicts of that run, and judges the answers that have none.
 # `enterprise` is EnterpriseRAG-Bench (enterprise.py): DOCUMENTS is how many of its documents to index,
 # 0 for all, and its own script judges, with JUDGE_MODEL and, with CORRECTION=yes, its own correction
 # of the reference documents. The leaderboard has scores of all the documents, with gpt-5.4 and CORRECTION.
@@ -47,6 +48,7 @@ OPENAI_API_KEY=$key uv run --no-sync python -m looprag_benchmark.proxy "$output/
 proxy=$!
 if [ -n "${ANSWERS:-}" ]; then
   cp "$ANSWERS/answers.jsonl" "$ANSWERS/run.json" "$output/"
+  if [ "${ONLY_MISSING:-}" = yes ]; then cp "$ANSWERS/verdicts.jsonl" "$output/"; fi
 else
   start
   curl --silent --fail --output /dev/null --retry 200 --retry-delay 3 --retry-all-errors "$health"
