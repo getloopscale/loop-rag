@@ -30,16 +30,14 @@ class LoopRag:
                 waiting[stored["id"]] = file.name
         self.names |= waiting
         deadline = time.monotonic() + 900
-        while waiting:
-            for identifier in list(waiting):
-                status = call("GET", f"{self.url}/v1/documents/{identifier}", self.key)["status"]
+        for identifier, name in waiting.items():
+            while (status := call("GET", f"{self.url}/v1/documents/{identifier}", self.key)["status"]) != "ready":
                 if status == "failed":
-                    refused[waiting.pop(identifier)] = "the indexing failed"
-                elif status == "ready":
-                    del waiting[identifier]
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"{len(waiting)} documents are still not indexed")
-            time.sleep(1)
+                    refused[name] = "the indexing failed"
+                    break
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f"{name} is still not indexed")
+                time.sleep(1)
         return refused
 
     def ask(self, question: str, group: str) -> Reply:

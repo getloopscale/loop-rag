@@ -1,7 +1,9 @@
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from looprag_benchmark.measure import measure
-from looprag_benchmark.systems.base import Reply
+from looprag_benchmark.systems.base import Reply, call
 
 
 class Fragile:
@@ -27,3 +29,26 @@ def test_a_refused_file_and_a_failed_question_are_counted_and_do_not_stop_the_ru
     records = [json.loads(line) for line in (tmp_path / "answers.jsonl").read_text().splitlines()]
     assert [(r["id"], r["round"], r["answer"]) for r in records] == [
         ("good", 1, "74"), ("bad", 1, ""), ("good", 2, "74"), ("bad", 2, "")]
+
+
+def test_a_busy_system_is_asked_again():
+    answers = [429, 429, 200]
+
+    class Busy(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(answers.pop(0))
+            self.send_header("retry-after", "0")
+            self.end_headers()
+            self.wfile.write(b'{"ok": true}')
+
+        def log_message(self, *_):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Busy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert call("GET", f"http://127.0.0.1:{server.server_address[1]}", "key") == {"ok": True}
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert answers == []

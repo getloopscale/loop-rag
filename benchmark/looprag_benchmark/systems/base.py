@@ -1,6 +1,7 @@
 """What the benchmark asks of a system: take the files, then answer."""
 
 import json
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -14,6 +15,10 @@ class Reply:
     answer: str
     #: The passages the system gave to its model, best first: `document` is the name of the file.
     passages: list[dict] = field(default_factory=list)
+
+
+#: How often to ask again when a system says that it is busy.
+BUSY_ATTEMPTS = 20
 
 
 class Refused(Exception):
@@ -46,11 +51,15 @@ def call(method: str, url: str, token: str, body: dict | None = None, file: Path
         headers["content-type"] = "application/json"
         content = json.dumps(body).encode()
     request = urllib.request.Request(url, content, headers, method=method)
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.loads(response.read() or b"{}")
-    except urllib.error.HTTPError as error:
-        raise Refused(f"{error.code} {error.read()[:300].decode(errors='replace')}") from error
+    for attempt in range(1, BUSY_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as error:
+            if error.code != 429 or attempt == BUSY_ATTEMPTS:
+                raise Refused(f"{error.code} {error.read()[:300].decode(errors='replace')}") from error
+            time.sleep(min(int(error.headers.get("retry-after") or 2), 30))
+    raise AssertionError("the last attempt returns or raises")
 
 
 TYPES = {
