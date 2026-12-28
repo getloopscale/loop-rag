@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.104] - 2026-12-28
+
 ### Changed
 
 - The text of a document and the id of its job are stored only in their own columns. The worker moves the ones that older releases left in `metadata`, in batches and with the service running, and removes a copy only when the stored text is the same byte for byte. The API answers are the same. (#343)
