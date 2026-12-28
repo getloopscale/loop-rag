@@ -71,7 +71,7 @@ describe('queryImpl (R1.5 T3.3)', () => {
     'passes on %s, so that a provider that is down is not told as a wrong question',
     async (name) => {
       const failure = Object.assign(new Error('from below'), { name });
-      const deps = makeDeps({ retrieve: () => Promise.reject(failure) } as unknown as Retriever);
+      const deps = makeDeps({ retrieve: () => Promise.reject(failure) });
       await expect(queryImpl(deps, 'q')).rejects.toBe(failure);
     },
   );
