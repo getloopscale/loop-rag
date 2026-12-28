@@ -35,7 +35,6 @@ import { createJsonLogger } from '../src/server/shared/logger.js';
 import { createIngestJobHandler, type IngestJobPayload } from '../src/worker.js';
 import { buildDefaultStageExecutor } from '../src/worker-stage-executor.js';
 import { OPENAI_DEFAULT_MODEL } from 'looprag-core/llm-providers';
-import { createGraphStore } from 'looprag-core/pipeline';
 
 import { writeEvidence, type ScenarioResult, type EvidencePayload } from './_helpers/evidence.js';
 import type { McpInvoker } from './_helpers/mcp-invoker.js';
@@ -266,7 +265,6 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
             env: process.env,
             logger: workerLogger,
             embedder: meteredEmbedder.embedder,
-            graphStore: createGraphStore(pool),
           }),
           logger: workerLogger,
         });

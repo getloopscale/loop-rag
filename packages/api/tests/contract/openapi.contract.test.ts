@@ -44,12 +44,24 @@ const ALL_V1_ROUTES: readonly (readonly [string, string])[] = [
   ['patch', '/v1/documents/{id}'],
   ['delete', '/v1/documents/{id}'],
   ['post', '/v1/documents/{id}/retry'],
+  ['get', '/v1/documents/{id}/original'],
+  ['post', '/v1/documents/{id}/reprocess'],
   ['put', '/v1/documents/{id}/raw'],
   ['put', '/v1/documents/{id}/url'],
   // documents-content (3)
   ['get', '/v1/documents/{id}/content'],
   ['get', '/v1/documents/{id}/summary'],
   ['put', '/v1/documents/{id}/file'],
+  // the versions of a wiki page (4)
+  ['get', '/v1/wiki/pages/{id}/versions'],
+  ['get', '/v1/wiki/pages/{id}/versions/{version}'],
+  ['get', '/v1/wiki/pages/{id}/diff'],
+  ['post', '/v1/wiki/pages/{id}/restore'],
+  // the trash (3)
+  ['get', '/v1/trash'],
+  ['post', '/v1/trash/{id}/restore'],
+  ['delete', '/v1/trash/{id}'],
+  ['get', '/v1/usage'],
   // retrievals (1) + answers (2: sync + SSE stream)
   ['post', '/v1/retrievals'],
   ['post', '/v1/answers'],

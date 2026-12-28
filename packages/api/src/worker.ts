@@ -42,7 +42,6 @@
  */
 import type { ConnectorProvider } from 'looprag-contract/connector';
 import type { Connector } from 'looprag-core/connectors';
-import { createGraphStore } from 'looprag-core/pipeline';
 import type { StoreResult } from 'looprag-core/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
@@ -55,9 +54,20 @@ import {
   type IngestStage,
 } from './server/ingest/ingest-state-machine.js';
 import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
+import { originalStorageFrom } from './server/originals/original-storage.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
+import { type IngestJobData, parseIngestConcurrency, reachTurn } from './server/queue/ingest-jobs.js';
+import {
+  holdIngestLease,
+  isPassingFailure,
+  retryIngestLater,
+  startIngestRecovery,
+} from './server/queue/ingest-recovery.js';
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
+import { createServiceMetrics, metricsPortFrom, serveMetrics } from './server/metrics/service-metrics.js';
+import { startMaintenance } from './server/queue/maintenance.js';
+import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
@@ -91,7 +101,7 @@ export interface IngestJobPayload {
   // r4-api-workspace-isolation: the job carries the owning workspace (stamped
   // at enqueue time by the handler that holds the Principal) so the worker — a
   // system actor with no HTTP request — can scope its repository calls.
-  readonly data: { readonly doc_id: string; readonly workspace_id: string };
+  readonly data: IngestJobData;
 }
 
 export interface WebhookDeliveryWriter {
@@ -145,6 +155,12 @@ interface IngestJobDeps {
    * the ingest). Absent → no metering (the noop sink is used in queue-less/off mode).
    */
   readonly analyticsSink?: AnalyticsSink;
+  /** Shows the other workers that this one is alive, until the job ends (#347). */
+  /** Records that the turn of the job came (#422). */
+  readonly reachTurn?: (data: IngestJobData) => Promise<void>;
+  /** Sends the document again after a failure that is likely to pass. False when that is over. */
+  readonly retryLater?: (job: IngestJobPayload) => Promise<boolean>;
+  readonly holdLease?: (workspaceId: string, documentId: string) => Promise<{ readonly stop: () => void }>;
 }
 
 // Q3/T3.3 — tokenBucket consume moved INTO embedStage (lib closure
@@ -241,6 +257,7 @@ export function createIngestJobHandler(
   return async (job) => {
     const docId = job.data.doc_id;
     const workspaceId = job.data.workspace_id;
+    await deps.reachTurn?.(job.data);
     const initial = await deps.docsRepo.get(workspaceId, docId);
     if (initial === undefined) return; // deleted; idempotent skip
     if (initial.status === 'deleting') return; // EC-3 cancel before work started
@@ -252,6 +269,7 @@ export function createIngestJobHandler(
 
     // T3.2 — per-job AbortController + background status poll (extracted for CC).
     const { controller, pollTimer } = createStatusPoll(workspaceId, docId, job.id, deps);
+    let lease: { readonly stop: () => void } | undefined;
 
     try {
       // F-dom-inf-2026-06-07-2 absorbed (re-review HIGH): the
@@ -260,6 +278,7 @@ export function createIngestJobHandler(
       // transition also routes through the catch's processing→failed
       // lane (was previously OUTSIDE the try → leaked rows stuck in
       // 'pending' or 'processing' on entry-write failure).
+      lease = await deps.holdLease?.(workspaceId, docId);
       if (initial.status === 'pending') {
         // #74: stamp this job's id as the row owner while claiming it. In the
         // normal case `job.id` already equals the enqueue-written `job_id`; the
@@ -403,6 +422,10 @@ export function createIngestJobHandler(
         // never THIS job's.
         const curJid = cur === undefined ? null : docJobId(cur.metadata);
         const owned = cur !== undefined && !isTerminal(cur.status) && cur.status !== 'deleting' && curJid === job.id;
+        if (owned && isPassingFailure(err) && (await deps.retryLater?.(job)) === true) {
+          deps.logger.info({ err: String(err), docId, retry: job.data.retry ?? 0 }, 'ingest failed for now; trying again later');
+          return;
+        }
         if (owned) await deps.docsRepo.update(workspaceId, docId, { status: 'failed' });
         if (owned && deps.webhookWriter !== undefined) {
           await deps.webhookWriter.recordStatusTransition({
@@ -426,6 +449,7 @@ export function createIngestJobHandler(
       // cleared at the top of `catch` for the throw path; safe to
       // re-clear here.
       clearInterval(pollTimer);
+      lease?.stop();
     }
   };
 }
@@ -448,6 +472,8 @@ interface SetupWorkerDeps {
   readonly handlerFactory?: () => (job: IngestJobPayload) => Promise<void>;
   /** ROADMAP-v8 M4 — pg-boss WorkOption batchSize (default 1 — the sequential default). */
   readonly batchSize?: number;
+  /** How many documents this process indexes at once (#422). */
+  readonly concurrency?: number;
   readonly logger: DrainLogger;
   readonly drainTimeoutMs?: number;
   /** Test seam — production uses the default `setupGracefulDrain` from T2.6. */
@@ -461,6 +487,14 @@ interface SetupWorkerDeps {
    * only holds the workspace-scoped pool. Called after the queue started.
    */
   readonly startWebhooks?: () => Promise<{ readonly stop: () => void }>;
+  /** Starts the sign of life the health check reads (#420). Called once the consumers are registered. */
+  readonly startHeartbeat?: () => { readonly stop: () => void };
+  /** Starts what the worker does now and then across every workspace: the trash, the vector index and the original files. */
+  readonly startMaintenance?: () => { readonly stop: () => void };
+  /** Publishes the size of the queues and the use of the heaviest workspaces (#425). */
+  readonly startMetrics?: () => { readonly stop: () => void };
+  /** Starts the recovery of the documents that no job will finish (#347). It spans every workspace. */
+  readonly startIngestRecovery?: () => { readonly stop: () => void };
 }
 
 /**
@@ -475,10 +509,7 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   await ensureQueues(deps.queue);
   const batchSize = deps.batchSize ?? 1;
   const { handlerFactory } = deps;
-  await deps.queue.work<{ doc_id: string; workspace_id: string }>(
-    JOB_NAMES.INGEST_DOCUMENT,
-    { batchSize },
-    async (jobs) => {
+  const runJobs = async (jobs: readonly PgBoss.Job<IngestJobData>[]): Promise<void> => {
       // ROADMAP-v8 M4: when a per-job handler factory is wired, run the batch CONCURRENTLY
       // with a FRESH handler per job, so one job's failure is isolated from its siblings.
       // (Its original driver — the deleted LLM extract stage's shared usage sink — is gone;
@@ -516,8 +547,11 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
       for (const job of jobs) {
         await deps.handler({ id: job.id, data: job.data });
       }
-    },
-  );
+  };
+  // Each call is a loop of its own that takes a job as soon as it ends one.
+  for (let loop = 0; loop < (deps.concurrency ?? 1); loop += 1) {
+    await deps.queue.work<IngestJobData>(JOB_NAMES.INGEST_DOCUMENT, { batchSize, pollingIntervalSeconds: 0.5 }, runJobs);
+  }
   // M12 connector-foundation: register the connector-sync handler when wired.
   if (deps.connectorSync !== undefined) {
     const connectorSync = deps.connectorSync;
@@ -536,6 +570,10 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   // setupGracefulDrain expects Promise<void>). The new form is semantically
   // equivalent at the same cost and clearer at the call site.
   const webhooks = deps.startWebhooks === undefined ? undefined : await deps.startWebhooks();
+  const heartbeat = deps.startHeartbeat?.();
+  const maintenance = deps.startMaintenance?.();
+  const ingestRecovery = deps.startIngestRecovery?.();
+  const metrics = deps.startMetrics?.();
   const drain = deps.setupDrain ?? setupGracefulDrain;
   drain({
     drainables: [
@@ -548,9 +586,35 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
               return Promise.resolve();
             },
           ]),
+      ...(ingestRecovery === undefined
+        ? []
+        : [
+            (): Promise<void> => {
+              ingestRecovery.stop();
+              return Promise.resolve();
+            },
+          ]),
+      ...(maintenance === undefined
+        ? []
+        : [
+            (): Promise<void> => {
+              maintenance.stop();
+              return Promise.resolve();
+            },
+          ]),
       async () => {
         await deps.queue.stop();
       },
+      ...(metrics === undefined ? [] : [(): Promise<void> => Promise.resolve(metrics.stop())]),
+      // Before the pool closes, so that the last ping does not fail and log an outage.
+      ...(heartbeat === undefined
+        ? []
+        : [
+            (): Promise<void> => {
+              heartbeat.stop();
+              return Promise.resolve();
+            },
+          ]),
       async () => {
         await deps.pool.end();
       },
@@ -598,10 +662,12 @@ export interface BootWorkerDeps {
     resolveQueue: (deps: {
       env: NodeJS.ProcessEnv;
       warn: (msg: string) => void;
+      pool?: Pool;
     }) => PgBoss | undefined;
     resolvePool: (deps: {
       env: NodeJS.ProcessEnv;
       warn: (msg: string) => void;
+      asynchronousCommit?: boolean;
     }) => Pool | undefined;
     createPostgresDocumentsRepository: (pool: Pool) => DocumentsRepository;
     createPostgresCheckpointsRepository: (pool: Pool) => CheckpointsRepository;
@@ -841,8 +907,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // will match zero rows. That failure is quiet by nature: the worker keeps
   // draining jobs and reports success while persisting nothing, so this is the
   // deployment detail to verify first if ingestion goes silent.
-  const pool = modules.resolvePool({ env: deps.env, warn });
-  const queue = modules.resolveQueue({ env: deps.env, warn });
+  // What a crash of the database takes from it is done again: the job is still there.
+  const pool = modules.resolvePool({ env: deps.env, warn, asynchronousCommit: true });
+  const queue = modules.resolveQueue({ env: deps.env, warn, ...(pool === undefined ? {} : { pool }) });
 
   if (pool === undefined || queue === undefined) {
     log.error(
@@ -888,7 +955,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   const { buildDefaultStageExecutor, defaultBucket } = await import('./worker-stage-executor.js');
   // ROADMAP-v8 M4 — ONE shared embedding-rate token bucket, built at boot and injected into every
   // per-job stage executor so the rate ceiling is shared (not multiplied per job — review CONC-M4-02).
-  const sharedTokenBucket = defaultBucket(deps.env);
+  // It counts in the database, so that several workers share it as well (#330).
+  const sharedTokenBucket = defaultBucket(deps.env, pool);
   // v9-M3 T3.1 — ONE breaker registry per worker process, built here at the composition
   // root and shared across per-job stage executors. Per-job registries would give each
   // job its own circuit, which could never accumulate enough failures to open.
@@ -912,10 +980,6 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       logger,
       tokenBucket: sharedTokenBucket,
       breakers: sharedBreakerRegistry,
-      // Open Wiki / OKF — graphStore threaded UNCONDITIONALLY: the wiki LINK-graph feed
-      // (source_type='wiki') is the only remaining writer of the graph tables on this path
-      // and has no flag of its own, so a conditional here would silently disable it.
-      graphStore: createGraphStore(pool),
     });
     // Issue #86 — resolve the per-tier ingest metering sink (honors
     // LOOPRAG_ANALYTICS=off + pool presence, same as the HTTP app).
@@ -936,6 +1000,12 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       executeStage,
       logger,
       analyticsSink,
+      reachTurn: (data) => reachTurn(pool, data),
+      retryLater: (job) => retryIngestLater(pool, queue, job),
+      holdLease: (workspaceId, documentId) =>
+        holdIngestLease(pool, workspaceId, documentId, (err) =>
+          logger.error({ err, documentId }, 'could not renew the lease of the document; trying again'),
+        ),
       ...(collectionsRepo !== undefined ? { collectionsRepo } : {}),
     });
   };
@@ -966,7 +1036,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { createZendeskClient }, { createZendeskConnector, parseZendeskConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { createZendeskClient }, { createZendeskConnector, parseZendeskConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -1005,7 +1075,6 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/zendesk-connector.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
-        import('./server/store/chunks-store-pg.js'),
         import('./server/store/webhook-endpoints-store-pg.js'),
         import('./server/webhooks/webhook-enqueuer.js'),
         import('@paralleldrive/cuid2'),
@@ -1049,7 +1118,6 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
           })
         : undefined;
     const connectionsRepo = createPostgresConnectionsRepository(pool);
-    const chunksRepo = createPostgresChunksRepository(pool);
     // M12 (review M12-WIRE-03): connector-driven version bumps emit the same
     // signed document.version_created webhook as the HTTP ingest path.
     const webhookRepo = createPostgresWebhookEndpointsRepository(pool);
@@ -1131,7 +1199,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     });
     connectorSync = (payload): Promise<void> =>
       syncConnection(
-        { connectionsRepo, documentsRepo: docsRepo, chunksRepo, queue, vault, tokenService: tokenServiceFor, emitVersionCreated, connectorFactory },
+        { connectionsRepo, documentsRepo: docsRepo, queue, vault, tokenService: tokenServiceFor, emitVersionCreated, connectorFactory },
         payload.workspace_id,
         payload.connection_id,
       ).then(() => undefined);
@@ -1148,15 +1216,45 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     warn: (msg: string): void => log.warn(msg),
     error: (msg: string): void => log.error(msg),
   };
+  const metricsPort = metricsPortFrom(deps.env);
   await setupWorker({
     pool,
     queue,
     handler,
     handlerFactory: buildIngestHandler,
     batchSize: ingestBatchSize,
+    concurrency: parseIngestConcurrency(deps.env['LOOPRAG_INGEST_CONCURRENCY']),
     logger,
     ...(connectorSync !== undefined ? { connectorSync } : {}),
     startWebhooks: () => startWebhookBackgroundWork({ pool, queue, env: deps.env, logger: webhookLogger }),
+    startIngestRecovery: () =>
+      startIngestRecovery({
+        pool,
+        queue,
+        info: (message) => log.info(`[worker] ${message}`),
+        warn: (message) => log.warn(`[worker] ${message}`),
+      }),
+    startMaintenance: () =>
+      startMaintenance({
+        pool,
+        originalStorage: originalStorageFrom(deps.env),
+        info: (message) => log.info(`[worker] ${message}`),
+        warn: (message) => log.warn(`[worker] ${message}`),
+      }),
+    ...(metricsPort === undefined
+      ? {}
+      : {
+          startMetrics: () => {
+            const warn = (message: string): void => log.warn(`[worker] ${message}`);
+            return serveMetrics(createServiceMetrics({ pool, workspaces: true, warn }), { port: metricsPort, warn });
+          },
+        }),
+    startHeartbeat: () =>
+      startWorkerHeartbeat({
+        file: workerHeartbeatFile(deps.env),
+        ping: () => pool.query('SELECT 1'),
+        warn: (message) => log.warn(`[worker] ${message}`),
+      }),
   });
   log.info('[worker] looprag-api worker started; awaiting ingest_document jobs');
 }

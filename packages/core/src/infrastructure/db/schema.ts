@@ -3,8 +3,10 @@ import {
   bigint,
   boolean,
   check,
+  date,
   customType,
   foreignKey,
+  halfvec,
   index,
   integer,
   jsonb,
@@ -145,6 +147,8 @@ export const collections = pgTable(
      * non-destructive (existing rows start at epoch 0).
      */
     cache_epoch: integer('cache_epoch').notNull().default(0),
+    /** In the trash since then, with its documents (#345). */
+    deleted_at: timestamp('deleted_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -163,15 +167,15 @@ export const collections = pgTable(
      */
     oneDefault: uniqueIndex('collections_one_default')
       .on(table.workspace_id, table.is_default)
-      .where(sql`is_default = true`),
+      .where(sql`is_default = true AND deleted_at IS NULL`),
     /**
      * r4-api-workspace-isolation — name is unique PER WORKSPACE, not globally,
-     * so two workspaces can each have a collection named the same.
+     * so two workspaces can each have a collection named the same. A collection in the trash
+     * leaves its name free.
      */
-    workspaceName: uniqueIndex('collections_workspace_name').on(
-      table.workspace_id,
-      table.name,
-    ),
+    workspaceName: uniqueIndex('collections_workspace_name')
+      .on(table.workspace_id, table.name)
+      .where(sql`deleted_at IS NULL`),
   }),
 );
 
@@ -190,6 +194,8 @@ export const documents = pgTable(
       .notNull()
       .references(() => collections.id, { onDelete: 'cascade' }),
     status: text('status').notNull(),
+    /** Until when the worker that indexes the document is known to be alive (#347). It keeps moving it. */
+    ingest_lease_until: timestamp('ingest_lease_until', { withTimezone: true }),
     current_step: text('current_step'),
     name: text('name').notNull(),
     external_id: text('external_id'),
@@ -230,10 +236,35 @@ export const documents = pgTable(
      * metadata-only on PG ≥ 11 (non-volatile default, no table rewrite).
      */
     version: integer('version').notNull().default(1),
+    /** The ingest job that owns the row. Null after a new text, until its job is enqueued (#343). */
+    ingest_job_id: text('ingest_job_id'),
+    /** In the trash since then (#345). Equal to that of its collection when both went together. */
+    deleted_at: timestamp('deleted_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
+    /** The key `document_contents` points at, so that a text stays in the workspace of its document. */
+    workspaceIdUnique: unique('documents_workspace_id_id_unique').on(table.workspace_id, table.id),
+    /**
+     * The order of the lists (#348). The one by collection carries the workspace too: with one
+     * index for each, the planner combines both and sorts every document of the collection. It
+     * starts with the collection so that it also serves the cascade of a deleted collection.
+     */
+    workspaceCreatedIdx: index('documents_workspace_created').on(table.workspace_id, table.created_at, table.id),
+    collectionCreatedIdx: index('documents_collection_created').on(
+      table.collection_id,
+      table.workspace_id,
+      table.created_at,
+      table.id,
+    ),
+    /** What the recovery of stuck documents reads. Few rows are in it at a time. */
+    inIngestIdx: index('documents_in_ingest')
+      .on(table.updated_at)
+      .where(sql`status IN ('pending', 'processing') AND deleted_at IS NULL`),
+    trashIdx: index('documents_trash')
+      .on(table.workspace_id, table.deleted_at, table.id)
+      .where(sql`deleted_at IS NOT NULL`),
     /** D11/EC-4: url source_type requires non-null source_uri. */
     urlRequiresUri: check(
       'documents_url_requires_uri',
@@ -271,6 +302,113 @@ export const documents = pgTable(
       foreignColumns: [collections.workspace_id, collections.id],
     }).onDelete('cascade'),
   }),
+);
+
+/**
+ * The text of a document, one row per version, apart from the fields of the document (#343). A list
+ * or a change of status does not read or rewrite it.
+ *
+ * The migration partitions the table by hash of the workspace, which this schema cannot express.
+ */
+export const document_contents = pgTable(
+  'document_contents',
+  {
+    workspace_id: text('workspace_id').notNull(),
+    document_id: text('document_id').notNull(),
+    /** The `documents.version` this text belongs to. */
+    version: integer('version').notNull(),
+    content: text('content').notNull(),
+    /** The JSON of the passages a file loader produced, when the text alone would lose their type. */
+    loaded_chunks: text('loaded_chunks'),
+    /**
+     * The rest of a version of a wiki page (#344): its name, its frontmatter and who wrote it. Null
+     * in the versions from before they were recorded.
+     */
+    name: text('name'),
+    okf: jsonb('okf'),
+    author_kind: text('author_kind'),
+    author_id: text('author_id'),
+    /** When the run of close saves that wrote this version began. Null when no save may absorb it. */
+    editing_since: timestamp('editing_since', { withTimezone: true }),
+    /**
+     * The links of a wiki page as it writes them (`WikiLink[]`), so that the map does not read the
+     * text. Where each one leads depends on the other pages and is worked out on each read. Null in
+     * the texts from before they were stored.
+     */
+    links: jsonb('links'),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.workspace_id, table.document_id, table.version] }),
+    documentFk: foreignKey({
+      name: 'document_contents_document_fk',
+      columns: [table.workspace_id, table.document_id],
+      foreignColumns: [documents.workspace_id, documents.id],
+    }).onDelete('cascade'),
+    authorComplete: check(
+      'document_contents_author',
+      // Without the name of the table: PostgreSQL refuses it in a check of a partitioned one.
+      sql`(author_kind IS NULL AND author_id IS NULL) OR (author_kind IN ('user', 'api_key', 'agent') AND author_id IS NOT NULL)`,
+    ),
+  }),
+);
+
+/**
+ * The files as they were uploaded (#423). The bytes are in the storage, under the workspace and the
+ * id. The document may be gone, or not be there yet: the row then tells the worker what to remove.
+ */
+export const original_files = pgTable(
+  'original_files',
+  {
+    workspace_id: text('workspace_id').notNull(),
+    id: text('id').notNull(),
+    document_id: text('document_id'),
+    name: text('name').notNull(),
+    mime: text('mime').notNull(),
+    size_bytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+    sha256: text('sha256').notNull(),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** When a document took it. Null while the upload runs. */
+    attached_at: timestamp('attached_at', { withTimezone: true }),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.workspace_id, table.id] }),
+    documentUnique: uniqueIndex('original_files_document').on(table.workspace_id, table.document_id),
+    leftOverIdx: index('original_files_left_over').on(table.created_at).where(sql`document_id IS NULL`),
+    /** The migration sets only `document_id` to null, which this schema cannot express. */
+    documentFk: foreignKey({
+      name: 'original_files_document_fk',
+      columns: [table.workspace_id, table.document_id],
+      foreignColumns: [documents.workspace_id, documents.id],
+    }).onDelete('set null'),
+  }),
+);
+
+/**
+ * What each workspace stores, and its limits (#424). Triggers of the migration keep `documents` and
+ * `stored_bytes` in step with every write, whoever makes it. A null limit stands for the one of the
+ * service. As in `rate_limit_counts`, no foreign key: limits can be set before the workspace exists.
+ */
+export const workspace_usage = pgTable('workspace_usage', {
+  workspace_id: text('workspace_id').primaryKey(),
+  /** Outside the trash. */
+  documents: bigint('documents', { mode: 'number' }).notNull().default(0),
+  /** The texts, with every version of the pages, and the uploaded files. The trash counts. */
+  stored_bytes: bigint('stored_bytes', { mode: 'number' }).notNull().default(0),
+  max_documents: bigint('max_documents', { mode: 'number' }),
+  max_stored_bytes: bigint('max_stored_bytes', { mode: 'number' }),
+  max_questions_per_month: bigint('max_questions_per_month', { mode: 'number' }),
+});
+
+/** How many questions each workspace asked in each month, in UTC (#424). */
+export const workspace_questions = pgTable(
+  'workspace_questions',
+  {
+    workspace_id: text('workspace_id').notNull(),
+    month: date('month').notNull(),
+    questions: bigint('questions', { mode: 'number' }).notNull(),
+  },
+  (table) => ({ pk: primaryKey({ columns: [table.workspace_id, table.month] }) }),
 );
 
 /**
@@ -360,7 +498,8 @@ export const chunks = pgTable(
   },
   (table) => ({
     perDocIndex: uniqueIndex('chunks_document_id_index').on(table.document_id, table.index),
-    workspaceIdx: index('chunks_workspace_id').on(table.workspace_id),
+    /** Also the key `passage_vectors` points at, so that a vector stays in the workspace of its passage. */
+    workspaceAndId: unique('chunks_workspace_id_id_unique').on(table.workspace_id, table.id),
   }),
 );
 
@@ -386,11 +525,42 @@ export const embeddings = pgTable(
   }),
 );
 
-// ROADMAP.md M19 (GraphRAG Stage 1, plan ADR D1) — pgvector-native knowledge-graph
-// store. Entities + edges are extracted cheaply (no per-chunk LLM) from chunks and
-// upserted idempotently; the M20 graph retriever traverses these with a recursive
-// CTE. No Neo4j / no Apache AGE. `embedding` is nullable — Stage 1 stores entities
-// without embeddings (kept cheap); M20 populates it when it needs a vector-first entry.
+/**
+ * The vectors the search reads (#217), at half precision and inside the row, so that ranking all the
+ * passages of a customer is fast. A trigger copies them from `embeddings`, which the release before
+ * this table reads; the next release writes only here and drops `embeddings`.
+ *
+ * The migration partitions the table by hash of the workspace, which this schema cannot express.
+ */
+export const passage_vectors = pgTable(
+  'passage_vectors',
+  {
+    workspace_id: text('workspace_id').notNull(),
+    collection_id: text('collection_id').notNull(),
+    document_id: text('document_id').notNull(),
+    chunk_id: text('chunk_id').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    /** In the vector index. Only the passages of large workspaces are; the others are ranked one by one. */
+    in_index: boolean('in_index').notNull().default(false),
+    vector: halfvec('vector', { dimensions: 1536 }).notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.workspace_id, table.chunk_id, table.provider, table.model] }),
+    chunkFk: foreignKey({
+      name: 'passage_vectors_chunk_fk',
+      columns: [table.workspace_id, table.chunk_id],
+      foreignColumns: [chunks.workspace_id, chunks.id],
+    }).onDelete('cascade'),
+    scope: index('passage_vectors_scope').on(table.workspace_id, table.collection_id, table.in_index),
+    nearest: index('passage_vectors_nearest')
+      .using('hnsw', table.vector.op('halfvec_cosine_ops'))
+      .where(sql`in_index`),
+  }),
+);
+
+// Nothing writes or reads the graph tables since #415: the map of links is computed from the
+// pages. They stay because an installation may still hold rows of the removed GraphRAG extraction.
 export const graph_entities = pgTable(
   'graph_entities',
   {
@@ -851,6 +1021,26 @@ export const connections = pgTable('connections', {
     foreignColumns: [collections.workspace_id, collections.id],
   }).onDelete('cascade'),
 }));
+
+/**
+ * How much of the limit of a model provider the workers have used, together (#330). It has no data of
+ * a customer, so it has no workspace and no row security.
+ */
+export const provider_rate_limits = pgTable('provider_rate_limits', {
+  /** The provider and the model, as in `openai:text-embedding-3-small`. */
+  key: text('key').primaryKey(),
+  /** When the calls made so far would end, if they were spread evenly at the limit. */
+  spent_until: timestamp('spent_until', { withTimezone: true }).notNull(),
+});
+
+/**
+ * The turns of the jobs that index documents (#422): the last one each workspace took in a lane, and
+ * under the name of the lane, the last one a worker got to. Like the queue, it spans the workspaces.
+ */
+export const ingest_turns = pgTable('ingest_turns', {
+  key: text('key').primaryKey(),
+  turn: integer('turn').notNull(),
+});
 
 export type CollectionRow = typeof collections.$inferSelect;
 export type CacheEntryRow = typeof cache_entries.$inferSelect;

@@ -71,6 +71,20 @@ export interface AnswerParams {
 export type { RetrievalResponse, ScoredChunk };
 
 /** `GET /v1/documents/:id/content` response — `{ content }` only. */
+/** The file a document was uploaded as. */
+export interface DocumentOriginal {
+  /** Downloads the file without a key, until `expires_at`. */
+  url: string;
+  expires_at: string;
+  name: string;
+  mime: string;
+  size_bytes: number;
+  sha256: string;
+}
+export interface ReprocessParams {
+  /** The mode of the last time when absent. */
+  ingest_mode?: 'fast' | 'hi_res';
+}
 export interface DocumentContent {
   readonly content: string;
 }
@@ -165,3 +179,84 @@ export interface AnalyticsSummary {
   readonly latency: { readonly p50_ms: number; readonly p95_ms: number };
   readonly confidence: { readonly high: number; readonly medium: number; readonly low: number };
 }
+
+/** Who saved a version of a wiki page. */
+export interface PageAuthor {
+  readonly kind: 'user' | 'api_key' | 'agent';
+  readonly id: string;
+}
+/** One version in the history of a wiki page. */
+export interface PageVersionSummary {
+  readonly version: number;
+  readonly name: string;
+  /** `null` for a version saved before the history existed. */
+  readonly author: PageAuthor | null;
+  readonly created_at: string;
+}
+export interface PageVersion extends PageVersionSummary {
+  readonly content: string;
+  readonly okf: Readonly<Record<string, unknown>> | null;
+}
+// A `type`, as `ListQuery`: an interface is not assignable to `QueryParams`.
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type PageVersionsQuery = {
+  readonly limit?: number;
+  /** Only the versions older than this one. */
+  readonly before?: number;
+};
+export interface PageVersionList {
+  readonly items: readonly PageVersionSummary[];
+  /** The `before` of the next call, or `null` at the end of the history. */
+  readonly next_before: number | null;
+}
+/** The changed lines. Each starts with "-" (removed), "+" (added) or a space (the same). */
+export interface PageDiff {
+  readonly from: number;
+  readonly to: number;
+  readonly hunks: readonly {
+    readonly from_line: number;
+    readonly from_count: number;
+    readonly to_line: number;
+    readonly to_count: number;
+    readonly lines: readonly string[];
+  }[];
+}
+
+export interface DeleteOptions {
+  /** Remove it at once instead of moving it to the trash. */
+  readonly permanent?: boolean;
+}
+/** A deleted wiki page or collection. */
+export interface UsageCounts<T = number> {
+  /** Outside the trash. */
+  readonly documents: T;
+  /** Texts, with every version of the pages, and uploaded files. The trash counts. */
+  readonly stored_bytes: T;
+  /** Since the start of the month, in UTC. */
+  readonly questions_per_month: T;
+}
+
+export interface WorkspaceUsage {
+  readonly used: UsageCounts;
+  /** Null is no limit. */
+  readonly limits: UsageCounts<number | null>;
+}
+
+export interface TrashedItem {
+  readonly id: string;
+  readonly kind: 'page' | 'collection';
+  readonly name: string | null;
+  readonly collection_id: string | null;
+  readonly deleted_at: string;
+  /** When it is removed for good. */
+  readonly expires_at: string;
+}
+export interface TrashList {
+  readonly items: readonly TrashedItem[];
+  readonly has_more: boolean;
+}
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type TrashQuery = {
+  readonly limit?: number;
+  readonly offset?: number;
+};

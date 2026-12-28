@@ -9,14 +9,14 @@ describeIntegration('ensureHnswIndex (R1.4.x.2 T3.1 / F-8)', () => {
     // Force the helper's preconditions: drop the HNSW index so the first
     // ensureHnswIndex() call has to create it (RED state for the F-8 case
     // where drizzle-kit produced a schema without HNSW).
-    await pool.query('DROP INDEX IF EXISTS embeddings_vector_hnsw');
+    await pool.query('DROP INDEX IF EXISTS passage_vectors_nearest');
   });
 
   afterAll(async () => {
     // Restore the index so subsequent suites observe the normal schema.
     const pool = await getPool();
     await pool.query(
-      'CREATE INDEX IF NOT EXISTS embeddings_vector_hnsw ON embeddings USING hnsw (vector vector_cosine_ops)',
+      'CREATE INDEX IF NOT EXISTS passage_vectors_nearest ON passage_vectors USING hnsw (vector halfvec_cosine_ops) WHERE in_index',
     );
     await closePool();
   });
@@ -25,14 +25,14 @@ describeIntegration('ensureHnswIndex (R1.4.x.2 T3.1 / F-8)', () => {
     const pool = await getPool();
     // Sanity: index is absent at this point.
     const before = await pool.query<{ indexname: string }>(
-      "SELECT indexname FROM pg_indexes WHERE indexname='embeddings_vector_hnsw'",
+      "SELECT indexname FROM pg_indexes WHERE indexname='passage_vectors_nearest'",
     );
     expect(before.rows).toHaveLength(0);
 
     await ensureHnswIndex(pool);
 
     const after = await pool.query<{ indexname: string }>(
-      "SELECT indexname FROM pg_indexes WHERE indexname='embeddings_vector_hnsw'",
+      "SELECT indexname FROM pg_indexes WHERE indexname='passage_vectors_nearest'",
     );
     expect(after.rows).toHaveLength(1);
   });
@@ -45,7 +45,7 @@ describeIntegration('ensureHnswIndex (R1.4.x.2 T3.1 / F-8)', () => {
     await ensureHnswIndex(pool);
 
     const rows = await pool.query<{ indexname: string }>(
-      "SELECT indexname FROM pg_indexes WHERE indexname='embeddings_vector_hnsw'",
+      "SELECT indexname FROM pg_indexes WHERE indexname='passage_vectors_nearest'",
     );
     expect(rows.rows).toHaveLength(1);
   });

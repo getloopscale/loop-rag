@@ -10,7 +10,7 @@ import type {
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';
-import type { DocumentContent, DocumentSummary, ListQuery } from '../types.js';
+import type { DeleteOptions, DocumentContent, DocumentOriginal, DocumentSummary, ListQuery, ReprocessParams } from '../types.js';
 
 
 export class Documents extends APIResource {
@@ -41,8 +41,9 @@ export class Documents extends APIResource {
   updateMetadata(id: string, params: PatchDocumentMetadataParams): Promise<Document> {
     return this.client.patch<Document>(`/v1/documents/${id}`, { body: params });
   }
-  del(id: string): Promise<void> {
-    return this.client.delete<void>(`/v1/documents/${id}`);
+  /** A wiki page stays in the trash for 30 days, and any other document is removed at once. `permanent` removes it at once. */
+  del(id: string, options?: DeleteOptions): Promise<void> {
+    return this.client.delete<void>(`/v1/documents/${id}`, options ? { query: { permanent: options.permanent } } : {});
   }
   /** Re-run ingest for a failed document. */
   retry(id: string): Promise<Document> {
@@ -56,6 +57,14 @@ export class Documents extends APIResource {
   }
   updateFile(id: string, form: FormData): Promise<Document> {
     return this.client.request<Document>('PUT', `/v1/documents/${id}/file`, { body: form, idempotent: true });
+  }
+  /** The file as it was uploaded. 404 when the service keeps no files, or the text came from elsewhere. */
+  original(id: string): Promise<DocumentOriginal> {
+    return this.client.get<DocumentOriginal>(`/v1/documents/${id}/original`);
+  }
+  /** Reads the text again from the uploaded file, and indexes it. */
+  reprocess(id: string, params: ReprocessParams = {}): Promise<Document> {
+    return this.client.post<Document>(`/v1/documents/${id}/reprocess`, { body: params, idempotent: true });
   }
   content(id: string): Promise<DocumentContent> {
     return this.client.get<DocumentContent>(`/v1/documents/${id}/content`);

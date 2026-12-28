@@ -56,10 +56,10 @@ describeIntegration('schema introspection', () => {
     expect(r.rows[0]?.atttypmod).toBe(1536);
   });
 
-  it('HNSW index exists on embeddings.vector', async () => {
+  it('HNSW index exists on passage_vectors.vector', async () => {
     const pool = await getPool();
     const r = await pool.query<{ indexname: string }>(
-      "SELECT indexname FROM pg_indexes WHERE schemaname='public' AND indexname='embeddings_vector_hnsw'",
+      "SELECT indexname FROM pg_indexes WHERE schemaname='public' AND indexname='passage_vectors_nearest'",
     );
     expect(r.rows.length).toBe(1);
   });

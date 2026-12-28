@@ -1,25 +1,20 @@
 /**
- * Entity-graph READ endpoint, exposed for visualization. Read-scoped (`rag:read`) +
+ * The map of links between the wiki pages of a collection, for visualization. Read-scoped (`rag:read`) +
  * workspace-scoped (the caller's own `workspace_id`), like `/v1/analytics` — a minted
  * per-tenant dashboard key reaches it.
  *
- *   GET /v1/collections/{id}/graph?level=&limit=  → top-N entities by degree + edges among them
+ *   GET /v1/collections/{id}/graph?level=&limit=  → the pages with more links + the links among them
  *
- * ROADMAP-v9 M2 (ADR 0009 / D6) — WHAT FEEDS THIS CHANGED. The graph is no longer built
- * by an extraction pipeline; that substrate is removed. It is now fed exclusively by the
- * always-on OKF wiki link stage, which writes `type='wiki_page'` nodes and `wiki_link`
- * edges. `listGraph` applies no `type` filter, so this endpoint keeps returning real data
- * in any wiki-using deployment — which is why it survives the excision while the two
- * sibling `/communities*` routes did not: their only producers are gone, so they could
- * only ever have answered with an empty list and a 404.
- *
- * `limit` is bounded in the store so a large graph stays renderable (top-N by degree).
+ * The map is computed from the pages as they are now, on each read. It was a pair of tables that
+ * the ingest worker added rows to, so a link that was removed, or a page that was deleted or
+ * renamed, stayed on the map (#415). A link to a page nobody wrote yet is a node with its slug.
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
-import type { GraphStore } from 'looprag-core/pipeline';
+import { resolveWikiLinks, type LinkedPage } from 'looprag-core/pipeline';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
+import type { WikiPagesReader } from '../store/wiki-pages.js';
 
 const nodeSchema = oz.object({
   id: oz.string(),
@@ -32,7 +27,6 @@ const edgeSchema = oz.object({ source: oz.string(), target: oz.string(), weight:
 const graphSchema = oz
   .object({ nodes: oz.array(nodeSchema), edges: oz.array(edgeSchema) })
   .openapi('CollectionGraph');
-
 
 const orErr = oz.object({ error: oz.string() }).passthrough();
 
@@ -53,20 +47,47 @@ export const graphRouteDefs = [
     request: {
       params: oz.object({ id: oz.string() }),
       query: oz.object({
-        level: oz.string().optional().openapi({ description: 'Accepted but currently has NO effect: community levels are no longer computed (ROADMAP-v9 M2 / ADR 0009), so every node returns community_key: null regardless of this value. Retained as the seam a future wiki-owned graph store will use to express depth; removing and re-adding it would be two breaking changes where zero are needed.' }),
+        level: oz.string().optional().openapi({ description: 'Accepted but currently has NO effect: community levels are no longer computed (ROADMAP-v9 M2 / ADR 0009), so every node returns community_key: null regardless of this value. Kept so that a request that sends it is still valid.' }),
         limit: oz.string().optional().openapi({ description: 'Max nodes (top-N by degree; default 250, capped at 2000).' }),
       }),
     },
     responses: {
-      200: { description: 'Top-N entity nodes + the edges among them.', content: { 'application/json': { schema: graphSchema } } },
+      200: { description: 'The pages with more links and the links among them. A link to a page that does not exist is a node with the slug of that page.', content: { 'application/json': { schema: graphSchema } } },
       403: { description: 'INSUFFICIENT_SCOPE (rag:read required)', content: { 'application/json': { schema: orErr } } },
       404: { description: 'collection_not_found: no collection with this id in the caller workspace', content: { 'application/json': { schema: orErr } } },
     },
   }),
 ];
 
+/** The nodes and links of the map: at most `limit` nodes, the ones with more links first. */
+function linkMap(pages: readonly LinkedPage[], limit: number) {
+  const { links, missing } = resolveWikiLinks(pages);
+  const degree = new Map(pages.map((page) => [page.id, 0]));
+  const edges = new Map<string, { source: string; target: string; weight: number }>();
+  const absent = missing.map(({ from, target }) => ({ from, to: `missing:${target}`, name: target }));
+  for (const { from, to } of [...links, ...absent]) {
+    // Two pages that link to each other are one line on the map.
+    const [source, target] = from < to ? [from, to] : [to, from];
+    const pair = JSON.stringify([source, target]);
+    const edge = edges.get(pair);
+    if (edge !== undefined) {
+      edge.weight += 1;
+      continue;
+    }
+    edges.set(pair, { source, target, weight: 1 });
+    for (const end of [from, to]) degree.set(end, (degree.get(end) ?? 0) + 1);
+  }
+  const names = new Map([...pages.map((page) => [page.id, page.name] as const), ...absent.map((m) => [m.to, m.name] as const)]);
+  const nodes = [...names]
+    .map(([id, name]) => ({ id, name, type: 'wiki_page', degree: degree.get(id) ?? 0, community_key: null }))
+    .sort((a, b) => b.degree - a.degree || a.name.localeCompare(b.name))
+    .slice(0, limit);
+  const shown = new Set(nodes.map((node) => node.id));
+  return { nodes, edges: [...edges.values()].filter((e) => shown.has(e.source) && shown.has(e.target)) };
+}
+
 export interface GraphRoutesDeps {
-  readonly graphStore: GraphStore;
+  readonly pages: WikiPagesReader;
   /** Looked up first, so an id outside the caller's workspace answers 404 like the other collection routes. */
   readonly collections: Pick<CollectionsRepository, 'get'>;
 }
@@ -79,18 +100,7 @@ export function registerGraphRoutes(app: OpenAPIHono, deps: GraphRoutesDeps): vo
     if ((await deps.collections.get(scope.workspaceId, scope.collectionId)) === undefined) {
       return c.json({ error: 'collection_not_found', id: scope.collectionId }, 404);
     }
-    const level = intParam(c.req.query('level'), 0, 100);
     const limit = intParam(c.req.query('limit'), 250, 2000);
-    const view = await deps.graphStore.listGraph(scope, { level, limit });
-    return c.json({
-      nodes: view.nodes.map((n) => ({
-        id: n.id,
-        name: n.name,
-        type: n.type,
-        degree: n.degree,
-        community_key: n.communityKey,
-      })),
-      edges: view.edges.map((e) => ({ source: e.source, target: e.target, weight: e.weight })),
-    });
+    return c.json(linkMap(await deps.pages.list(scope.workspaceId, scope.collectionId), limit));
   });
 }

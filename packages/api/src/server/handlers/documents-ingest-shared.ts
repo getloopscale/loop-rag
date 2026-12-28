@@ -16,9 +16,11 @@ import {
   resolveIngest,
   type DocumentVersionCreatedEmitter,
 } from '../ingest/resolve-ingest.js';
-import type { ChunksRepository } from '../store/chunks-store.js';
+import type { Originals } from '../originals/originals.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 import type { CreateDocumentInput, DocumentsRepository } from '../store/documents-store.js';
+import type { TrashRepository } from '../store/trash.js';
+import type { WikiPagesReader } from '../store/wiki-pages.js';
 import type { DnsResolver } from '../webhooks/url-safety.js';
 
 /**
@@ -50,8 +52,6 @@ export const MAX_FETCH_BYTES = Number(process.env['DOCUMENTS_MAX_FETCH_BYTES'] ?
 
 export interface DocumentsRoutesDeps {
   readonly repository: DocumentsRepository;
-  /** EC-2 (r4-api-documents-file-upload): needed for deleteByDocumentId before re-ingest. */
-  readonly chunksRepository?: ChunksRepository;
   /** Optional pg-boss queue. When absent, POST endpoints return 503. */
   readonly queue?: PgBoss;
   /** Test seam — production uses native fetch. */
@@ -64,6 +64,12 @@ export interface DocumentsRoutesDeps {
    * cache epoch (the corpus shrank → prior cached answers may be stale).
    * Fail-soft: a bump failure never blocks the delete. */
   readonly collectionsRepo?: CollectionsRepository;
+  /** Keeps the uploaded files (#423). Without it only their text is kept. */
+  readonly originals?: Originals | undefined;
+  /** Where a deleted wiki page goes (#345). Without it every deletion is final. */
+  readonly trash?: Pick<TrashRepository, 'deletePage'> | undefined;
+  /** The pages with their stored links. Without it the links are read from every text. */
+  readonly wikiPages?: WikiPagesReader | undefined;
   /** M11 ingest-robustness (ADR D3): emit a signed document.version_created
    * webhook after an external_id re-ingest bumps the version. Wired at the
    * composition root to the signed delivery enqueuer; absent in queue-less mode. */
@@ -159,15 +165,19 @@ export async function createOrReturnCached(
   queue: PgBoss | undefined,
   afterCreate?: (documentId: string) => Promise<void>,
   emitVersionCreated?: DocumentVersionCreatedEmitter,
-  chunksRepository?: ChunksRepository,
+  originals?: Originals,
 ): Promise<Response> {
   const outcome = await resolveIngest(
-    { repository, queue, chunksRepository, afterCreate, emitVersionCreated },
+    { repository, queue, afterCreate, emitVersionCreated },
     workspaceId,
     input,
   );
   switch (outcome.kind) {
     case 'cached':
+      // The same text was sent before, maybe when no storage was set.
+      if (input.original_id !== undefined && outcome.document.sha256_hash === input.sha256_hash) {
+        await originals?.attachIfNone(workspaceId, outcome.document.id, input.original_id);
+      }
       c.header('X-Idempotent', outcome.idempotentHeader);
       return c.json(outcome.document, 200);
     case 'version_bumped':

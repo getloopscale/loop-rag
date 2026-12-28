@@ -15,6 +15,7 @@
  * @see ADR D2 (Separate worker process via `packages/api/src/worker.ts`)
  * @see Unbreakable Rule 11 (DIP wrapper around concrete dep)
  */
+import type { Pool } from 'pg';
 import PgBoss from 'pg-boss';
 
 import { redactUri } from '../shared/redact-uri.js';
@@ -161,6 +162,8 @@ interface ResolveQueueDeps {
   readonly env: NodeJS.ProcessEnv;
   readonly warn: (msg: string) => void;
   readonly buildQueue?: (config: PgBoss.ConstructorOptions) => PgBoss;
+  /** The connections to use, instead of a pool of the queue's own. Whoever gives it closes it. */
+  readonly pool?: Pick<Pool, 'query'>;
 }
 
 /**
@@ -180,9 +183,11 @@ export function resolveQueue(deps: ResolveQueueDeps): PgBoss | undefined {
     return undefined;
   }
   const builder = deps.buildQueue ?? ((config) => new PgBoss(config));
+  const { pool } = deps;
   const queue = builder({
     connectionString: pgUri,
     application_name: 'looprag-api',
+    ...(pool === undefined ? {} : { db: { executeSql: (text: string, values: unknown[]) => pool.query(text, values) } }),
   });
   // #202: pg-boss owns a second pg.Pool and re-emits its errors on the PgBoss instance, so an
   // idle connection killed by a Postgres restart reaches here. Without a listener the emit

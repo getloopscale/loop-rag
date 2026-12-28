@@ -29,7 +29,7 @@ describe('ApiKeyAuthVerifier.resolvePrincipal', () => {
     const v = new ApiKeyAuthVerifier(
       lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', scopes: ['rag:read'], revoked: false }),
     );
-    await expect(v.resolvePrincipal(VALID_KEY)).resolves.toEqual({ workspaceId: 'ws_acme', userId: 'u1', role: 'admin', scopes: ['rag:read'] });
+    await expect(v.resolvePrincipal(VALID_KEY)).resolves.toEqual({ workspaceId: 'ws_acme', userId: 'u1', role: 'admin', scopes: ['rag:read'], keyId: 'k1' });
   });
 
   it('passes the record scopes through to the Principal (M10)', async () => {

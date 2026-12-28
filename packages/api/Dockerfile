@@ -105,11 +105,13 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # so invoke it directly and keep pnpm out of the shipped image entirely.
 # The same image runs the other roles by overriding the command, never the entrypoint:
 #   worker:  ["node_modules/.bin/tsx", "src/worker.ts"]
+#            It opens no port. Its health probe is the age of a file it writes every 10 seconds:
+#            find /tmp/looprag-worker.alive -mmin -1 | grep -q .
 #   migrate: ["node_modules/.bin/tsx", "src/migrate.ts"]  (init container, before both;
 #            reads LOOPRAG_MIGRATE_PG_URI — see README § Database roles and migrations)
 #   mcp:     ["node_modules/.bin/tsx", "src/mcp.ts", "--host", "0.0.0.0", "--port", "18093"]
-#            OAuth resource server (getloopscale/loop-runtime#477): LOOPMCP_RESOURCE + LOOPSCALE_OAUTH_ISSUER
-#            required, LOOPMCP_TLS_TERMINATED_UPSTREAM=true behind the gateway, same
+#            OAuth resource server (getloopscale/loop-runtime#477): LOOPRAG_MCP_RESOURCE + LOOPRAG_MCP_OAUTH_ISSUER
+#            required, LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM=true behind the gateway, same
 #            LOOPRAG_PG_URI (rag_app) as the API. Its health probe is
 #            GET /.well-known/oauth-protected-resource, not /v1/healthz.
 WORKDIR /app/packages/api

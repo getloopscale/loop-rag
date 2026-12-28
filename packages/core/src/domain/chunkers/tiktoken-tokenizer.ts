@@ -16,9 +16,9 @@
  * in `next.config.js`. See https://github.com/dqbd/tiktoken#bundler-setup.
  * Node 20+ server consumers work out-of-the-box.
  *
- * **Lifecycle (EC-7):** `dispose()` calls `tiktoken.Tiktoken.free()` to
- * release the WASM heap. Subsequent `encode`/`decode` calls throw
- * `ChunkerError`. `dispose()` itself is idempotent.
+ * **Lifecycle (EC-7):** after `dispose()`, `encode` and `decode` throw
+ * `ChunkerError`. `dispose()` itself is idempotent. It does not free the table of
+ * the encoding, which every tokenizer of the process shares.
  */
 
 import { get_encoding, encoding_for_model } from 'tiktoken';
@@ -34,12 +34,25 @@ export interface TiktokenTokenizerOptions {
   model?: string;
 }
 
+/**
+ * The table of each encoding, built once. Building one takes tens of milliseconds, and the worker
+ * makes two tokenizers for each document: that was most of the time it spent on a document.
+ */
+const tables = new Map<string, Tiktoken>();
+
+function tableOf(name: string, build: () => Tiktoken): Tiktoken {
+  const built = tables.get(name) ?? build();
+  tables.set(name, built);
+  return built;
+}
+
 export function createTiktokenTokenizer(
   opts: TiktokenTokenizerOptions = {},
 ): Tokenizer {
-  const enc: Tiktoken = opts.model
-    ? encoding_for_model(opts.model as Parameters<typeof encoding_for_model>[0])
-    : get_encoding(opts.encoding ?? 'cl100k_base');
+  const { model, encoding = 'cl100k_base' } = opts;
+  const enc = model
+    ? tableOf(`model ${model}`, () => encoding_for_model(model as Parameters<typeof encoding_for_model>[0]))
+    : tableOf(encoding, () => get_encoding(encoding));
   let disposed = false;
 
   const ensureLive = (method: 'encode' | 'decode'): void => {
@@ -59,9 +72,7 @@ export function createTiktokenTokenizer(
       return new TextDecoder().decode(bytes);
     },
     dispose(): void {
-      if (disposed) return;
       disposed = true;
-      enc.free();
     },
   };
 }

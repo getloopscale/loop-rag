@@ -173,12 +173,15 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       get: vi.fn(),
       create: vi.fn(),
       list: vi.fn(),
+      listPage: vi.fn(),
+      count: vi.fn(),
       update: vi.fn(),
       updateIfUnchanged: vi.fn(),
       delete: vi.fn(),
       checkContentHash: vi.fn(),
       checkIdempotencyKey: vi.fn(),
       deleteAtomic: vi.fn(),
+      hasLiveJob: vi.fn(),
       checkExternalId: vi.fn(),
       updateWithVersionBump: vi.fn(),
     }));
@@ -247,12 +250,15 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       get: vi.fn(),
       create: vi.fn(),
       list: vi.fn(),
+      listPage: vi.fn(),
+      count: vi.fn(),
       update: vi.fn(),
       updateIfUnchanged: vi.fn(),
       delete: vi.fn(),
       checkContentHash: vi.fn(),
       checkIdempotencyKey: vi.fn(),
       deleteAtomic: vi.fn(),
+      hasLiveJob: vi.fn(),
       checkExternalId: vi.fn(),
       updateWithVersionBump: vi.fn(),
     }));
@@ -279,11 +285,11 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
 
     // exit MUST NOT have fired
     expect(exit).not.toHaveBeenCalled();
-    // queue.start once; queue.work THREE times — the ingest consumer, (M16) the
+    // queue.start once; queue.work SIX times — the four loops of the ingest consumer, (M16) the
     // connector-sync consumer, which now ALWAYS wires (the `web` provider needs
     // neither a vault nor OAuth env), and (#243) the webhook delivery consumer.
     await vi.waitFor(() => expect(queue.start).toHaveBeenCalledOnce()); // idem #187
-    expect(queue.work).toHaveBeenCalledTimes(3);
+    expect(queue.work).toHaveBeenCalledTimes(6);
     expect(createDocsRepo).toHaveBeenCalledWith(pool);
     expect(createCheckpointsRepo).toHaveBeenCalledWith(pool);
     expect(logFns.info).toHaveBeenCalledWith(
@@ -467,12 +473,15 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
         get: vi.fn(),
         create: vi.fn(),
         list: vi.fn(),
+        listPage: vi.fn(),
+        count: vi.fn(),
         update: vi.fn(),
         updateIfUnchanged: vi.fn(),
         delete: vi.fn(),
         checkContentHash: vi.fn(),
         checkIdempotencyKey: vi.fn(),
         deleteAtomic: vi.fn(),
+        hasLiveJob: vi.fn(),
         checkExternalId: vi.fn(),
         updateWithVersionBump: vi.fn(),
       })),

@@ -166,17 +166,24 @@ describeIntegration('retrieval — POST /retrievals (T2.4)', () => {
     expect(parsed.rerank).toBe(true);
   });
 
-  it('EC-12: HNSW index is used when seqscan is disabled', async () => {
+  it('EC-12: the vector index answers the search in order', async () => {
     await setupCorpus('rsearch8', Array.from({ length: 10 }, (_, i) => ({ text: `t${i}` })));
-    const pool = await getPool();
-    await pool.query("SET enable_seqscan = off");
-    const r = await pool.query(
-      `EXPLAIN (FORMAT JSON) SELECT id FROM embeddings ORDER BY vector <=> $1 LIMIT 3`,
-      [vectorToSql(stubEmbed('q'))],
-    );
-    const plan = JSON.stringify(r.rows[0]['QUERY PLAN']);
-    expect(plan).toMatch(/embeddings_vector_hnsw|Index Scan/i);
-    await pool.query("SET enable_seqscan = on");
+    const client = await (await getPool()).connect();
+    try {
+      // Without a sort, only an index that reads the nearest first can answer. A small table can
+      // also be read through another index and sorted, and which one wins depends on its statistics.
+      await client.query('BEGIN');
+      await client.query('SET LOCAL enable_seqscan = off');
+      await client.query('SET LOCAL enable_sort = off');
+      const r = await client.query(
+        `EXPLAIN (FORMAT JSON) SELECT chunk_id FROM passage_vectors WHERE in_index AND workspace_id = 'default' ORDER BY vector <=> $1::halfvec(1536) LIMIT 3`,
+        [vectorToSql(stubEmbed('q'))],
+      );
+      expect(JSON.stringify(r.rows[0]['QUERY PLAN'])).toMatch(/passage_vectors_p\d+_vector_idx/);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   });
 
   it('EC-19: $in with empty array returns 0 results', async () => {

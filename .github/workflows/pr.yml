@@ -11,6 +11,7 @@
 #   package    the affected packages, with the same `lint`, `typecheck` and `test` scripts ci.yml
 #              runs, in up to three jobs: looprag-api's static checks, looprag-api's suite, and
 #              the other packages together
+#   isolation  the image, the worker and PostgreSQL on their own, through one whole journey
 #
 # Until 2026-12-15 every package had two jobs and looprag-api's suite three shards, next to four
 # jobs for the checks and the gate. Each job is billed as whole minutes and spends about 40 s on
@@ -82,6 +83,10 @@ jobs:
       - name: Publication hygiene (no host IP or workstation path)
         if: ${{ !cancelled() }}
         run: bash scripts/check-publish-hygiene.sh
+      # No image, workflow, action or package of another LoopScale module (#421).
+      - name: Isolation (nothing from other modules)
+        if: ${{ !cancelled() }}
+        run: .github/scripts/check_isolation.py
       # Same image digest as actionlint.yml, which keeps running on push to develop and main.
       - name: actionlint (workflows + shellcheck of run blocks)
         if: ${{ !cancelled() && steps.affected.outputs.workflows == 'true' }}
@@ -152,9 +157,25 @@ jobs:
           read -ra packages <<< "$PACKAGES"
           scripts/run-in-packages.sh test "${packages[@]}"
 
+  # The image, its worker and PostgreSQL start from nothing on a network with no way out, and one
+  # customer goes from creating a key to opening a cited passage. The model provider is
+  # dev/isolation/model-provider.mjs here, and the real one at night (integration.yml).
+  isolation:
+    name: "isolation: LoopRag alone"
+    needs: checks
+    if: ${{ !cancelled() && needs.checks.outputs.any == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Build, start and walk through the product
+        run: dev/isolation/run.sh
+
   gate:
     name: PR gate
-    needs: [checks, package]
+    needs: [checks, package, isolation]
     if: ${{ always() }}
     # One vCPU at a third of the price: this job only reads the results of the others.
     runs-on: ubuntu-slim

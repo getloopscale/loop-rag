@@ -25,27 +25,43 @@
  * @see T3.1 documents-store.ts (interface + in-memory sibling)
  */
 import { createId } from '@paralleldrive/cuid2';
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/node-postgres';
-import { collections, documents, type DocumentRow } from 'looprag-core/vectorstore';
+import { and, asc, count, eq, getTableColumns, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { parseWikilinks } from 'looprag-core/pipeline';
+import {
+  collections,
+  document_contents as contents,
+  documents,
+  original_files as originals,
+  type DocumentRow,
+} from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import { assertTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
+import { HAS_LIVE_JOB_SQL } from '../queue/ingest-recovery.js';
 
+import { TEXT_METADATA_KEYS } from './document-metadata.js';
 import {
   CollectionNotFoundError,
   isExpectedState,
   nextMetadata,
+  toDocumentPage,
   type CreateDocumentInput,
   type Document,
   type DocumentsRepository,
   type ExpectedDocumentState,
   type ListDocumentsOptions,
+  type TransactionSql,
   type UpdateDocumentInput,
   type UpdateIfUnchangedOutcome,
 } from './documents-store.js';
+import { continuesEdit, type Author } from './page-versions.js';
+import { type Limits, limitsFromEnv, withinLimits } from './workspace-usage.js';
 
 const ID_PREFIX = 'doc_';
+
+/** The keys a list leaves out, as the text[] the jsonb `-` operator takes. */
+const TEXT_KEYS_SQL = `ARRAY[${TEXT_METADATA_KEYS.map((key) => `'${key}'`).join(', ')}]`;
 
 /**
  * Convert a Drizzle row to the minimal-slice Document shape. Status is cast
@@ -54,7 +70,17 @@ const ID_PREFIX = 'doc_';
  * T2.4 followup note; api-side superset is intentional per EC-3
  * absorption).
  */
-export function _mapRow(row: DocumentRow): Document {
+export function _mapRow(row: DocumentRow, text?: DocumentText | null): Document {
+  // The text and the job id are leaving `metadata`, and a document still shows them there. This
+  // release writes them to both places, for the release before it (#343). The job id of the column
+  // counts only once the next release has taken the text out: the previous one clears the id in
+  // `metadata` alone, and the column would bring back the job that was replaced.
+  const metadata: Record<string, unknown> = { ...(row.metadata as Record<string, unknown> | null) };
+  if (row.ingest_job_id !== null && !('raw_content' in metadata)) metadata['job_id'] ??= row.ingest_job_id;
+  if (text !== undefined && text !== null) {
+    metadata['raw_content'] = text.content;
+    if (text.loaded_chunks !== null) metadata['loaded_chunks'] = text.loaded_chunks;
+  }
   return {
     id: row.id,
     workspace_id: row.workspace_id,
@@ -67,17 +93,238 @@ export function _mapRow(row: DocumentRow): Document {
     idempotency_key: row.idempotency_key,
     external_id: row.external_id,
     version: row.version,
-    metadata: (row.metadata as Record<string, unknown> | null) ?? {},
+    metadata,
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
   };
 }
 
-export function createPostgresDocumentsRepository(pool: Pool): DocumentsRepository {
+interface DocumentText {
+  readonly content: string;
+  readonly loaded_chunks: string | null;
+}
+
+/** The text of the version the document is at, and never of an earlier one. */
+const CURRENT_TEXT = and(
+  eq(contents.workspace_id, documents.workspace_id),
+  eq(contents.document_id, documents.id),
+  eq(contents.version, documents.version),
+);
+
+/** Not in the trash (#345). Every read but the one of the trash has it. */
+const LIVE = isNull(documents.deleted_at);
+
+const jobIdOf = (metadata: Readonly<Record<string, unknown>>): string | null =>
+  typeof metadata['job_id'] === 'string' ? metadata['job_id'] : null;
+
+interface TextWrite {
+  /** The document before the write. Absent when the write creates it. */
+  readonly previous?: Document;
+  readonly author?: Author | undefined;
+  readonly separate_version?: boolean | undefined;
+  readonly original_id?: string | undefined;
+}
+
+/** Gives the document the file its new text came from, and lets go of the one it had. */
+async function replaceOriginal(
+  tx: Pick<NodePgDatabase, 'update'>,
+  row: DocumentRow,
+  originalId: string | undefined,
+): Promise<void> {
+  const ofWorkspace = eq(originals.workspace_id, row.workspace_id);
+  if (row.version > 1) {
+    await tx
+      .update(originals)
+      .set({ document_id: null })
+      .where(
+        and(ofWorkspace, eq(originals.document_id, row.id), originalId === undefined ? undefined : ne(originals.id, originalId)),
+      );
+  }
+  if (originalId === undefined) return;
+  const { rowCount } = await tx
+    .update(originals)
+    .set({ document_id: row.id, attached_at: new Date() })
+    .where(
+      and(ofWorkspace, eq(originals.id, originalId), or(isNull(originals.document_id), eq(originals.document_id, row.id))),
+    );
+  if (rowCount !== 1) throw new Error(`the uploaded file ${originalId} is gone: the upload took too long`);
+}
+
+/**
+ * Stores the text `metadata` carries as the text of the version `row` is at. A wiki page keeps the
+ * versions before it. Any other document keeps only this one.
+ */
+async function writeText(
+  tx: Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>,
+  row: DocumentRow,
+  metadata: Readonly<Record<string, unknown>>,
+  { previous, author, separate_version: separate = false, original_id: originalId }: TextWrite,
+): Promise<void> {
+  if (row.source_type !== 'wiki' && previous?.version !== row.version) await replaceOriginal(tx, row, originalId);
+  const ofDocument = and(eq(contents.workspace_id, row.workspace_id), eq(contents.document_id, row.id));
+  const content = metadata['raw_content'];
+  if (typeof content !== 'string') {
+    await tx.delete(contents).where(ofDocument);
+    return;
+  }
+  const loadedChunks = metadata['loaded_chunks'];
+  const text = { content, loaded_chunks: typeof loadedChunks === 'string' ? loadedChunks : null };
+  const key = { workspace_id: row.workspace_id, document_id: row.id };
+  const target = [contents.workspace_id, contents.document_id, contents.version];
+  if (row.source_type !== 'wiki') {
+    await tx
+      .insert(contents)
+      .values({ ...key, version: row.version, ...text })
+      .onConflictDoUpdate({ target, set: text });
+    await tx.delete(contents).where(and(ofDocument, ne(contents.version, row.version)));
+    return;
+  }
+
+  let editingSince: Date | null = null;
+  if (previous !== undefined && previous.version !== row.version) {
+    const ofPrevious = and(ofDocument, eq(contents.version, previous.version));
+    const [run] = await tx
+      .select({
+        author_kind: contents.author_kind,
+        author_id: contents.author_id,
+        editing_since: contents.editing_since,
+      })
+      .from(contents)
+      .where(ofPrevious);
+    if (run === undefined) await keepUnrecordedVersion(tx, previous);
+    const continued =
+      run !== undefined &&
+      continuesEdit({ author: toAuthor(run), editing_since: run.editing_since }, author ?? null, row.updated_at);
+    if (continued && !separate) await tx.delete(contents).where(ofPrevious);
+    if (!separate) editingSince = continued ? run.editing_since : row.updated_at;
+  }
+  const pageText = { ...text, links: parseWikilinks(content) };
+  const version = {
+    ...pageText,
+    name: row.name,
+    okf: metadata['okf'] ?? null,
+    author_kind: author?.kind ?? null,
+    author_id: author?.id ?? null,
+    editing_since: editingSince,
+  };
+  await tx
+    .insert(contents)
+    .values({ ...key, version: row.version, ...version })
+    .onConflictDoUpdate({ target, set: previous?.version === row.version ? pageText : version });
+}
+
+const toAuthor = (row: { author_kind: string | null; author_id: string | null }): Author | null =>
+  row.author_kind === null || row.author_id === null
+    ? null
+    : { kind: row.author_kind as Author['kind'], id: row.author_id };
+
+/** The text a page had before it was edited for the first time on this release: only `metadata` has it. */
+async function keepUnrecordedVersion(tx: Pick<NodePgDatabase, 'insert'>, page: Document): Promise<void> {
+  const content = page.metadata['raw_content'];
+  if (typeof content !== 'string') return;
+  await tx.insert(contents).values({
+    workspace_id: page.workspace_id,
+    document_id: page.id,
+    version: page.version,
+    content,
+    name: page.name,
+    okf: page.metadata['okf'] ?? null,
+    created_at: new Date(page.updated_at),
+  });
+}
+
+export function createPostgresDocumentsRepository(
+  pool: Pool,
+  limits: Limits = limitsFromEnv(process.env),
+): DocumentsRepository {
   const db = drizzle(pool);
 
+  /** A transaction that also takes the queries of the queue, and holds the write to the limits of the workspace. */
+  const inTransaction = async <T>(
+    workspaceId: string,
+    work: (tx: Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>, sql: TransactionSql) => Promise<T>,
+  ): Promise<T> => {
+    const client = await pool.connect();
+    try {
+      return await drizzle(client).transaction((tx) =>
+        withinLimits(
+          (text, values) => client.query<Record<string, unknown>>(text, values),
+          workspaceId,
+          limits,
+          () => work(tx, { executeSql: (text, values) => client.query<Record<string, unknown>>(text, values) }),
+        ),
+      );
+    } finally {
+      client.release();
+    }
+  };
+
+  /** The first document `where` finds, with its text. */
+  const findOne = async (where: SQL | undefined): Promise<Document | undefined> => {
+    const [found] = await db.select().from(documents).leftJoin(contents, CURRENT_TEXT).where(and(LIVE, where)).limit(1);
+    return found === undefined ? undefined : _mapRow(found.documents, found.document_contents);
+  };
+
+  /**
+   * The document as it is once the row is locked. The text comes in a second query: in the same one,
+   * a wait for the lock would pair the new row with the text of the snapshot from before the wait.
+   */
+  const lockOne = async (
+    tx: Pick<NodePgDatabase, 'select'>,
+    workspaceId: string,
+    id: string,
+  ): Promise<Document | undefined> => {
+    const [row] = await tx
+      .select()
+      .from(documents)
+      .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId), LIVE))
+      .for('update')
+      .limit(1);
+    if (row === undefined) return undefined;
+    const [text] = await tx
+      .select()
+      .from(contents)
+      .where(
+        and(eq(contents.workspace_id, workspaceId), eq(contents.document_id, id), eq(contents.version, row.version)),
+      )
+      .limit(1);
+    return _mapRow(row, text);
+  };
+
+  const applyUpdate = async (
+    tx: Pick<NodePgDatabase, 'select' | 'update' | 'insert' | 'delete'>,
+    existing: Document,
+    input: UpdateDocumentInput,
+  ): Promise<Document | undefined> => {
+    const metadata = nextMetadata(existing.metadata, input);
+    const [updated] = await tx
+      .update(documents)
+      .set({
+        name: input.name ?? existing.name,
+        status: input.status ?? existing.status,
+        source_uri: input.source_uri === undefined ? existing.source_uri : input.source_uri,
+        metadata,
+        ingest_job_id: jobIdOf(metadata),
+        version: input.bump_version === true ? existing.version + 1 : existing.version,
+        updated_at: new Date(),
+      })
+      .where(and(eq(documents.id, existing.id), eq(documents.workspace_id, existing.workspace_id)))
+      .returning();
+    if (updated === undefined) return undefined;
+    // Only these two can change the text. A change of status leaves it where it is.
+    if (input.metadata !== undefined || input.bump_version === true) {
+      await writeText(tx, updated, metadata, {
+        previous: existing,
+        author: input.author,
+        separate_version: input.separate_version,
+        original_id: input.original_id,
+      });
+    }
+    return _mapRow(updated);
+  };
+
   return {
-    async create(workspaceId: string, input: CreateDocumentInput): Promise<Document> {
+    async create(workspaceId, input, enqueue) {
       // F-db-7 absorbed: 9 fields explicitly supplied; 6 fields fall to
       // DB defaults intentionally (minimal-slice Document shape does not
       // surface them):
@@ -98,51 +345,66 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // surface them via CreateDocumentInput at that point.
       // Checked before the INSERT: a unique violation is raised ahead of the foreign key, and
       // it would tell the caller that another workspace already holds this text (#341).
-      const owned = await db
-        .select({ id: collections.id })
-        .from(collections)
-        .where(and(eq(collections.id, input.collection_id), eq(collections.workspace_id, workspaceId)))
-        .limit(1);
-      if (owned.length === 0) throw new CollectionNotFoundError(input.collection_id);
-
+      // The lock keeps the collection out of the trash until the document is in it, so that they go together.
       const id = `${ID_PREFIX}${createId()}`;
-      const [row] = await db
-        .insert(documents)
-        .values({
-          id,
-          // r4-api-workspace-isolation: stamp the owning workspace from the
-          // Principal — never from the request body.
-          workspace_id: workspaceId,
-          collection_id: input.collection_id,
-          status: 'pending',
-          name: input.name,
-          source_type: input.source_type,
-          source_uri: input.source_uri ?? null,
-          sha256_hash: input.sha256_hash,
-          idempotency_key: input.idempotency_key ?? null,
-          // M11 ingest-robustness: external_id is no longer dropped at this
-          // boundary — it is the caller's stable document identity that drives
-          // the re-ingest path. `version` falls to the DB default (1).
-          external_id: input.external_id ?? null,
-          // Issue #117: persist the corpus byte length so M7 scale reports it.
-          size_bytes: input.size_bytes ?? null,
-          metadata: input.metadata ?? {},
-        })
-        .returning();
-      if (row === undefined) {
-        throw new Error('PostgresDocumentsRepository.create: INSERT returned no row');
-      }
-      return _mapRow(row);
+      return inTransaction(workspaceId, async (tx, transactionSql) => {
+        const owned = await tx
+          .select({ id: collections.id })
+          .from(collections)
+          .where(
+            and(
+              eq(collections.id, input.collection_id),
+              eq(collections.workspace_id, workspaceId),
+              isNull(collections.deleted_at),
+            ),
+          )
+          .for('share')
+          .limit(1);
+        if (owned.length === 0) throw new CollectionNotFoundError(input.collection_id);
+        const jobId = (await enqueue?.(id, transactionSql)) ?? null;
+        const metadata = { ...input.metadata, ...(jobId === null ? {} : { job_id: jobId }) };
+        const [row] = await tx
+          .insert(documents)
+          .values({
+            id,
+            // r4-api-workspace-isolation: stamp the owning workspace from the
+            // Principal — never from the request body.
+            workspace_id: workspaceId,
+            collection_id: input.collection_id,
+            status: 'pending',
+            name: input.name,
+            source_type: input.source_type,
+            source_uri: input.source_uri ?? null,
+            sha256_hash: input.sha256_hash,
+            idempotency_key: input.idempotency_key ?? null,
+            // M11 ingest-robustness: external_id is no longer dropped at this
+            // boundary — it is the caller's stable document identity that drives
+            // the re-ingest path. `version` falls to the DB default (1).
+            external_id: input.external_id ?? null,
+            // Issue #117: persist the corpus byte length so M7 scale reports it.
+            size_bytes: input.size_bytes ?? null,
+            metadata,
+            ingest_job_id: jobIdOf(metadata),
+          })
+          .returning();
+        if (row === undefined) {
+          throw new Error('PostgresDocumentsRepository.create: INSERT returned no row');
+        }
+        await writeText(tx, row, metadata, { author: input.author, original_id: input.original_id });
+        return _mapRow(row);
+      });
     },
 
     async get(workspaceId: string, id: string): Promise<Document | undefined> {
-      const rows = await db
-        .select()
-        .from(documents)
-        .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
-        .limit(1);
-      const row = rows[0];
-      return row === undefined ? undefined : _mapRow(row);
+      return findOne(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)));
+    },
+
+    async hasLiveJob(workspaceId, id) {
+      const { rowCount } = await pool.query(
+        `SELECT 1 FROM documents d WHERE d.workspace_id = $1 AND d.id = $2 AND ${HAS_LIVE_JOB_SQL}`,
+        [workspaceId, id],
+      );
+      return (rowCount ?? 0) > 0;
     },
 
     async list(workspaceId: string, opts?: ListDocumentsOptions): Promise<Document[]> {
@@ -156,9 +418,53 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       const rows = await db
         .select()
         .from(documents)
-        .where(where)
+        .leftJoin(contents, CURRENT_TEXT)
+        .where(and(LIVE, where))
         .orderBy(asc(documents.created_at));
-      return rows.map(_mapRow);
+      return rows.map((row) => _mapRow(row.documents, row.document_contents));
+    },
+
+    async listPage(workspaceId, opts) {
+      // In microseconds: a cursor cut to the milliseconds of a Date would skip or repeat rows.
+      const createdAt = sql<string>`to_char(${documents.created_at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+      const conditions: SQL[] = [LIVE, eq(documents.workspace_id, workspaceId)];
+      if (opts.collection_id !== undefined) conditions.push(eq(documents.collection_id, opts.collection_id));
+      if (opts.source_type !== undefined) conditions.push(eq(documents.source_type, opts.source_type));
+      if (opts.name !== undefined) conditions.push(eq(documents.name, opts.name));
+      if (opts.after !== undefined) {
+        conditions.push(
+          sql`(${documents.created_at}, ${documents.id}) > (${opts.after.created_at}::timestamptz, ${opts.after.id})`,
+        );
+      }
+      const rows = await db
+        .select({
+          ...getTableColumns(documents),
+          metadata: sql<unknown>`${documents.metadata} - ${sql.raw(TEXT_KEYS_SQL)}`,
+          created_at_text: createdAt,
+        })
+        .from(documents)
+        .where(and(...conditions))
+        .orderBy(asc(documents.created_at), asc(documents.id))
+        .limit(opts.limit + 1)
+        .offset(opts.after === undefined ? (opts.offset ?? 0) : 0);
+      return toDocumentPage(
+        rows.map(({ created_at_text, ...row }) => ({ document: _mapRow(row), created_at: created_at_text })),
+        opts.limit,
+      );
+    },
+
+    async count(workspaceId, opts) {
+      const [row] = await db
+        .select({ n: count() })
+        .from(documents)
+        .where(
+          and(
+            LIVE,
+            eq(documents.workspace_id, workspaceId),
+            opts?.collection_id === undefined ? undefined : eq(documents.collection_id, opts.collection_id),
+          ),
+        );
+      return row?.n ?? 0;
     },
 
     async update(
@@ -170,37 +476,14 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // mirrors collections-store-pg pattern. Status transitions validated
       // via assertTransition before the UPDATE fires.
       return db.transaction(async (tx) => {
-        const existing = await tx
-          .select()
-          .from(documents)
-          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
-          .for('update')
-          .limit(1);
-        const existingRow = existing[0];
-        if (existingRow === undefined) return undefined;
+        const existing = await lockOne(tx, workspaceId, id);
+        if (existing === undefined) return undefined;
 
         if (input.status !== undefined) {
-          assertTransition(
-            existingRow.status as DocumentStatus,
-            input.status,
-            'PostgresDocumentsRepository.update',
-          );
+          assertTransition(existing.status, input.status, 'PostgresDocumentsRepository.update');
         }
 
-        const [updated] = await tx
-          .update(documents)
-          .set({
-            name: input.name ?? existingRow.name,
-            status: input.status ?? (existingRow.status as DocumentStatus),
-            source_uri:
-              input.source_uri === undefined ? existingRow.source_uri : input.source_uri,
-            metadata: nextMetadata(existingRow.metadata as Record<string, unknown>, input),
-            version: input.bump_version === true ? existingRow.version + 1 : existingRow.version,
-            updated_at: new Date(),
-          })
-          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
-          .returning();
-        return updated === undefined ? undefined : _mapRow(updated);
+        return applyUpdate(tx, existing, input);
       });
     },
 
@@ -216,44 +499,20 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // state and returns `conflict` instead of clobbering. The write
       // never spans the multi-second URL fetch: the caller fetches FIRST, then
       // calls this with the state it observed pre-fetch.
-      return db.transaction(async (tx) => {
-        const existing = await tx
-          .select()
-          .from(documents)
-          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
-          .for('update')
-          .limit(1);
-        const existingRow = existing[0];
-        if (existingRow === undefined) return { outcome: 'not_found' };
-
-        if (!isExpectedState(_mapRow(existingRow), expected)) {
-          return { outcome: 'conflict' };
-        }
+      const write = async (tx: Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>): Promise<UpdateIfUnchangedOutcome> => {
+        const existing = await lockOne(tx, workspaceId, id);
+        if (existing === undefined) return { outcome: 'not_found' };
+        if (!isExpectedState(existing, expected)) return { outcome: 'conflict' };
 
         if (input.status !== undefined) {
-          assertTransition(
-            existingRow.status as DocumentStatus,
-            input.status,
-            'PostgresDocumentsRepository.updateIfUnchanged',
-          );
+          assertTransition(existing.status, input.status, 'PostgresDocumentsRepository.updateIfUnchanged');
         }
 
-        const [updated] = await tx
-          .update(documents)
-          .set({
-            name: input.name ?? existingRow.name,
-            status: input.status ?? (existingRow.status as DocumentStatus),
-            source_uri:
-              input.source_uri === undefined ? existingRow.source_uri : input.source_uri,
-            metadata: nextMetadata(existingRow.metadata as Record<string, unknown>, input),
-            version: input.bump_version === true ? existingRow.version + 1 : existingRow.version,
-            updated_at: new Date(),
-          })
-          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
-          .returning();
-        if (updated === undefined) return { outcome: 'conflict' };
-        return { outcome: 'updated', document: _mapRow(updated) };
-      });
+        const updated = await applyUpdate(tx, existing, input);
+        return updated === undefined ? { outcome: 'conflict' } : { outcome: 'updated', document: updated };
+      };
+      // Only a new text can store more. The changes of status are many, and are not checked.
+      return input.bump_version === true ? inTransaction(workspaceId, write) : db.transaction(write);
     },
 
     async delete(workspaceId: string, id: string): Promise<boolean> {
@@ -304,29 +563,23 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // Sentinel '' MUST NOT match (mirrors partial unique idx semantics
       // from T1.2: documents_collection_sha256_unique WHERE sha256_hash != '').
       if (sha256_hash === '') return undefined;
-      const rows = await db
-        .select()
-        .from(documents)
-        .where(
-          and(
-            eq(documents.workspace_id, workspaceId),
-            eq(documents.collection_id, collection_id),
-            eq(documents.sha256_hash, sha256_hash),
-            // A wiki page is identified by its id, never by its text (#339).
-            ne(documents.source_type, 'wiki'),
-            // F-db-6 absorbed: belt-and-suspenders alongside the early
-            // return above. The `ne(...)` documents the contract with the
-            // partial unique idx `WHERE sha256_hash != ''` at the SQL
-            // layer; Postgres planner collapses `eq(x,$1) AND ne(x,'')`
-            // to `eq` when $1 != '' so the runtime cost is zero. Keeps
-            // the safety even if a future caller bypasses the early
-            // return by composing `eq+and` directly.
-            ne(documents.sha256_hash, ''),
-          ),
-        )
-        .limit(1);
-      const row = rows[0];
-      return row === undefined ? undefined : _mapRow(row);
+      return findOne(
+        and(
+          eq(documents.workspace_id, workspaceId),
+          eq(documents.collection_id, collection_id),
+          eq(documents.sha256_hash, sha256_hash),
+          // A wiki page is identified by its id, never by its text (#339).
+          ne(documents.source_type, 'wiki'),
+          // F-db-6 absorbed: belt-and-suspenders alongside the early
+          // return above. The `ne(...)` documents the contract with the
+          // partial unique idx `WHERE sha256_hash != ''` at the SQL
+          // layer; Postgres planner collapses `eq(x,$1) AND ne(x,'')`
+          // to `eq` when $1 != '' so the runtime cost is zero. Keeps
+          // the safety even if a future caller bypasses the early
+          // return by composing `eq+and` directly.
+          ne(documents.sha256_hash, ''),
+        ),
+      );
     },
 
     async checkIdempotencyKey(
@@ -340,19 +593,13 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // a sentinel here — caller passes empty string only when key is
       // structurally invalid (cheap fail-fast).
       if (idempotency_key === '') return undefined;
-      const rows = await db
-        .select()
-        .from(documents)
-        .where(
-          and(
-            eq(documents.workspace_id, workspaceId),
-            eq(documents.collection_id, collection_id),
-            eq(documents.idempotency_key, idempotency_key),
-          ),
-        )
-        .limit(1);
-      const row = rows[0];
-      return row === undefined ? undefined : _mapRow(row);
+      return findOne(
+        and(
+          eq(documents.workspace_id, workspaceId),
+          eq(documents.collection_id, collection_id),
+          eq(documents.idempotency_key, idempotency_key),
+        ),
+      );
     },
 
     async checkExternalId(
@@ -365,19 +612,13 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // WHERE external_id IS NOT NULL. Empty string is a structural fail-fast
       // sentinel (never a real external_id), so it MUST NOT match.
       if (external_id === '') return undefined;
-      const rows = await db
-        .select()
-        .from(documents)
-        .where(
-          and(
-            eq(documents.workspace_id, workspaceId),
-            eq(documents.collection_id, collection_id),
-            eq(documents.external_id, external_id),
-          ),
-        )
-        .limit(1);
-      const row = rows[0];
-      return row === undefined ? undefined : _mapRow(row);
+      return findOne(
+        and(
+          eq(documents.workspace_id, workspaceId),
+          eq(documents.collection_id, collection_id),
+          eq(documents.external_id, external_id),
+        ),
+      );
     },
 
     async updateWithVersionBump(
@@ -390,15 +631,10 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // re-ingests on the same row (mirrors `update`); the counter is bumped
       // via `version + 1` so a lost update cannot skip a revision. Status resets
       // to 'pending' so the worker re-processes the new content.
-      return db.transaction(async (tx) => {
-        const existing = await tx
-          .select()
-          .from(documents)
-          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
-          .for('update')
-          .limit(1);
-        const existingRow = existing[0];
-        if (existingRow === undefined) return undefined;
+      return inTransaction(workspaceId, async (tx) => {
+        const existing = await lockOne(tx, workspaceId, id);
+        if (existing === undefined) return undefined;
+        const metadata = input.metadata ?? existing.metadata;
 
         const [updated] = await tx
           .update(documents)
@@ -409,14 +645,17 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
             sha256_hash: input.sha256_hash,
             // Issue #117: a re-ingest with new content updates the corpus byte length.
             size_bytes: input.size_bytes ?? null,
-            metadata: input.metadata ?? (existingRow.metadata as Record<string, unknown>),
+            metadata,
+            ingest_job_id: jobIdOf(metadata),
             status: 'pending',
             version: sql`${documents.version} + 1`,
             updated_at: new Date(),
           })
           .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
           .returning();
-        return updated === undefined ? undefined : _mapRow(updated);
+        if (updated === undefined) return undefined;
+        await writeText(tx, updated, metadata, { previous: existing, author: input.author, original_id: input.original_id });
+        return _mapRow(updated);
       });
     },
   };

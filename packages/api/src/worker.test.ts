@@ -43,6 +43,8 @@ function makeRepos() {
     create: vi.fn<DocumentsRepository['create']>(),
     get: vi.fn<DocumentsRepository['get']>(),
     list: vi.fn<DocumentsRepository['list']>(),
+    listPage: vi.fn<DocumentsRepository['listPage']>(),
+    count: vi.fn<DocumentsRepository['count']>(),
     update: vi.fn<DocumentsRepository['update']>(() => Promise.resolve(makeDoc())),
     updateIfUnchanged: vi.fn<DocumentsRepository['updateIfUnchanged']>(() =>
       Promise.resolve({ outcome: 'updated', document: makeDoc() }),
@@ -51,6 +53,7 @@ function makeRepos() {
     checkContentHash: vi.fn<DocumentsRepository['checkContentHash']>(),
     checkIdempotencyKey: vi.fn<DocumentsRepository['checkIdempotencyKey']>(),
     deleteAtomic: vi.fn<DocumentsRepository['deleteAtomic']>(),
+    hasLiveJob: vi.fn<DocumentsRepository['hasLiveJob']>(),
     checkExternalId: vi.fn<DocumentsRepository['checkExternalId']>(),
     updateWithVersionBump: vi.fn<DocumentsRepository['updateWithVersionBump']>(),
   };
@@ -95,7 +98,7 @@ describe('setupWorker', () => {
     expect(work).toHaveBeenCalledOnce();
     const [jobName, opts, registered] = work.mock.calls[0]!;
     expect(jobName).toBe('ingest_document');
-    expect(opts).toEqual({ batchSize: 1 }); // default sequential batchSize
+    expect(opts).toEqual({ batchSize: 1, pollingIntervalSeconds: 0.5 }); // default sequential batchSize
     // Verify batch adapter wraps single handler — invoking the registered
     // batch handler with a 2-job array calls singleHandler twice in order.
     await registered([
@@ -135,7 +138,7 @@ describe('setupWorker', () => {
     });
 
     const [, opts, registered] = work.mock.calls[0]!;
-    expect(opts).toEqual({ batchSize: 2 });
+    expect(opts).toEqual({ batchSize: 2, pollingIntervalSeconds: 0.5 });
     await registered([
       { id: 'job-a', data: { doc_id: 'doc_1', workspace_id: 'default' } },
       { id: 'job-b', data: { doc_id: 'doc_2', workspace_id: 'default' } },
@@ -230,7 +233,11 @@ describe('setupWorker webhook background work (#243)', () => {
         order.push('queue.stop');
       }),
     } as unknown as PgBoss;
-    const pool = { end: vi.fn(async () => undefined) } as unknown as Pool;
+    const pool = {
+      end: vi.fn(async () => {
+        order.push('pool.end');
+      }),
+    } as unknown as Pool;
     const startWebhooks = vi.fn(async () => {
       order.push('webhooks.start');
       return { stop: () => order.push('reconciler.stop') };
@@ -246,10 +253,22 @@ describe('setupWorker webhook background work (#243)', () => {
         captured = opts;
       },
       startWebhooks,
+      startHeartbeat: () => {
+        order.push('heartbeat.start');
+        return { stop: () => order.push('heartbeat.stop') };
+      },
     });
     for (const drainable of captured?.drainables ?? []) await drainable();
 
-    expect(order).toEqual(['queue.start', 'webhooks.start', 'reconciler.stop', 'queue.stop']);
+    expect(order).toEqual([
+      'queue.start',
+      'webhooks.start',
+      'heartbeat.start',
+      'reconciler.stop',
+      'queue.stop',
+      'heartbeat.stop',
+      'pool.end',
+    ]);
   });
 });
 

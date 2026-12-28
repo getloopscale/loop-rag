@@ -31,6 +31,9 @@ import { Pool, type PoolConfig } from 'pg';
 import type PgBoss from 'pg-boss';
 
 import { createApp } from './server/app.js';
+import { createServiceMetrics, metricsPortFrom, serveMetrics } from './server/metrics/service-metrics.js';
+import { originalStorageFrom } from './server/originals/original-storage.js';
+import { createOriginals, type Originals } from './server/originals/originals.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { ensureQueues, resolveQueue } from './server/queue/queue.js';
 import { DatabaseRoleRefusal, assertRequestRoleContained } from './server/shared/db-role-guard.js';
@@ -71,6 +74,12 @@ export interface ResolvePoolDeps {
   readonly uri?: string;
   readonly warn: (msg: string) => void;
   readonly buildPool?: (config: PoolConfig) => Pool;
+  /**
+   * A write does not wait for the disk. After a crash of the database the last ones may be gone,
+   * always the last and never one in the middle, so this is only for work that is done again: the
+   * worker's. A document it indexes takes a dozen writes, and each one waited.
+   */
+  readonly asynchronousCommit?: boolean;
 }
 
 export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
@@ -108,6 +117,14 @@ export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
   pool.on('error', (err) => {
     deps.warn(`[looprag-api] idle client error: ${redactUri(String(err))}`);
   });
+  if (deps.asynchronousCommit === true) {
+    // The queries of a client run in order, so this one is before any other.
+    pool.on('connect', (client) => {
+      client.query('SET synchronous_commit TO off').catch((err: unknown) => {
+        deps.warn(`[looprag-api] writes wait for the disk: ${redactUri(String(err))}`);
+      });
+    });
+  }
   return pool;
 }
 
@@ -170,14 +187,19 @@ async function bootServer(): Promise<void> {
   // v9-M1: the readiness verdict follows the BOOT DECISION, not pool presence — an
   // operator who sets both the URI and the opt-in gets a real Pool AND a 503, and that
   // precedence is deliberate (ADR 0008 D5).
-  const opts: { pool?: Pool; rawPool?: Pool; queue?: PgBoss; ephemeral: boolean } = {
+  const opts: { pool?: Pool; rawPool?: Pool; queue?: PgBoss; originals?: Originals; ephemeral: boolean } = {
     ephemeral: bootEnv.mode === 'ephemeral',
   };
   if (pool !== undefined) opts.pool = pool;
   // Credential resolution needs the unscoped handle — see CreateServerOptions.rawPool.
   if (rawPool !== undefined) opts.rawPool = rawPool;
   if (queue !== undefined) opts.queue = queue;
-  const app = createApp(opts);
+  const originalStorage = originalStorageFrom(process.env);
+  if (pool !== undefined && originalStorage !== undefined) opts.originals = createOriginals(pool, originalStorage);
+  const metricsPort = metricsPortFrom(process.env);
+  // The queue has no row of a workspace, so the unscoped handle reads it.
+  const metrics = metricsPort === undefined ? undefined : createServiceMetrics({ pool: rawPool, warn });
+  const app = createApp({ ...opts, ...(metrics === undefined ? {} : { metrics }) });
 
   // F-pipe-4 fix: await queue.start() BEFORE serve() — otherwise a POST
   // arriving during pg-boss schema bootstrap calls queue.send on an
@@ -203,6 +225,9 @@ async function bootServer(): Promise<void> {
     console.log(`looprag-api listening on http://127.0.0.1:${actualPort}`);
   });
 
+  const metricsServer =
+    metrics === undefined || metricsPort === undefined ? undefined : serveMetrics(metrics, { port: metricsPort, warn });
+
   // F-arch-8 fix: unify graceful drain via setupGracefulDrain from T2.6.
   // Previously this file had a bespoke try/finally + deadline loop that
   // diverged from worker.ts's pattern (DRY violation that re-created the
@@ -221,6 +246,9 @@ async function bootServer(): Promise<void> {
         });
       }),
   ];
+  if (metricsServer !== undefined) {
+    drainables.push(() => Promise.resolve(metricsServer.stop()));
+  }
   if (queue !== undefined) {
     drainables.push(async () => {
       try {

@@ -1,96 +1,99 @@
 /**
- * SQL template builder for the vector retriever — pure string function
- * shared between production code (`vector-retriever.ts`) and the F-9
- * HNSW integration test.
+ * The SQL of the vector search. The caller binds the values and passes their `$N` here.
  *
- * Per plan r1-4-x-2-hnsw-test-hardening v1.1 ADR D1 + EC-1:
- *
- *  - F-2 absorbed: production and test now derive the EXACT same SQL
- *    template from this single source. Any future drift in production
- *    would diverge from the helper output and be caught by the
- *    byte-equivalence unit test
- *    (`buildRetrieveSql_output_matches_vector_retriever_emitted_sql`).
- *
- *  - Helper is `_internal/` per architecture convention — NOT exported
- *    from `looprag-core/retrievers` (YAGNI; zero external consumer).
- *    Promotable to public when R2.1 hybrid retriever needs it.
- *
- *  - Placeholders are caller-owned. The caller threads a `ParamBuilder`
- *    upstream, binds values, and passes the resulting `$N` literal
- *    strings here. This function does NOT call `builder.bind()`.
+ * `passage_vectors` is partitioned by workspace, so a request that names one reads one partition.
  */
 
 export interface RetrieveSqlPlaceholders {
-  /** `$N` literal for the query vector parameter. */
+  /** `$N` of the vector of the question. */
   vecPh: string;
-  /** Composed WHERE-clause body (already-bound placeholders). Empty
-   * string means no metadata filter. */
+  /** The metadata filter, on `c` and `d`, already bound. Empty when there is none. */
   wherePh: string;
-  /** Optional `$N` literal for the collection_id filter predicate.
-   * Undefined means no collection filter. */
   collPh?: string | undefined;
-  /** issue #61 — optional `$N` literal for the workspace_id tenant-isolation
-   * predicate (2nd layer). Undefined means no workspace filter (raw single-tenant). */
   wsPh?: string | undefined;
-  /** `$N` literal for the LIMIT parameter. */
   limitPh: string;
 }
 
-/** Build the cosine retrieval SQL template. Mirrors production exactly
- * (vector-retriever.ts lines 127-143 pre-R1.4.x.2). */
-export function buildRetrieveSql(p: RetrieveSqlPlaceholders): string {
-  const whereClause = composeWhere(p.wherePh, p.collPh, p.wsPh);
+/**
+ * Ranks every passage of the scope, so the result is the true top-k of the scope whatever else the
+ * table holds. It reads all their vectors, so the caller uses it only below a bound.
+ */
+export function buildExactRetrieveSql(p: RetrieveSqlPlaceholders): string {
   return `
-        SELECT
-          c.id,
-          c.text,
-          c.index,
-          c.metadata,
-          c.content_type,
-          c.media_track,
-          c.document_id,
-          c.created_at,
-          d.name AS document_name,
-          d.metadata AS document_metadata,
-          1 - (e.vector <=> ${p.vecPh}::vector) AS score
-        FROM embeddings e
-          JOIN chunks c ON c.id = e.chunk_id
-          JOIN documents d ON d.id = c.document_id
-        ${whereClause}
-        ORDER BY e.vector <=> ${p.vecPh}::vector ASC, c.id ASC
-        LIMIT ${p.limitPh}
+        WITH nearest AS (
+          ${rankOneByOne(p)}
+        )
+        ${passagesOf('nearest')}
       `;
 }
 
 /**
- * The same retrieval, ranked exactly inside the request's scope.
- *
- * The HNSW index returns the nearest rows of the whole table and the scope is applied to
- * what it returned, so a scope holding a small share of the table gets fewer rows than it
- * has, or none. Here the scope's rows are selected first, in a MATERIALIZED CTE the
- * planner cannot fold back into an ordered index scan, and every one of them is ranked.
- * The result is the true top-k of the scope, whatever else the table holds.
- *
- * It reads every embedding of the scope, so the caller uses it only below a bound
- * (`EXACT_SCOPE_MAX_CHUNKS` in vector-retriever.ts).
+ * The same for a large scope. The vector index has the rows with `in_index`, and the ones stored
+ * since the last time the worker added rows to it are ranked one by one.
  */
-export function buildScopedExactRetrieveSql(p: RetrieveSqlPlaceholders): string {
-  const whereClause = composeWhere(p.wherePh, p.collPh, p.wsPh);
+export function buildIndexedRetrieveSql(p: RetrieveSqlPlaceholders): string {
   return `
-        WITH scoped AS MATERIALIZED (
-          SELECT e.chunk_id, e.vector <=> ${p.vecPh}::vector AS distance
-          FROM embeddings e
-            JOIN chunks c ON c.id = e.chunk_id
-            JOIN documents d ON d.id = c.document_id
-          ${whereClause}
+        WITH from_index AS MATERIALIZED (
+          SELECT v.chunk_id, v.vector <=> ${p.vecPh}::halfvec(1536) AS distance
+          ${rowsOf(p, 'v.in_index')}
+          ORDER BY v.vector <=> ${p.vecPh}::halfvec(1536)
+          LIMIT ${p.limitPh}
+        ),
+        not_in_index AS MATERIALIZED (
+          ${rankOneByOne(p, 'NOT v.in_index')}
         ),
         nearest AS (
-          SELECT chunk_id, distance
-          FROM scoped
+          SELECT chunk_id, distance FROM from_index
+          UNION ALL
+          SELECT chunk_id, distance FROM not_in_index
           ORDER BY distance ASC, chunk_id ASC
           LIMIT ${p.limitPh}
         )
-        SELECT
+        ${passagesOf('nearest')}
+      `;
+}
+
+export interface ScopeProbeSqlPlaceholders {
+  collPh?: string | undefined;
+  wsPh?: string | undefined;
+  /** `$N` of the number of passages at which the probe stops counting. */
+  limitPh: string;
+}
+
+/**
+ * Counts the passages of a scope, stopping at a limit. The metadata filter is left out, so the
+ * count is an upper bound and the probe stays on one index.
+ */
+export function buildScopeProbeSql(p: ScopeProbeSqlPlaceholders): string {
+  return `
+        SELECT count(*) AS scope_chunks
+        FROM (
+          SELECT 1
+          FROM passage_vectors v
+          ${where(scopeOf(p))}
+          LIMIT ${p.limitPh}
+        ) bounded
+      `;
+}
+
+function rankOneByOne(p: RetrieveSqlPlaceholders, extra?: string): string {
+  return `SELECT v.chunk_id, v.vector <=> ${p.vecPh}::halfvec(1536) AS distance
+          ${rowsOf(p, extra)}
+          ORDER BY distance ASC, v.chunk_id ASC
+          LIMIT ${p.limitPh}`;
+}
+
+/** The vectors of the scope, without the ones of documents in the trash. */
+function rowsOf(p: RetrieveSqlPlaceholders, extra?: string): string {
+  const filtered = p.wherePh !== '';
+  return `FROM passage_vectors v
+            JOIN documents d ON d.id = v.document_id AND d.deleted_at IS NULL
+            ${filtered ? 'JOIN chunks c ON c.workspace_id = v.workspace_id AND c.id = v.chunk_id' : ''}
+          ${where([...(filtered ? [p.wherePh] : []), ...scopeOf(p), ...(extra === undefined ? [] : [extra])])}`;
+}
+
+function passagesOf(nearest: string): string {
+  return `SELECT
           c.id,
           c.text,
           c.index,
@@ -102,42 +105,18 @@ export function buildScopedExactRetrieveSql(p: RetrieveSqlPlaceholders): string 
           d.name AS document_name,
           d.metadata AS document_metadata,
           1 - n.distance AS score
-        FROM nearest n
+        FROM ${nearest} n
           JOIN chunks c ON c.id = n.chunk_id
           JOIN documents d ON d.id = c.document_id
-        ORDER BY n.distance ASC, c.id ASC
-      `;
+        ORDER BY n.distance ASC, c.id ASC`;
 }
 
-export interface ScopeProbeSqlPlaceholders {
-  collPh?: string | undefined;
-  wsPh?: string | undefined;
-  /** `$N` literal for the number of chunks at which the probe stops counting. */
-  limitPh: string;
+function scopeOf({ collPh, wsPh }: Pick<RetrieveSqlPlaceholders, 'collPh' | 'wsPh'>): string[] {
+  return [
+    ...(collPh === undefined ? [] : [`v.collection_id = ${collPh}`]),
+    ...(wsPh === undefined ? [] : [`v.workspace_id = ${wsPh}`]),
+  ];
 }
 
-/**
- * Count the chunks of a scope, stopping at a limit: the caller only needs to know whether
- * the scope is small enough to rank exactly. The metadata filter is left out, so the
- * count is an upper bound and the probe stays on the chunks table and its indexes.
- */
-export function buildScopeProbeSql(p: ScopeProbeSqlPlaceholders): string {
-  const whereClause = composeWhere('', p.collPh, p.wsPh);
-  return `
-        SELECT count(*) AS scope_chunks
-        FROM (
-          SELECT 1
-          FROM chunks c
-          ${whereClause}
-          LIMIT ${p.limitPh}
-        ) bounded
-      `;
-}
-
-function composeWhere(wherePh: string, collPh?: string, wsPh?: string): string {
-  const parts: string[] = [];
-  if (wherePh.length > 0) parts.push(wherePh);
-  if (collPh !== undefined) parts.push(`c.collection_id = ${collPh}`);
-  if (wsPh !== undefined) parts.push(`c.workspace_id = ${wsPh}`);
-  return parts.length > 0 ? `WHERE ${parts.join(' AND ')}` : '';
-}
+const where = (conditions: readonly string[]): string =>
+  conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';

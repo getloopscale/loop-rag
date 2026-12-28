@@ -10,7 +10,7 @@
  *   T2.1 — the graph/global retrievers are gone
  *   T2.2 — the LLM extractors are gone, the heuristic one is kept
  *   T2.3 — the community substrate + the two community routes are gone
- *   T2.4 — the narrowed GraphStore port and the narrowed barrels
+ *   T2.4 — the narrowed barrels
  *   T3.1 — no LOOPRAG_GRAPH_* flag survives
  *   T3.2 — the three dependencies are gone from manifest AND lockfile
  *   T3.3 — no eval/dogfood asset references a removed strategy
@@ -564,63 +564,22 @@ describe('T2.3 — community substrate removed, /graph kept', () => {
     const inert = descriptions.find((d) => /no effect|inert/i.test(d));
     expect(inert, 'the level param description must state it currently has no effect').toBeDefined();
   });
-
-  it('graph_store_module_survives_whole', () => {
-    // D4/D6: the wiki writes through it ungated; deleting it stops ALL ingest.
-    expect(existsSync(resolve(REPO_ROOT, 'packages/core/src/domain/graph-store/graph-store.ts'))).toBe(true);
-  });
-
-  it('wiki_link_stage_is_untouched', () => {
-    const src = readFileSync(
-      resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/stages/wiki-link-stage.ts'),
-      'utf8',
-    );
-    expect(src).toContain('upsertEntities');
-    expect(src).toContain('upsertEdges');
-  });
 });
 
 // ---------------------------------------------------------------------------
-// T2.4 — the GraphRAG stages go; the GraphStore port narrows; barrels narrow
+// T2.4 — the GraphRAG stages go; barrels narrow
 // ---------------------------------------------------------------------------
 
-describe('T2.4 — stages removed, GraphStore port narrowed', () => {
-  const GRAPH_STORE = resolve(REPO_ROOT, 'packages/core/src/domain/graph-store/graph-store.ts');
-
+describe('T2.4 — stages removed, barrels narrowed', () => {
   it('stage_files_are_absent', () => {
     for (const f of ['extract-stage.ts', 'communities-stage.ts', 'community-reports-stage.ts']) {
       expect(existsSync(resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/stages', f)), f).toBe(false);
     }
   });
 
-  it('graph_store_port_drops_the_extraction_cache_members', () => {
-    const src = readFileSync(GRAPH_STORE, 'utf8');
-    for (const gone of ['getCachedExtraction', 'putCachedExtraction', 'CachedExtraction']) {
-      expect(src, gone).not.toContain(gone);
-    }
-  });
-
-  it('graph_store_port_keeps_the_four_members_with_surviving_consumers', () => {
-    const src = readFileSync(GRAPH_STORE, 'utf8');
-    // upsertEntities/upsertEdges — the wiki link stage's write path.
-    // listGraph — GET /v1/collections/{id}/graph.
-    // countByWorkspace — KEPT against the plan's literal instruction: EC-6's security
-    // grep found tests/integration/graph-store/graph-store-isolation.integration.test.ts
-    // proving cross-workspace isolation THROUGH it. parsimony-ladder.md § Never on the
-    // chopping block forbids trading security coverage for three fewer lines.
-    for (const kept of ['upsertEntities', 'upsertEdges', 'listGraph', 'countByWorkspace']) {
-      expect(src, kept).toContain(kept);
-    }
-  });
-
-  it('graph_store_no_longer_imports_from_extraction', () => {
-    // Removing the cache removes the last coupling between graph-store and extraction.
-    expect(readFileSync(GRAPH_STORE, 'utf8')).not.toContain('../extraction/');
-  });
-
-  it('pipeline_barrel_still_exports_createGraphStore_and_the_wiki_helpers', async () => {
+  it('pipeline_barrel_still_exports_the_wiki_helpers', async () => {
     const barrel = (await import('looprag-core/pipeline')) as Record<string, unknown>;
-    for (const name of ['createGraphStore', 'buildOkfWikiPages', 'parseWikilinks', 'createHeuristicExtractor', 'wikiLinkStage']) {
+    for (const name of ['buildOkfWikiPages', 'resolveWikiLinks', 'createHeuristicExtractor']) {
       expect(barrel[name], name).toBeDefined();
     }
   });
@@ -632,12 +591,6 @@ describe('T2.4 — stages removed, GraphStore port narrowed', () => {
     }
   });
 
-  it('worker_stage_executor_still_runs_the_wiki_stage_ungated', () => {
-    const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/worker-stage-executor.ts'), 'utf8');
-    expect(src).toContain("doc.source_type === 'wiki'");
-    expect(src).not.toContain('graphExtraction');
-  });
-
   it('pipeline_deps_no_longer_declare_extractor_or_graphExtraction', () => {
     const src = readFileSync(resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/types.ts'), 'utf8');
     expect(src).not.toMatch(/^\s*(readonly )?extractor\?:/m);
@@ -646,13 +599,7 @@ describe('T2.4 — stages removed, GraphStore port narrowed', () => {
     expect(src).toMatch(/reranker\?:/);
   });
 
-  // Review round (2026-07-27), F-wire-2. The original assertion here read
-  // "graphStore stays — the wiki writes through it", which was factually wrong about
-  // THIS type: the wiki stage takes its own `WikiLinkStageDeps`, built at
-  // worker-stage-executor.ts:270. `grep graphStore packages/core/src/domain/pipeline/*.ts`
-  // returned exactly one hit — the declaration. A dead injection seam on a PUBLISHED
-  // package whose docstring asserted a writer the module does not contain: a library
-  // consumer passing `graphStore` to createAnswerPipeline got a silent no-op.
+  // F-wire-2: it was declared on this published type and nothing in the module read it.
   it('pipeline_deps_no_longer_declare_the_dead_graph_store_seam', () => {
     const src = readFileSync(resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/types.ts'), 'utf8');
     expect(src).not.toMatch(/^\s*(readonly )?graphStore\?:/m);
@@ -684,19 +631,6 @@ describe('T2.4 — stages removed, GraphStore port narrowed', () => {
     expect(query).not.toContain('onRetrieverFallback');
     const barrel = readFileSync(resolve(REPO_ROOT, 'packages/core/src/domain/retrievers/index.ts'), 'utf8');
     expect(barrel).not.toContain('RetrieverFallbackObserver');
-  });
-
-  it('the_wiki_stage_still_declares_its_own_graph_store_dependency', () => {
-    // The invariant the deleted assertion MEANT to protect: the wiki's writer is
-    // untouched. It lives on WikiLinkStageDeps, not on PipelineDeps.
-    const stage = readFileSync(
-      resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/stages/wiki-link-stage.ts'),
-      'utf8',
-    );
-    expect(stage).toMatch(/readonly graphStore: GraphStore;/);
-    expect(stage).toContain('deps.graphStore.upsertEntities');
-    const executor = readFileSync(resolve(REPO_ROOT, 'packages/api/src/worker-stage-executor.ts'), 'utf8');
-    expect(executor).toContain('graphStore: deps.graphStore');
   });
 });
 
@@ -741,15 +675,6 @@ describe('T3.1 — graph flags and parseTokenCap removed', () => {
 
   it('no_production_source_calls_the_removed_env_flag_helper', () => {
     expect(grepProductionSources(/\bisEnvFlagTrue\b/, ['packages/api/dogfood/runner.ts'])).toEqual([]);
-  });
-
-  it('worker_wires_the_graph_store_unconditionally', () => {
-    // The load-bearing invariant: worker-stage-executor requires graphStore !== undefined
-    // for the UNGATED wiki stage, so making this conditional on anything would silently
-    // disable the wiki link graph — the exact failure the roadmap's amendment caught.
-    const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/worker.ts'), 'utf8');
-    expect((src.match(/createGraphStore\(pool\)/g) ?? []).length).toBe(1);
-    expect(src).not.toContain('graphExtraction');
   });
 });
 

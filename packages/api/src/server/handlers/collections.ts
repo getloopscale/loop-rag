@@ -21,6 +21,7 @@ import type {
   CreateCollectionInput,
   UpdateCollectionInput,
 } from '../store/collections-store.js';
+import type { TrashRepository } from '../store/trash.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
 import { enqueueWebhookDelivery } from '../webhooks/webhook-enqueuer.js';
 
@@ -36,7 +37,7 @@ export interface CollectionsWebhookDeps {
   readonly logger?: Pick<Console, 'warn'>;
 }
 
-async function emitCollectionEvent(
+export async function emitCollectionEvent(
   webhookDeps: CollectionsWebhookDeps | undefined,
   workspaceId: string,
   eventType: 'collection.created' | 'collection.updated' | 'collection.deleted',
@@ -130,9 +131,9 @@ const collectionsRouteDefs = [
   }),
   createRoute({
     method: 'delete', path: '/v1/collections/{id}', security: SEC, tags: ['collections'],
-    request: { params: oz.object({ id: oz.string() }) },
+    request: { params: oz.object({ id: oz.string() }), query: oz.object({ permanent: oz.enum(['true', 'false']).optional() }) },
     responses: {
-      204: { description: 'Deleted' },
+      204: { description: 'Deleted. It stays in the trash for 30 days, or is gone at once with permanent=true.' },
       404: { description: 'Not found', content: { 'application/json': { schema: oErr } } },
     },
   }),
@@ -151,6 +152,7 @@ export function registerCollectionsRoutes(
   app: OpenAPIHono,
   repository: CollectionsRepository,
   webhookDeps?: CollectionsWebhookDeps,
+  trash?: Pick<TrashRepository, 'deleteCollection'>,
 ): void {
   for (const def of collectionsRouteDefs) app.openAPIRegistry.registerPath(def);
 
@@ -207,7 +209,11 @@ export function registerCollectionsRoutes(
 
   app.delete('/v1/collections/:id', requireScopeOnPrincipal('rag:delete'), async (c) => {
     const id = c.req.param('id');
-    const ok = await repository.delete(getPrincipal(c).workspaceId, id);
+    const { workspaceId } = getPrincipal(c);
+    const ok =
+      trash === undefined || c.req.query('permanent') === 'true'
+        ? await repository.delete(workspaceId, id)
+        : await trash.deleteCollection(workspaceId, id);
     if (!ok) return notFound(c, id);
     await emitCollectionEvent(webhookDeps, getPrincipal(c).workspaceId, 'collection.deleted', id);
     return c.body(null, 204);

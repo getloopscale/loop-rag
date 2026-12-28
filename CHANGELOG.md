@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.103] - 2026-12-28
+
+### Added
+
+- The service can keep the uploaded files, in a bucket that speaks S3. `GET /v1/documents/{id}/original` returns an address that downloads the file for five minutes, and `POST /v1/documents/{id}/reprocess` reads its text again. Set `LOOPRAG_ORIGINALS_S3_BUCKET` on the server and on the worker; without it, only the text is kept, as before. An upload fails with 503 when the storage does not answer. (#423)
+- `looprag`: `client.documents.original` and `client.documents.reprocess`. (#423)
+- Limits for each workspace on documents, stored bytes and questions per month. `LOOPRAG_MAX_DOCUMENTS`, `LOOPRAG_MAX_STORED_BYTES` and `LOOPRAG_MAX_QUESTIONS_PER_MONTH` set them for everybody, and `PUT /v1/admin/workspaces/{id}/limits` for one workspace. At a limit the API answers `403 quota_exceeded` and stores nothing. Without them nothing is refused. (#424)
+- `GET /v1/usage`, and `client.usage.retrieve()` in `looprag`, return what the workspace uses and its limits. (#424)
+- Metrics in the Prometheus format: time of the requests by route, size of each queue, age of its oldest job, and the ten workspaces that use the most. Set `LOOPRAG_METRICS_PORT` on the server and on the worker to serve them at `/metrics`. (#425)
+- `GET /v1/documents` and `GET /v1/wiki/pages` return `next_cursor`. Send it back as `cursor` to get the next page; it is `null` on the last one. In the SDK, iterating over `client.documents.list()` now goes through every document instead of stopping at the first page. (#348)
+- The worker writes `/tmp/looprag-worker.alive` every 10 seconds while it runs and reaches the database, so a health check can tell a stopped worker. `LOOPRAG_WORKER_HEARTBEAT_FILE` changes the path. The compose file uses it. (#420)
+- Wiki pages have a history. `GET /v1/wiki/pages/{id}/versions` lists the versions with their author and time, `GET /v1/wiki/pages/{id}/versions/{version}` returns one, `GET /v1/wiki/pages/{id}/diff` returns the lines that changed between two, and `POST /v1/wiki/pages/{id}/restore` brings one back as a new version. The author is a person, an API key or an AI agent. Saves by the same author within ten minutes are one version. The history starts with the first edit after the upgrade. (#344)
+- `looprag`: `client.wiki` reads the history of a page and restores a version. (#344)
+- A trash. `GET /v1/trash` lists the deleted wiki pages and collections, `POST /v1/trash/{id}/restore` brings one back with its versions and search results, and `DELETE /v1/trash/{id}` removes it for good. The worker removes what has been there for 30 days. (#345)
+- `looprag`: `client.trash` lists, restores and removes what was deleted, and `del` of a document or a collection accepts `{ permanent: true }`. (#345)
+
+### Changed
+
+- `looprag-contract`, `looprag` and `looprag-mcp` are at `0.3.0`: the types have the history of pages, the trash, the uploaded files and the use of a workspace, and a list of documents no longer has their texts. (#344, #345, #348, #423, #424)
+- Indexing a document takes about a third of the processor time it took: the worker built the table of the tokenizer twice for each one. The writes of the worker no longer wait for the disk, and what a crash of the database takes from them is indexed again. (#422)
+- The upgrade copies every vector to a new table, `passage_vectors`, and builds its indexes. Stop the service for the upgrade when the base is large, and keep free disk for the copy: it takes about half the space of the vectors stored today. The table `embeddings` stays until the next release, so that the previous one can still run on the same database, with a slower search in large collections. (#217)
+- Workspaces take turns in the queue of documents, and pages go before imported files. A large import no longer delays the other workspaces. (#422)
+- A worker indexes four documents at once. `LOOPRAG_INGEST_CONCURRENCY` changes that number. (#422)
+- The upgrade builds an index on the documents that are being indexed. Documents cannot be written while it does. (#347)
+- **Breaking:** `DELETE /v1/documents/{id}` on a wiki page and `DELETE /v1/collections/{id}` move the item to the trash instead of removing it. Add `?permanent=true` to remove it at once, for example for a legal request. Other documents are still removed at once. (#345)
+- **Breaking:** the items of `GET /v1/documents` no longer have the text of the document (`raw_content` and `loaded_chunks` in `metadata`). Read it with `GET /v1/documents/{id}`. (#348)
+- The upgrade creates two indexes on the table of documents. Documents cannot be written while it does. (#348)
+- The text of a document is stored in a table of its own, `document_contents`, by version. A change of status no longer rewrites it there. This release also keeps the copy in `metadata`, so that the previous one can still run on the same database; the next release removes the copy. The API answers are the same. The upgrade builds one more index on the table of documents. (#343)
+- The local database is the official pgvector image, on PostgreSQL 19, instead of LoopDB. It uses a new volume, `looprag_pgdata_19`, so a local installation starts empty after the update. The old volume is not removed. (#417)
+- The map of links and `GET /v1/wiki/drift` read the stored links of the pages instead of their texts. (#437)
+- The upgrade builds an index on the words of all passages, and passages cannot be written while it does. It took 11 minutes for 15.6 million passages on a machine with 16 processors. It creates the PostgreSQL extension `btree_gin`, which the owner of the database can do without being a superuser. (#454)
+- **Breaking:** the server refuses to start when `LOOPRAG_PG_URI` connects as the owner of the tables. Use the role `rag_app`, and keep the owner in `LOOPRAG_MIGRATE_PG_URI`. (#454)
+
+### Deprecated
+
+- The settings of the MCP server have names of their own: `LOOPRAG_MCP_RESOURCE`, `LOOPRAG_MCP_OAUTH_ISSUER`, `LOOPRAG_MCP_OAUTH_JWKS_URI`, `LOOPRAG_MCP_SCOPES_SUPPORTED`, `LOOPRAG_MCP_REQUIRED_SCOPES` and `LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM`. The former ones (`LOOPMCP_*`, `LOOPSCALE_OAUTH_ISSUER`, `LOOPSCALE_OAUTH_JWKS_URI`) work for one more release, and the log says which name to set. (#419)
+
+### Fixed
+
+- The vector search of a workspace or collection with more than 10,000 passages finds its nearest passages when it shares the database with many others. The index ranked the passages of everyone first and filtered them later, so it could return few results, or none. Up to 50,000 passages are now ranked one by one, and larger workspaces have an index that keeps looking until it has enough. (#217)
+- The search by words reads only the passages that have the words. It read every passage of the workspace, and a few of those searches in large workspaces could take all the connections of the server, so that other requests failed. (#454)
+- A document whose indexing failed because of the model provider, the network or the database is tried again after 15 seconds, and then up to four more times over about 50 minutes. It failed at the first error. (#422)
+- A document whose worker died goes back to the queue by itself, about a minute later. The same happens when the queue refused the job of a save. A document that stops its worker four times fails, and can be retried. (#347)
+- A document is not created when the queue refuses its job. It stayed in `pending` for good. (#347)
+- `POST /v1/documents/{id}/retry` accepts a document in `pending` or `processing` when no job is working on it. (#347)
+- A page or document that was saved again stays in search with its previous text until the new one is indexed, and also when the indexing fails. It was out of search during that time. (#346)
+- Indexing a document again sends to the model provider only the passages whose text changed. The others keep their id. (#346)
+- Workers share the limit of the model provider. Each one used the whole `LOOPRAG_EMBED_RPM`, so two workers sent up to twice the limit. `LOOPRAG_EMBED_BURST` now counts inside the limit, and not on top of it. (#330)
+- Listing documents reads only the page that was asked for. The service loaded every document of the workspace or collection, with its text, to return one page. (#348)
+- The map of links (`GET /v1/collections/{id}/graph`) shows the pages as they are now. A link that was removed, and a page that was deleted or renamed, stayed on it. Spaces that already exist are right after the upgrade, with nothing to save again. (#415)
+- A relative link such as `[Travel](travel.md)` or `[Hours](../support/hours.md)` leads to the page in that folder, on the map and in `/v1/wiki/drift`. Only the file name counted, so the map had a page that does not exist. `[[name]]` also finds a page in another folder, and links inside code are not counted. (#415)
+- `GET /v1/wiki/drift` no longer counts an empty folder as a page without links. (#437)
+
 ## [0.0.0-rc.102] - 2026-12-25
 
 ### Added

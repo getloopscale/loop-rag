@@ -83,18 +83,6 @@ describeIntegration('issue #60 — store-layer workspace backstop', () => {
     expect((await chunks.listByDocumentId(WS_B, DOC)).items).toHaveLength(1);
   });
 
-  it('deleteByDocumentId removes NOTHING for the WRONG tenant, the row for the OWNER', async () => {
-    await seedTwoWorkspacesWithBData();
-    const chunks = createPostgresChunksRepository(await getPool());
-
-    // Cross-tenant delete is a no-op — the store predicate protects the write path too.
-    expect(await chunks.deleteByDocumentId(WS_A, DOC)).toBe(0);
-    expect((await chunks.listByDocumentId(WS_B, DOC)).items).toHaveLength(1); // still there
-    // Owner delete removes it.
-    expect(await chunks.deleteByDocumentId(WS_B, DOC)).toBe(1);
-    expect((await chunks.listByDocumentId(WS_B, DOC)).items).toHaveLength(0);
-  });
-
   it('elements getById returns null for the WRONG tenant, the element for the OWNER', async () => {
     await seedTwoWorkspacesWithBData();
     const elements = createPostgresElementsRepository(await getPool());

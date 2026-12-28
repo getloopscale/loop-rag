@@ -12,9 +12,10 @@ import type { AuthVerifier, Principal } from '../../src/server/auth/auth-verifie
 import { CONNECTOR_SYNC_SEND_OPTIONS } from '../../src/server/queue/queue.js';
 import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
 import { createInMemoryConnectionsRepository } from '../../src/server/store/connections-store.js';
+import { queueDatabase } from '../support/queue-database.js';
 
 function makeFakeQueue(): PgBoss {
-  return { send: vi.fn(() => Promise.resolve('job-1')), cancel: vi.fn(() => Promise.resolve()) } as unknown as PgBoss;
+  return { ...queueDatabase, send: vi.fn(() => Promise.resolve('job-1')), cancel: vi.fn(() => Promise.resolve()) } as unknown as PgBoss;
 }
 
 async function connect(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {

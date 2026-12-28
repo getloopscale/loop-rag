@@ -42,6 +42,15 @@ describe('SDK document-lifecycle parity (M21 T4.1)', () => {
     expect(last().url).toBe('http://h/v1/documents/doc_1/retry');
     expect(last().method).toBe('POST');
 
+    ({ c, last } = client({ url: 'http://storage/file' }));
+    await c.documents.original('doc_1');
+    expect(last().url).toBe('http://h/v1/documents/doc_1/original');
+
+    ({ c, last } = client({ id: 'doc_1' }));
+    await c.documents.reprocess('doc_1', { ingest_mode: 'hi_res' });
+    expect(last().url).toBe('http://h/v1/documents/doc_1/reprocess');
+    expect(last().method).toBe('POST');
+
     ({ c, last } = client({ id: 'doc_1', content: 'x' }));
     await c.documents.content('doc_1');
     expect(last().url).toBe('http://h/v1/documents/doc_1/content');

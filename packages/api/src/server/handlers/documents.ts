@@ -24,11 +24,11 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import {
   parseOkfFrontmatter,
   buildOkfWikiPages,
-  parseWikilinks,
-  slugifyWikiName,
+  resolveWikiLinks,
   createHeuristicExtractor,
   buildOkfIndex,
   buildLogEntry,
@@ -38,6 +38,7 @@ import {
 import { create as tarCreate } from 'tar';
 import { z } from 'zod';
 
+import { requestAuthor } from '../auth/request-author.js';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
 import {
   enqueueIngestJob,
@@ -47,7 +48,15 @@ import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import { changedReservedKeys } from '../store/document-metadata.js';
-import type { CreateDocumentInput } from '../store/documents-store.js';
+import {
+  decodeDocumentCursor,
+  type CreateDocumentInput,
+  type Document,
+  type DocumentCursor,
+  type DocumentsRepository,
+} from '../store/documents-store.js';
+import type { Author } from '../store/page-versions.js';
+import { wikiPagesOf } from '../store/wiki-pages.js';
 import {
   assertPublicUrlPinned,
   UrlSafetyError,
@@ -117,6 +126,42 @@ const PatchDocumentSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 
+/** Rows per query when a route needs every page of a wiki. */
+const WIKI_PAGES_PER_QUERY = 1000;
+
+/** Every wiki page of a collection, without the text. */
+async function listAllWikiPages(
+  repository: Pick<DocumentsRepository, 'listPage'>,
+  workspaceId: string,
+  collectionId: string,
+): Promise<Document[]> {
+  const pages: Document[] = [];
+  let after: DocumentCursor | undefined;
+  do {
+    const page = await repository.listPage(workspaceId, {
+      collection_id: collectionId,
+      source_type: 'wiki',
+      limit: WIKI_PAGES_PER_QUERY,
+      ...(after === undefined ? {} : { after }),
+    });
+    pages.push(...page.items);
+    after = page.next_cursor === null ? undefined : decodeDocumentCursor(page.next_cursor);
+  } while (after !== undefined);
+  return pages;
+}
+
+/** The author of what `/v1/wiki/agent/run` writes. */
+const WIKI_AGENT: Author = { kind: 'agent', id: 'wiki-agent' };
+
+function parseDocumentCursor(raw: string | undefined): DocumentCursor | 'invalid' | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  return decodeDocumentCursor(raw) ?? 'invalid';
+}
+
+function invalidCursor(c: Context): Response {
+  return c.json({ error: 'invalid_cursor', detail: 'send the next_cursor of the previous page' }, 400);
+}
+
 export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesDeps): void {
   for (const def of documentsRouteDefs) app.openAPIRegistry.registerPath(def);
 
@@ -146,6 +191,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // frontmatter-STRIPPED body (no YAML pollution in embeddings); okf → doc metadata.
     const { okf, content: strippedContent } = parseOkfFrontmatter(body.content);
     const hash = sha256(body.content);
+    const author = requestAuthor(c);
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
@@ -155,12 +201,12 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       external_id: null,
       size_bytes: Buffer.byteLength(body.content, 'utf8'),
       metadata: { raw_content: strippedContent, ingest_mode: 'fast', okf },
+      ...(author === undefined ? {} : { author }),
     };
     return createOrReturnCached(
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, strippedContent, 'text'),
       deps.emitDocumentVersionCreated,
-      deps.chunksRepository,
     );
   });
 
@@ -170,10 +216,21 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof collectionId !== 'string' || collectionId === '') {
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
-    const docs = await deps.repository.list(getPrincipal(c).workspaceId, { collection_id: collectionId });
-    const items = docs
-      .filter((d) => d.source_type === 'wiki')
-      .map((d) => {
+    const workspaceId = getPrincipal(c).workspaceId;
+    const after = parseDocumentCursor(c.req.query('cursor'));
+    if (after === 'invalid') return invalidCursor(c);
+    // Without a limit the answer has every page, which is what clients older than the cursor expect.
+    const limitRaw = c.req.query('limit');
+    const page =
+      limitRaw === undefined && after === undefined
+        ? { items: await listAllWikiPages(deps.repository, workspaceId, collectionId), next_cursor: null }
+        : await deps.repository.listPage(workspaceId, {
+            collection_id: collectionId,
+            source_type: 'wiki',
+            limit: parseOffsetPagination(limitRaw, undefined).limit,
+            ...(after === undefined ? {} : { after }),
+          });
+    const items = page.items.map((d) => {
         // M24 — surface the OKF type + tags so the wiki list is filterable/browsable.
         const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
         const okfObj = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : undefined;
@@ -189,7 +246,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
           tags,
         };
       });
-    return c.json({ items }, 200);
+    return c.json({ items, next_cursor: page.next_cursor }, 200);
   });
 
   app.get('/v1/wiki/pages/:id', requireScopeOnPrincipal('rag:read'), async (c) => {
@@ -209,7 +266,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
   // Open Wiki — the Wiki Agent OKF PRODUCER (M25, the principal feature). A bounded,
   // deterministic, zero-LLM run: read the source collection's document text, extract concepts
   // with the shipped heuristic extractor, and materialize the top-N into cross-linked OKF
-  // concept pages (each created via the same wiki funnel → the wikiLinkStage feeds the graph).
+  // concept pages (each created via the same wiki funnel, so the map shows their links).
   app.post('/v1/wiki/agent/run', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const body = await readJsonBody<{ collection_id?: string; limit?: number }>(c);
@@ -261,6 +318,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         external_id: null,
         size_bytes: Buffer.byteLength(draft.content, 'utf8'),
         metadata: { raw_content: stripped, ingest_mode: 'fast', okf },
+        author: WIKI_AGENT,
       };
       // Reuse the wiki create funnel (idempotency key + enqueue). One page per draft;
       // the returned Response is intentionally discarded (we summarize the whole run below).
@@ -272,7 +330,6 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         deps.queue,
         elementAfterCreate(deps, ws, body.collection_id, stripped, 'text'),
         deps.emitDocumentVersionCreated,
-        deps.chunksRepository,
       );
       drafted += 1;
     }
@@ -293,6 +350,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       external_id: 'wiki-log',
       size_bytes: Buffer.byteLength(newLog, 'utf8'),
       metadata: { raw_content: newLog, ingest_mode: 'fast', okf: { type: 'log' } },
+      author: WIKI_AGENT,
     };
     await createOrReturnCached(
       c,
@@ -302,7 +360,6 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       deps.queue,
       elementAfterCreate(deps, ws, body.collection_id, newLog, 'text'),
       deps.emitDocumentVersionCreated,
-      deps.chunksRepository,
     );
     // Runtime metric (wiring pillar c) — production-observable.
     console.log(
@@ -324,26 +381,13 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
     const ws = getPrincipal(c).workspaceId;
-    const docs = (await deps.repository.list(ws, { collection_id: collectionId })).filter(
-      (d) => d.source_type === 'wiki',
-    );
-    const pageSlugs = new Set(docs.map((d) => slugifyWikiName(d.name)));
-    const dangling: { page: string; target: string }[] = [];
-    const linked = new Set<string>();
-    for (const d of docs) {
-      const rc = (d.metadata as Record<string, unknown> | undefined)?.['raw_content'];
-      const links = typeof rc === 'string' ? parseWikilinks(rc) : [];
-      const self = slugifyWikiName(d.name);
-      for (const target of links) {
-        if (!pageSlugs.has(target)) dangling.push({ page: d.name, target });
-        else {
-          linked.add(self);
-          linked.add(target);
-        }
-      }
-    }
-    const orphans = docs.filter((d) => !linked.has(slugifyWikiName(d.name))).map((d) => d.name);
-    return c.json({ page_count: docs.length, dangling, orphans }, 200);
+    const pages = await (deps.wikiPages ?? wikiPagesOf(deps.repository)).list(ws, collectionId);
+    const names = new Map(pages.map((page) => [page.id, page.name]));
+    const { links, missing } = resolveWikiLinks(pages);
+    const dangling = missing.map((m) => ({ page: names.get(m.from), target: m.target }));
+    const linked = new Set(links.flatMap((link) => [link.from, link.to]));
+    const orphans = pages.filter((page) => !linked.has(page.id)).map((page) => page.name);
+    return c.json({ page_count: pages.length, dangling, orphans }, 200);
   });
 
   // M26 — deterministic OKF index.md (progressive disclosure, generated purely from frontmatter).
@@ -353,8 +397,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
     const ws = getPrincipal(c).workspaceId;
-    const docs = (await deps.repository.list(ws, { collection_id: collectionId })).filter(
-      (d) => d.source_type === 'wiki' && d.name !== 'log.md' && d.name !== 'index.md',
+    const docs = (await listAllWikiPages(deps.repository, ws, collectionId)).filter(
+      (d) => d.name !== 'log.md' && d.name !== 'index.md',
     );
     const pages = docs.map((d) => {
       const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
@@ -378,7 +422,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
     const ws = getPrincipal(c).workspaceId;
-    const logDoc = (await deps.repository.list(ws, { collection_id: collectionId })).find((d) => d.name === 'log.md');
+    const [found] = (await deps.repository.listPage(ws, { collection_id: collectionId, name: 'log.md', limit: 1 })).items;
+    const logDoc = found === undefined ? undefined : await deps.repository.get(ws, found.id);
     const rc = (logDoc?.metadata as Record<string, unknown> | undefined)?.['raw_content'];
     return c.json({ markdown: typeof rc === 'string' ? rc : '' }, 200);
   });
@@ -504,7 +549,6 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, body.content, rawFormat),
       deps.emitDocumentVersionCreated,
-      deps.chunksRepository,
     );
   });
 
@@ -585,21 +629,22 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, content, 'text'),
       deps.emitDocumentVersionCreated,
-      deps.chunksRepository,
     );
   });
 
   app.get('/v1/documents', requireScopeOnPrincipal('rag:read'), async (c) => {
     const collectionId = c.req.query('collection_id');
     const { limit, offset } = parseOffsetPagination(c.req.query('limit'), c.req.query('offset'));
-    const items = await deps.repository.list(
-      getPrincipal(c).workspaceId,
-      collectionId === undefined ? undefined : { collection_id: collectionId },
-    );
-    const total = items.length;
-    const paginated = items.slice(offset, offset + limit);
+    const after = parseDocumentCursor(c.req.query('cursor'));
+    if (after === 'invalid') return invalidCursor(c);
+    const workspaceId = getPrincipal(c).workspaceId;
+    const scope = collectionId === undefined ? {} : { collection_id: collectionId };
+    const [page, total] = await Promise.all([
+      deps.repository.listPage(workspaceId, { ...scope, limit, offset, ...(after === undefined ? {} : { after }) }),
+      deps.repository.count(workspaceId, scope),
+    ]);
     c.header('X-Total-Count', String(total));
-    return c.json({ items: paginated }, 200);
+    return c.json(page, 200);
   });
 
   app.get('/v1/documents/:id', requireScopeOnPrincipal('rag:read'), async (c) => {
@@ -668,8 +713,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       }
     }
 
+    const toTrash = deps.trash !== undefined && doc.source_type === 'wiki' && c.req.query('permanent') !== 'true';
     // EC-3 + F-db-2 fix: atomic transition + delete via deleteAtomic.
-    const ok = await deps.repository.deleteAtomic(getPrincipal(c).workspaceId, id, cancellable);
+    const ok = toTrash
+      ? await deps.trash.deletePage(getPrincipal(c).workspaceId, id)
+      : await deps.repository.deleteAtomic(getPrincipal(c).workspaceId, id, cancellable);
     if (!ok) return notFound(c, id);
     // M9: the corpus shrank → bump the collection epoch so cached answers that
     // may reference the deleted document are invalidated. Fail-soft.
@@ -687,14 +735,17 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
   app.post('/v1/documents/:id/retry', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const id = c.req.param('id');
-    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
+    const { workspaceId } = getPrincipal(c);
+    const doc = await deps.repository.get(workspaceId, id);
     if (doc === undefined) return notFound(c, id);
-    if (doc.status !== 'failed') {
+    const stuck =
+      (doc.status === 'pending' || doc.status === 'processing') && !(await deps.repository.hasLiveJob(workspaceId, id));
+    if (doc.status !== 'failed' && !stuck) {
       return c.json(
         {
           error: 'not_retryable',
           status: doc.status,
-          detail: 'only documents in status=failed can be retried',
+          detail: 'only a document that failed, or that no job is working on, can be retried',
         },
         422,
       );
@@ -703,9 +754,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // (skipping pending since the doc already exists). The retry endpoint owns
     // the exception and writes directly. Worker on pickup reads checkpoints and
     // skips completed stages.
-    await deps.repository.update(getPrincipal(c).workspaceId, id, { status: 'processing' });
-    await enqueueIngestJob(getPrincipal(c).workspaceId, deps.queue, deps.repository, doc);
-    const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
+    if (doc.status !== 'processing') await deps.repository.update(workspaceId, id, { status: 'processing' });
+    await enqueueIngestJob(workspaceId, deps.queue, deps.repository, doc, 'edit');
+    const updated = await deps.repository.get(workspaceId, id);
     return c.json(updated, 202);
   });
 

@@ -4,6 +4,7 @@ import { createApp, type CreateAppOptions } from '../../../src/server/app.js';
 import type { AuthVerifier } from '../../../src/server/auth/auth-verifier.js';
 
 import { getPool } from './db.js';
+import { queueDatabase } from '../../support/queue-database.js';
 
 export interface TestResponse {
   readonly status: number;
@@ -36,6 +37,7 @@ export function createRecordingQueue(): {
   const sent: SentJob[] = [];
   let beforeReturn: (() => Promise<void>) | undefined;
   const queue = {
+    ...queueDatabase,
     send: async (_name: string, data: { doc_id: string }) => {
       const id = `job_${sent.length + 1}`;
       sent.push({ id, docId: data.doc_id });
@@ -75,14 +77,16 @@ export async function createWorkspaceClient(
   return async (method, path, body, headers = {}) => {
     const res = await app.request(path, {
       method,
-      headers: { 'content-type': 'application/json', authorization: 'Bearer test', ...headers },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      // `fetch` writes the content type of a form, which has the boundary of its parts.
+      headers: { ...(body instanceof FormData ? {} : { 'content-type': 'application/json' }), authorization: 'Bearer test', ...headers },
+      ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
     });
     const text = await res.text();
     return {
       status: res.status,
       headers: res.headers,
-      body: text === '' ? undefined : (JSON.parse(text) as unknown),
+      // A failure nobody handled answers in plain text.
+      body: res.headers.get('content-type')?.includes('json') === true ? (JSON.parse(text) as unknown) : text,
     };
   };
 }

@@ -1,9 +1,10 @@
 # Image publish (the deploy is PULL: see the block below).
-#   Every push also lands in Amazon ECR as <ECR_REGISTRY>/looprag:<full commit sha>
-#   (immutable), which the platform runs from (getloopscale/engine#446).
+#   With the repository variable ECR_REGISTRY set, every push also lands in Amazon ECR as
+#   <ECR_REGISTRY>/looprag:<full commit sha> (immutable).
+#   Every image has an SBOM, provenance and a keyless cosign signature.
 #   develop push → build packages/api/Dockerfile → ghcr.io/getloopscale/looprag:develop
 #                  (+ :develop-<sha>) behind the Trivy CRITICAL/HIGH gate.
-#   v* tag       → :X.Y.Z + :X.Y + :latest, SBOM + SLSA + keyless cosign — NOT deployed
+#   v* tag       → :X.Y.Z + :X.Y + :latest, not deployed
 #                  (the future prod host is provisioned separately).
 #
 # THIS WORKFLOW DOES NOT DEPLOY (CM7/F3). It publishes the image; a reconciler on the dev host
@@ -76,58 +77,157 @@ jobs:
     needs: gate
     # Said explicitly because `gate` can hold a skipped job: the packages a proof covered.
     if: ${{ !cancelled() && needs.gate.result == 'success' }}
-    # The elevated scopes live HERE, on the only job that consumes them. They are exactly the
-    # reusable's own `permissions:`: GitHub refuses at startup, with no log, a reusable that asks
-    # for more than its caller grants (getloopscale/engine#436). `attestations` is for its
-    # GitHub-native provenance; `id-token` signs keylessly and assumes the ECR publish role.
+    # The elevated scopes live HERE, on the only job that consumes them. `id-token` signs the image
+    # without a stored key and assumes the ECR publish role.
     permissions:
       contents: read
       packages: write
       id-token: write
-      attestations: write
-    # The shared reusable, pinned by SHA. The revision that was here (`d1f3c947`) did not declare
-    # the `attest:` input this job passed, and GitHub refuses a workflow that passes an undeclared
-    # input at startup with zero jobs — every publish from 2026-08-10 on died that way, so no
-    # image reached the registry. This revision adds the ECR inputs below.
-    # packages/core/src/infrastructure/ci/publish-workflow.test.ts pins the revision together
-    # with the inputs, secrets and permissions it declares.
-    uses: getloopscale/loop-runtime/.github/workflows/build-publish.yml@cda8121b59a04fcda91bca79e30a67d129d6dc9b # develop
-    with:
-      # Also the Amazon ECR repository name: the reusable pushes to <ecr_registry>/<image>.
-      image: looprag
-      dockerfile: ./packages/api/Dockerfile
-      context: .
-      trivy: true
-      # Sign the `:develop` channel too (#162, findings H5/M12): it is the artifact actually
-      # deployed. In this reusable `sign` also carries SBOM + provenance (mode=max); the separate
-      # `attest` input the vendored copy had does not exist here, so it is folded in.
-      sign: true
-      # Verify only on a release tag, as loop-console does. `cosign verify` resolves against
-      # Rekor/Fulcio AFTER the push, so a Sigstore outage would redden a run whose image already
-      # published. The reusable also pins the identity to the CALLER repository while a keyless
-      # certificate names the reusable's own workflow ref — suspected to fail cross-repo
-      # (getloopscale/engine#457).
-      verify: ${{ startsWith(github.ref, 'refs/tags/v') }}
-      # Amazon ECR, the registry the platform runs this service from by commit SHA
-      # (getloopscale/engine#446). Repository variables, not secrets; unset, the reusable skips ECR
-      # and GHCR publishes as before.
-      ecr_registry: ${{ vars.ECR_REGISTRY }}
-      aws_role_arn: ${{ vars.AWS_IMAGE_PUBLISH_ROLE_ARN }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/looprag
+      # Amazon ECR, where the platform can run this service from by commit SHA. Both are repository
+      # variables; unset, every ECR step is skipped and the image goes to GHCR alone.
+      ECR_REGISTRY: ${{ vars.ECR_REGISTRY }}
       # GET /v1/version reads these (packages/api/Dockerfile, runtime stage). A branch build is
       # named after its commit, as its image tag is; the build time is the commit's.
       # OS_PATCH_RUN is unique per run, so the Alpine patch layer never comes from the cache (#290).
-      build_args: |
+      # Both builds below take the same arguments, so the scanned image is the published one.
+      BUILD_ARGS: |
         LOOPRAG_VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('develop-{0}', github.sha) }}
         LOOPRAG_GIT_SHA=${{ github.sha }}
         LOOPRAG_BUILD_TIME=${{ github.event.head_commit.timestamp || 'unknown' }}
         OS_PATCH_RUN=${{ github.run_id }}-${{ github.run_attempt }}
-    # Explicit (not `secrets: inherit`) — all optional/empty here; looprag uses neither a
-    # private Go module nor Docker Hub. Avoids the semgrep github-actions secrets-inherit finding.
-    secrets:
-      GOMOD_TOKEN: ${{ secrets.GOMOD_TOKEN }}
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-      # The company forge's registry credentials. The reusable reads them only when the
-      # repository variable FORGE_HOST is set; on GitHub they are empty and GHCR is used.
-      FORGE_USERNAME: ${{ secrets.FORGE_USERNAME }}
-      FORGE_TOKEN: ${{ secrets.FORGE_TOKEN }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+
+      # A manual run from another branch gets the branch and the short SHA as tags. It never
+      # touches `develop` or `latest`.
+      - name: Tags of the image
+        id: meta
+        uses: docker/metadata-action@80c7e94dd9b9319bd5eb7a0e0fe9291e23a2a2e9 # v6.1.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=develop,enable=${{ github.ref == 'refs/heads/develop' }}
+            type=sha,prefix=develop-,format=short,enable=${{ github.ref == 'refs/heads/develop' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=ref,event=branch,enable=${{ github.ref_type == 'branch' && github.ref != 'refs/heads/develop' }}
+            type=sha,format=short,enable=${{ github.ref_type == 'branch' && github.ref != 'refs/heads/develop' }}
+
+      # The ECR repositories are immutable, so only tags that name one build go there.
+      - name: Tags in ECR
+        id: meta-ecr
+        if: ${{ env.ECR_REGISTRY != '' }}
+        uses: docker/metadata-action@80c7e94dd9b9319bd5eb7a0e0fe9291e23a2a2e9 # v6.1.0
+        with:
+          images: ${{ env.ECR_REGISTRY }}/looprag
+          tags: |
+            type=sha,format=long,prefix=
+            type=semver,pattern={{version}}
+
+      # Title, description and license belong to the Dockerfile. metadata-action derives them from
+      # the repository, and a label given to the build would win. grep exits 1 when nothing is left.
+      - name: Keep the labels the Dockerfile owns
+        id: labels
+        env:
+          META_LABELS: ${{ steps.meta.outputs.labels }}
+        run: |
+          set -euo pipefail
+          kept=$(printf '%s\n' "$META_LABELS" | grep -vE '^org\.opencontainers\.image\.(title|description|licenses)=' || [ "$?" -eq 1 ])
+          {
+            echo "labels<<EOF_LABELS"
+            if [ -n "$kept" ]; then printf '%s\n' "$kept"; fi
+            echo "EOF_LABELS"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build for the scan
+        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
+        with:
+          context: .
+          file: ./packages/api/Dockerfile
+          load: true
+          tags: looprag:scan-target
+          build-args: ${{ env.BUILD_ARGS }}
+          cache-from: type=gha,scope=looprag
+          # A failure of the cache service never fails the build.
+          cache-to: type=gha,mode=max,ignore-error=true,scope=looprag
+
+      # A CRITICAL or HIGH finding with a fix stops the job here, before anything is pushed.
+      - name: Scan the image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: looprag:scan-target
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+
+      # The logins come after the slow build, so the tokens are fresh for the push.
+      - name: Log in to GHCR
+        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4.2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Assume the ECR publish role
+        if: ${{ env.ECR_REGISTRY != '' }}
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_IMAGE_PUBLISH_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Log in to ECR
+        if: ${{ env.ECR_REGISTRY != '' }}
+        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
+
+      - name: Build and push, with SBOM and provenance
+        id: build
+        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
+        with:
+          context: .
+          file: ./packages/api/Dockerfile
+          push: true
+          build-args: ${{ env.BUILD_ARGS }}
+          # One push for both registries, so they hold the same digest.
+          tags: |
+            ${{ steps.meta.outputs.tags }}
+            ${{ steps.meta-ecr.outputs.tags }}
+          labels: ${{ steps.labels.outputs.labels }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=looprag
+          cache-to: type=gha,mode=max,ignore-error=true,scope=looprag
+
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Sign the image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          cosign sign --yes "${IMAGE}@${DIGEST}"
+          if [ -n "${ECR_REGISTRY}" ]; then cosign sign --yes "${ECR_REGISTRY}/looprag@${DIGEST}"; fi
+
+      # Accepts only a signature made by this workflow, in this repository. The image is already
+      # published at this point, so a Sigstore outage turns the run red without holding it back.
+      - name: Verify the signature
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          verify() {
+            cosign verify "$1" \
+              --certificate-identity "${GITHUB_SERVER_URL}/${GITHUB_WORKFLOW_REF}" \
+              --certificate-github-workflow-repository "${GITHUB_REPOSITORY}" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          }
+          verify "${IMAGE}@${DIGEST}"
+          if [ -n "${ECR_REGISTRY}" ]; then verify "${ECR_REGISTRY}/looprag@${DIGEST}"; fi

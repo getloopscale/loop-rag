@@ -14,9 +14,8 @@
 import type PgBoss from 'pg-boss';
 
 import { isForeignKeyViolation, isUniqueViolation } from '../persistence/pg-errors.js';
-import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
+import { sendIngestJob, type IngestLane } from '../queue/ingest-jobs.js';
 import { createJsonLogger } from '../shared/logger.js';
-import type { ChunksRepository } from '../store/chunks-store.js';
 import {
   CollectionNotFoundError,
   type CreateDocumentInput,
@@ -52,7 +51,6 @@ export type IngestOutcome =
 export interface ResolveIngestDeps {
   readonly repository: DocumentsRepository;
   readonly queue?: PgBoss | undefined;
-  readonly chunksRepository?: ChunksRepository | undefined;
   readonly afterCreate?: ((documentId: string) => Promise<void>) | undefined;
   readonly emitVersionCreated?: DocumentVersionCreatedEmitter | undefined;
 }
@@ -69,13 +67,10 @@ export async function enqueueIngestJob(
   queue: PgBoss,
   repository: DocumentsRepository,
   doc: Pick<Document, 'id' | 'version' | 'metadata'>,
+  lane: IngestLane,
 ): Promise<void> {
-  const jobId = await queue.send(
-    JOB_NAMES.INGEST_DOCUMENT,
-    { doc_id: doc.id, workspace_id: workspaceId },
-    INGEST_SEND_OPTIONS,
-  );
-  if (typeof jobId === 'string' && jobId !== '') {
+  const jobId = await sendIngestJob(queue, workspaceId, doc.id, { lane });
+  if (jobId !== null) {
     const observed = doc.metadata['job_id'];
     await repository.updateIfUnchanged(
       workspaceId,
@@ -104,12 +99,8 @@ async function applyVersionBump(
   }
   const bumped = await deps.repository.updateWithVersionBump(workspaceId, documentId, input);
   if (bumped === undefined) return undefined;
-  // BLOCKER fix (M11-DOM-01): purge stale chunks BEFORE re-processing (cascades embeddings).
-  if (deps.chunksRepository !== undefined) {
-    await deps.chunksRepository.deleteByDocumentId(workspaceId, bumped.id);
-  }
   if (deps.queue !== undefined) {
-    await enqueueIngestJob(workspaceId, deps.queue, deps.repository, bumped);
+    await enqueueIngestJob(workspaceId, deps.queue, deps.repository, bumped, 'import');
   }
   if (deps.afterCreate !== undefined) await deps.afterCreate(bumped.id);
   if (deps.emitVersionCreated !== undefined) {
@@ -171,10 +162,13 @@ export async function resolveIngest(
   }
 
   try {
-    const created = await repository.create(workspaceId, input);
-    if (deps.queue !== undefined) {
-      await enqueueIngestJob(workspaceId, deps.queue, repository, created);
-    }
+    const { queue } = deps;
+    const created = await repository.create(
+      workspaceId,
+      input,
+      queue === undefined ? undefined : (documentId, db) => 
+        sendIngestJob(queue, workspaceId, documentId, { db, lane: input.source_type === 'wiki' ? 'edit' : 'import' }),
+    );
     if (deps.afterCreate !== undefined) await deps.afterCreate(created.id);
     return { kind: 'created', document: created };
   } catch (err) {

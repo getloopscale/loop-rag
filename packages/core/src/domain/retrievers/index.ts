@@ -13,7 +13,7 @@ export type { Retriever, VectorRetrieverOptions } from './types.js';
 export { RetrieverError } from './types.js';
 
 // Vector provider (production)
-export { createVectorRetriever, EMBEDDINGS_DIM } from './vector-retriever.js';
+export { createVectorRetriever, EMBEDDINGS_DIM, EXACT_SCOPE_MAX_CHUNKS } from './vector-retriever.js';
 
 // R2.1: Keyword (FTS) + Hybrid (RRF) retrievers
 export { createKeywordRetriever } from './keyword-retriever.js';

@@ -49,6 +49,19 @@ on:
   # Escape hatch: run on demand (before a release, when investigating a regression) without waiting
   # for the nightly run. looprag had NO `workflow_dispatch` on its test gates.
   workflow_dispatch:
+    inputs:
+      ingest_load:
+        description: Also run the load check of the queue of documents (about 25 minutes)
+        type: boolean
+        default: false
+      capacity_load:
+        description: Also try out the capacity test, with 1,000 customers
+        type: boolean
+        default: false
+      search_load:
+        description: Also run the load check of the vector search
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -83,7 +96,7 @@ jobs:
 
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:0.8.7-pg19-trixie@sha256:ace863afa68a13560603dc7366fad0adb4f5ddd0a21c8f06418195f32e03fa08
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -97,6 +110,17 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # A server that speaks S3, for the uploaded files. Its image has no shell for a health check, so
+      # the test that needs it waits for it.
+      storage:
+        image: versity/versitygw:v1.10.0@sha256:89cad13cc981986ee284cbafea4613f9533ce6fd5f37a2c96c4c4fb8adb3a316
+        env:
+          ROOT_ACCESS_KEY_ID: test-access
+          ROOT_SECRET_ACCESS_KEY: test-secret
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /tmp
+        ports:
+          - 7070
 
     env:
       # Fail loud (issue #73) — a required lane that cannot reach the DB must be
@@ -113,7 +137,9 @@ jobs:
           persist-credentials: false
 
       - name: Resolve Postgres URI (dynamic host port — shared self-hosted host)
-        run: echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+        run: |
+          echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+          echo "LOOPRAG_TEST_S3_ENDPOINT=http://localhost:${{ job.services.storage.ports['7070'] }}" >> "$GITHUB_ENV"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v4.4.0
@@ -181,7 +207,7 @@ jobs:
 
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:0.8.7-pg19-trixie@sha256:ace863afa68a13560603dc7366fad0adb4f5ddd0a21c8f06418195f32e03fa08
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -193,6 +219,17 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # A server that speaks S3, for the uploaded files. Its image has no shell for a health check, so
+      # the test that needs it waits for it.
+      storage:
+        image: versity/versitygw:v1.10.0@sha256:89cad13cc981986ee284cbafea4613f9533ce6fd5f37a2c96c4c4fb8adb3a316
+        env:
+          ROOT_ACCESS_KEY_ID: test-access
+          ROOT_SECRET_ACCESS_KEY: test-secret
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /tmp
+        ports:
+          - 7070
 
     env:
       REQUIRE_INTEGRATION: "true"
@@ -210,7 +247,9 @@ jobs:
           persist-credentials: false
 
       - name: Resolve Postgres URI (dynamic host port)
-        run: echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+        run: |
+          echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+          echo "LOOPRAG_TEST_S3_ENDPOINT=http://localhost:${{ job.services.storage.ports['7070'] }}" >> "$GITHUB_ENV"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v4.4.0
@@ -256,3 +295,82 @@ jobs:
       - name: Run every integration suite (real Postgres + real provider)
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
         run: pnpm -r test:integration
+
+  # The journey of the pull request tier (pr.yml, `isolation`), with the real model provider. The
+  # network has a way out here, because the provider is outside.
+  isolation-live:
+    name: isolation-live (LoopRag alone, real provider)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Build, start and walk through the product
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: https://api.openai.com/v1
+          ISOLATION_INTERNAL: "false"
+        run: dev/isolation/run.sh
+
+  # The last release and this version in turns on one database, so that an upgrade can be undone.
+  rollback:
+    name: rollback (the last release on the upgraded database)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # The last release is found by its tag.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Upgrade, go back and upgrade again
+        run: dev/isolation/rollback.sh
+
+  # Four workers under load for the limits of the queue (dev/load/ingest.mjs). By hand only: it takes
+  # long, and no change in most pull requests can move its numbers.
+  ingest-load:
+    name: ingest-load (four workers)
+    if: github.event_name == 'workflow_dispatch' && inputs.ingest_load
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Show the machine
+        run: nproc && free -m
+      - name: Load the queue
+        run: dev/load/run.sh ingest
+
+  # What a customer finds, and how fast, among many others (dev/load/search.mts).
+  search-load:
+    name: search-load (one customer among many)
+    if: github.event_name == 'workflow_dispatch' && inputs.search_load
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Show the machine
+        run: nproc && free -m && df -h /
+      - name: Load the search
+        run: dev/load/run.sh search
+
+  # The test with 50,000 customers (dev/load/capacity.mts) at 2% of its size, and a backup restored.
+  capacity-load:
+    name: capacity-load (1,000 customers)
+    if: github.event_name == 'workflow_dispatch' && inputs.capacity_load
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Show the machine
+        run: nproc && free -m && df -h /
+      - name: Load the service
+        run: dev/load/run.sh capacity

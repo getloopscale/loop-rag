@@ -17,7 +17,14 @@ import { createId } from '@paralleldrive/cuid2';
 import { assertTransition } from '../ingest/ingest-state-machine.js';
 import type { DocumentStatus } from '../ingest/ingest-state-machine.js';
 
-import { replaceCallerMetadata } from './document-metadata.js';
+import { replaceCallerMetadata, withoutText } from './document-metadata.js';
+import {
+  continuesEdit,
+  type Author,
+  type EditRun,
+  type PageVersion,
+  type PageVersionsReader,
+} from './page-versions.js';
 
 const ID_PREFIX = 'doc_';
 
@@ -64,6 +71,10 @@ export interface CreateDocumentInput {
    */
   readonly size_bytes?: number | null;
   readonly metadata?: Record<string, unknown>;
+  /** Who wrote the text. Recorded in the history of a wiki page. */
+  readonly author?: Author;
+  /** The uploaded file the text came from, as `Originals.keep` returned it. */
+  readonly original_id?: string;
 }
 
 export interface UpdateDocumentInput {
@@ -78,7 +89,21 @@ export interface UpdateDocumentInput {
   readonly job_id?: string;
   /** Set when the write replaces the content: `version` goes up by one. */
   readonly bump_version?: boolean;
+  /** Who wrote the text of a new version. Recorded in the history of a wiki page. */
+  readonly author?: Author;
+  /** The file the text of a new version came from. A new text without it lets go of the file. */
+  readonly original_id?: string;
+  /** Keeps the version before and the new one apart from the saves around them, as a restore needs. */
+  readonly separate_version?: boolean;
 }
+
+/** Runs a query in the transaction that stores the document. The queue takes it as its `db`. */
+export interface TransactionSql {
+  executeSql(text: string, values: unknown[]): Promise<{ rows: unknown[] }>;
+}
+
+/** Sends the job of a document that is being created, and returns the id of the job. */
+export type EnqueueNewDocument = (documentId: string, db?: TransactionSql) => Promise<string | null>;
 
 /** The collection does not exist in the workspace of the caller. */
 export class CollectionNotFoundError extends Error {
@@ -102,6 +127,65 @@ export function nextMetadata(
 
 export interface ListDocumentsOptions {
   readonly collection_id?: string;
+}
+
+/** Where a page of a list starts: right after this document, in order of creation. */
+export interface DocumentCursor {
+  /** ISO time as the store keeps it. PostgreSQL has microseconds, which a Date would lose. */
+  readonly created_at: string;
+  readonly id: string;
+}
+
+export interface DocumentPageOptions extends ListDocumentsOptions {
+  readonly source_type?: Document['source_type'];
+  readonly name?: string;
+  readonly limit: number;
+  /** Ignored when `after` is given. */
+  readonly offset?: number;
+  readonly after?: DocumentCursor;
+}
+
+export interface DocumentPage {
+  /** Without the text of the documents (#348). */
+  readonly items: Document[];
+  /** Null when there is nothing after this page. */
+  readonly next_cursor: string | null;
+}
+
+const CURSOR_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/;
+
+export function encodeDocumentCursor(cursor: DocumentCursor): string {
+  return Buffer.from(JSON.stringify([cursor.created_at, cursor.id])).toString('base64url');
+}
+
+/** Undefined when the text is not a cursor this server made. */
+export function decodeDocumentCursor(encoded: string): DocumentCursor | undefined {
+  try {
+    const value: unknown = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!Array.isArray(value) || value.length !== 2) return undefined;
+    const [createdAt, id] = value as unknown[];
+    if (typeof createdAt !== 'string' || typeof id !== 'string') return undefined;
+    if (!CURSOR_TIME.test(createdAt) || Number.isNaN(Date.parse(createdAt))) return undefined;
+    return { created_at: createdAt, id };
+  } catch {
+    return undefined;
+  }
+}
+
+/** A page out of `rows`, which hold one row more than the page when something follows it. */
+export function toDocumentPage(
+  rows: readonly { readonly document: Document; readonly created_at: string }[],
+  limit: number,
+): DocumentPage {
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    items: page.map(({ document }) => ({ ...document, metadata: withoutText(document.metadata) })),
+    next_cursor:
+      rows.length > limit && last !== undefined
+        ? encodeDocumentCursor({ created_at: last.created_at, id: last.document.id })
+        : null,
+  };
 }
 
 /** Issue #71 — result of an optimistic compare-and-set update. */
@@ -137,9 +221,19 @@ export function isExpectedState(
  * param, never from the input body.
  */
 export interface DocumentsRepository {
-  create(workspaceId: string, input: CreateDocumentInput): Promise<Document>;
+  /** With `enqueue`, the document and its job are stored together, or neither is (#347). */
+  create(workspaceId: string, input: CreateDocumentInput, enqueue?: EnqueueNewDocument): Promise<Document>;
+  /**
+   * Whether a job will finish the ingestion of the document without help: one waits in the queue, or
+   * a worker that is alive has it.
+   */
+  hasLiveJob(workspaceId: string, id: string): Promise<boolean>;
   get(workspaceId: string, id: string): Promise<Document | undefined>;
+  /** Every document with its text. For work that needs the text of all of them, never for a list. */
   list(workspaceId: string, opts?: ListDocumentsOptions): Promise<Document[]>;
+  /** One page in order of creation, without the text. */
+  listPage(workspaceId: string, opts: DocumentPageOptions): Promise<DocumentPage>;
+  count(workspaceId: string, opts?: ListDocumentsOptions): Promise<number>;
   update(
     workspaceId: string,
     id: string,
@@ -255,6 +349,10 @@ function applyUpdate(existing: Document, input: UpdateDocumentInput): Document {
   };
 }
 
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /** Find first doc in store matching a predicate (CC extraction — T0.1/T1.3). */
 function findByPredicate(
   store: Map<string, Document>,
@@ -266,8 +364,35 @@ function findByPredicate(
   return undefined;
 }
 
-export function createInMemoryDocumentsRepository(): DocumentsRepository {
+type StoredVersion = PageVersion & EditRun;
+
+const versionOf = (doc: Document, author: Author | null, editing_since: Date | null): StoredVersion => {
+  const okf = doc.metadata['okf'];
+  return {
+    version: doc.version,
+    name: doc.name,
+    author,
+    editing_since,
+    created_at: doc.updated_at,
+    content: typeof doc.metadata['raw_content'] === 'string' ? doc.metadata['raw_content'] : '',
+    okf: okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : null,
+  };
+};
+
+export function createInMemoryDocumentsRepository(): DocumentsRepository & PageVersionsReader {
   const store = new Map<string, Document>();
+  /** By document, the oldest first. */
+  const versions = new Map<string, StoredVersion[]>();
+
+  const recordVersion = (doc: Document, author: Author | null, separate: boolean): void => {
+    if (doc.source_type !== 'wiki') return;
+    const earlier = versions.get(doc.id) ?? [];
+    const previous = earlier[earlier.length - 1];
+    const now = new Date(doc.updated_at);
+    const continued = !separate && previous !== undefined && continuesEdit(previous, author, now);
+    const since = separate || previous === undefined ? null : continued ? previous.editing_since : now;
+    versions.set(doc.id, [...(continued ? earlier.slice(0, -1) : earlier), versionOf(doc, author, since)]);
+  };
 
   /** Return the row only when it belongs to the caller's workspace. */
   const owned = (workspaceId: string, id: string): Document | undefined => {
@@ -276,10 +401,12 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
   };
 
   return {
-    create(workspaceId, input) {
+    async create(workspaceId, input, enqueue) {
       const now = new Date().toISOString();
+      const id = `${ID_PREFIX}${createId()}`;
+      const jobId = (await enqueue?.(id)) ?? null;
       const doc: Document = {
-        id: `${ID_PREFIX}${createId()}`,
+        id,
         workspace_id: workspaceId,
         collection_id: input.collection_id,
         status: 'pending',
@@ -290,12 +417,16 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
         idempotency_key: input.idempotency_key ?? null,
         external_id: input.external_id ?? null,
         version: 1,
-        metadata: input.metadata ?? {},
+        metadata: { ...input.metadata, ...(jobId === null ? {} : { job_id: jobId }) },
         created_at: now,
         updated_at: now,
       };
       store.set(doc.id, doc);
-      return Promise.resolve(doc);
+      recordVersion(doc, input.author ?? null, false);
+      return doc;
+    },
+    hasLiveJob(workspaceId, id) {
+      return Promise.resolve(typeof owned(workspaceId, id)?.metadata['job_id'] === 'string');
     },
     get(workspaceId, id) {
       return Promise.resolve(owned(workspaceId, id));
@@ -311,6 +442,37 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
       );
       return Promise.resolve(sorted);
     },
+    listPage(workspaceId, opts) {
+      const { after } = opts;
+      const matching = Array.from(store.values())
+        .filter(
+          (d) =>
+            d.workspace_id === workspaceId &&
+            (opts.collection_id === undefined || d.collection_id === opts.collection_id) &&
+            (opts.source_type === undefined || d.source_type === opts.source_type) &&
+            (opts.name === undefined || d.name === opts.name),
+        )
+        .sort((a, b) => compareText(a.created_at, b.created_at) || compareText(a.id, b.id))
+        .filter(
+          (d) =>
+            after === undefined ||
+            (compareText(d.created_at, after.created_at) || compareText(d.id, after.id)) > 0,
+        );
+      const start = after === undefined ? (opts.offset ?? 0) : 0;
+      const rows = matching
+        .slice(start, start + opts.limit + 1)
+        .map((document) => ({ document, created_at: document.created_at }));
+      return Promise.resolve(toDocumentPage(rows, opts.limit));
+    },
+    count(workspaceId, opts) {
+      return Promise.resolve(
+        Array.from(store.values()).filter(
+          (d) =>
+            d.workspace_id === workspaceId &&
+            (opts?.collection_id === undefined || d.collection_id === opts.collection_id),
+        ).length,
+      );
+    },
     update(workspaceId, id, input) {
       const existing = owned(workspaceId, id);
       if (existing === undefined) return Promise.resolve(undefined);
@@ -322,6 +484,7 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
       if (rej !== undefined) return rej;
       const updated = applyUpdate(existing, input);
       store.set(id, updated);
+      if (input.bump_version === true) recordVersion(updated, input.author ?? null, input.separate_version === true);
       return Promise.resolve(updated);
     },
     updateIfUnchanged(workspaceId, id, input, expected) {
@@ -336,6 +499,7 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
       if (rej !== undefined) return rej;
       const updated = applyUpdate(existing, input);
       store.set(id, updated);
+      if (input.bump_version === true) recordVersion(updated, input.author ?? null, input.separate_version === true);
       return Promise.resolve({ outcome: 'updated', document: updated });
     },
     delete(workspaceId, id) {
@@ -402,7 +566,22 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
         updated_at: new Date().toISOString(),
       };
       store.set(id, updated);
+      recordVersion(updated, input.author ?? null, false);
       return Promise.resolve(updated);
+    },
+    listVersions(workspaceId, documentId, { before, limit }) {
+      if (owned(workspaceId, documentId) === undefined) return Promise.resolve([]);
+      const rows = (versions.get(documentId) ?? []).filter((v) => before === undefined || v.version < before);
+      return Promise.resolve(
+        rows
+          .reverse()
+          .slice(0, limit)
+          .map(({ version, name, author, created_at }) => ({ version, name, author, created_at })),
+      );
+    },
+    getVersion(workspaceId, documentId, version) {
+      if (owned(workspaceId, documentId) === undefined) return Promise.resolve(undefined);
+      return Promise.resolve(versions.get(documentId)?.find((v) => v.version === version));
     },
   };
 }

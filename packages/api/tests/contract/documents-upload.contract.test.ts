@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
+import { queueDatabase } from '../support/queue-database.js';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const sampleDocx = (): Buffer =>
@@ -46,7 +47,7 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
 
   it('returns 422 when metadata field is malformed JSON (code review #60)', async () => {
     const app = makeApp();
-    const mockQueue = { send: async () => 'job_1' };
+    const mockQueue = { ...queueDatabase, send: async () => 'job_1' };
     const appWithQueue = createApp({ queue: mockQueue as never });
 
     const colRes = await appWithQueue.request('/v1/collections', {
@@ -68,7 +69,7 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
 
   it('returns 422 when metadata field is empty string (EC-3)', async () => {
     const app = makeApp();
-    const mockQueue = { send: async () => 'job_1' };
+    const mockQueue = { ...queueDatabase, send: async () => 'job_1' };
     const appWithQueue = createApp({ queue: mockQueue as never });
 
     const colRes = await appWithQueue.request('/v1/collections', {
@@ -91,7 +92,7 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
   // M8 EC-2: the 422 body's `supported` list MUST derive from the dispatch map
   // (SUPPORTED_MIMES) — drift guard at the HTTP boundary, not just module level.
   it('returns 422 unsupported_file_type whose supported list == SUPPORTED_MIMES', async () => {
-    const mockQueue = { send: async () => 'job_1' };
+    const mockQueue = { ...queueDatabase, send: async () => 'job_1' };
     const appWithQueue = createApp({ queue: mockQueue as never });
     const { SUPPORTED_MIMES } = await import('../../src/server/ingest/file-to-text.js');
 
@@ -123,7 +124,7 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
   // any loader runs (plan T2.2 AC). The safeParse fails ahead of fileToText, so this
   // needs no ffmpeg/Whisper — a bogus mode on a video upload short-circuits to 422.
   it('returns 422 invalid_video_mode for an unknown video_mode value', async () => {
-    const mockQueue = { send: async () => 'job_1' };
+    const mockQueue = { ...queueDatabase, send: async () => 'job_1' };
     const appWithQueue = createApp({ queue: mockQueue as never });
 
     const colRes = await appWithQueue.request('/v1/collections', {
@@ -146,7 +147,7 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
   // ROADMAP-v2 M2 — a valid `video_mode` on a NON-video upload is ignored (the override
   // only applies when mimeToContentType(mime) === 'video'); the text file proceeds normally.
   it('ignores video_mode for a non-video file (text upload is unaffected)', async () => {
-    const mockQueue = { send: async () => 'job_1' };
+    const mockQueue = { ...queueDatabase, send: async () => 'job_1' };
     const appWithQueue = createApp({ queue: mockQueue as never });
 
     const colRes = await appWithQueue.request('/v1/collections', {
@@ -168,7 +169,7 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
   // ROADMAP-v2 M4 — `hi_res` is now an accepted ingest tier (was 422 pre-M4). On a
   // non-hi-res MIME it degrades to the normal path (EC-1), never a mode rejection.
   it('accepts ingest_mode=hi_res on a text upload and degrades (EC-1, not 422)', async () => {
-    const mockQueue = { send: async () => 'job_1' };
+    const mockQueue = { ...queueDatabase, send: async () => 'job_1' };
     const appWithQueue = createApp({ queue: mockQueue as never });
     const colRes = await appWithQueue.request('/v1/collections', {
       method: 'POST',
@@ -186,7 +187,7 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
 
   // ROADMAP-v2 M4 — an invalid ingest_mode is rejected at the boundary (EC-2).
   it('returns 422 invalid_ingest_mode for an unknown ingest_mode value', async () => {
-    const mockQueue = { send: async () => 'job_1' };
+    const mockQueue = { ...queueDatabase, send: async () => 'job_1' };
     const appWithQueue = createApp({ queue: mockQueue as never });
     const colRes = await appWithQueue.request('/v1/collections', {
       method: 'POST',
@@ -206,7 +207,7 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
   // ROADMAP-v2 M4 — hi_res on a real docx routes through the structured path (fileToChunks),
   // persisting metadata.loaded_chunks for the worker's replay loader (HTTP routing proof).
   it('hi_res on a real docx upload routes to structured extraction (loaded_chunks persisted)', async () => {
-    const mockQueue = { send: async () => 'job_1' };
+    const mockQueue = { ...queueDatabase, send: async () => 'job_1' };
     const app = createApp({ queue: mockQueue as never });
     const colRes = await app.request('/v1/collections', {
       method: 'POST',
@@ -227,7 +228,7 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
   });
 
   it('fast (default) on a real docx upload is text-only (no loaded_chunks)', async () => {
-    const mockQueue = { send: async () => 'job_1' };
+    const mockQueue = { ...queueDatabase, send: async () => 'job_1' };
     const app = createApp({ queue: mockQueue as never });
     const colRes = await app.request('/v1/collections', {
       method: 'POST',
@@ -249,7 +250,7 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
   // SECURITY (M4 review M4-DOM-01) — a caller cannot smuggle server-owned loaded_chunks
   // via the multipart metadata JSON; the server strips it before setting its own.
   it('strips a caller-supplied loaded_chunks from multipart metadata (no injection)', async () => {
-    const mockQueue = { send: async () => 'job_1' };
+    const mockQueue = { ...queueDatabase, send: async () => 'job_1' };
     const app = createApp({ queue: mockQueue as never });
     const colRes = await app.request('/v1/collections', {
       method: 'POST',

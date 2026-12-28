@@ -39,7 +39,7 @@
  * preserves the bidirectional contract.
  */
 import { createId } from '@paralleldrive/cuid2';
-import { and, count, desc, eq, sql } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { collections } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
@@ -82,6 +82,9 @@ export function _mapRow(row: CollectionRow): Collection {
   };
 }
 
+/** Not in the trash (#345). `delete` leaves it out, to remove a collection from there too. */
+const LIVE = isNull(collections.deleted_at);
+
 export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepository {
   const db = drizzle(pool);
 
@@ -113,7 +116,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
       const rows = await db
         .select()
         .from(collections)
-        .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)))
+        .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId), LIVE))
         .limit(1);
       const row = rows[0];
       return row === undefined ? undefined : _mapRow(row);
@@ -132,7 +135,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
       const base = db
         .select()
         .from(collections)
-        .where(eq(collections.workspace_id, workspaceId))
+        .where(and(eq(collections.workspace_id, workspaceId), LIVE))
         .orderBy(desc(collections.created_at), desc(collections.id));
       const offset = opts?.offset ?? 0;
       const rows =
@@ -146,7 +149,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
       const rows = await db
         .select({ n: count() })
         .from(collections)
-        .where(eq(collections.workspace_id, workspaceId));
+        .where(and(eq(collections.workspace_id, workspaceId), LIVE));
       return rows[0]?.n ?? 0;
     },
 
@@ -163,7 +166,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
         const existing = await tx
           .select()
           .from(collections)
-          .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)))
+          .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId), LIVE))
           .for('update')
           .limit(1);
         const existingRow = existing[0];
@@ -186,7 +189,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
             metadata_schema: nextMetadata,
             updated_at: new Date(),
           })
-          .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)))
+          .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId), LIVE))
           .returning();
 
         if (updated === undefined) return undefined;

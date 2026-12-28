@@ -17,6 +17,7 @@ import { createApp } from '../../src/server/app.js';
 import { createInMemoryChunksRepository } from '../../src/server/store/chunks-store.js';
 import { createInMemoryDocumentsRepository } from '../../src/server/store/documents-store.js';
 import { createInMemoryWebhookEndpointsRepository } from '../../src/server/store/webhook-endpoints-store.js';
+import { queueDatabase } from '../support/queue-database.js';
 
 /** version_created payloads that reached queue.send. */
 function versionCreatedSends(queue: PgBoss): unknown[] {
@@ -27,6 +28,7 @@ function versionCreatedSends(queue: PgBoss): unknown[] {
 
 function makeFakeQueue(): PgBoss {
   return {
+    ...queueDatabase,
     send: vi.fn(() => Promise.resolve('mock-job-id')),
     cancel: vi.fn(() => Promise.resolve()),
   } as unknown as PgBoss;
@@ -168,27 +170,6 @@ describe('M11 external_id re-ingest + version bump (ADR D2)', () => {
     // the doc stays in `deleting`, not resurrected to pending
     const after = await documentsRepository.get('default', seeded.id);
     expect(after?.status).toBe('deleting');
-  });
-
-  it('purges stale chunks on a version bump (regression guard for the retrieval-correctness fix)', async () => {
-    // BLOCKER M11-DOM-01 regression guard: if the deleteByDocumentId call is ever
-    // removed, this spy assertion fails — old-content vectors would otherwise
-    // survive the re-ingest (embedding upsert is ON CONFLICT DO NOTHING).
-    const chunksRepository = createInMemoryChunksRepository();
-    const deleteSpy = vi.spyOn(chunksRepository, 'deleteByDocumentId');
-    const chunkApp = createApp({ queue: makeFakeQueue(), chunksRepository });
-
-    const first = (await (await postRaw(chunkApp, {
-      collection_id: COL, name: 'd.txt', content: 'v1', external_id: 'ext-C',
-    })).json()) as DocBody;
-
-    // a no-op re-ingest must NOT purge chunks
-    await postRaw(chunkApp, { collection_id: COL, name: 'd.txt', content: 'v1', external_id: 'ext-C' });
-    expect(deleteSpy).not.toHaveBeenCalled();
-
-    // a content-changing re-ingest MUST purge the old chunks before re-processing
-    await postRaw(chunkApp, { collection_id: COL, name: 'd.txt', content: 'v2 changed', external_id: 'ext-C' });
-    expect(deleteSpy).toHaveBeenCalledWith('default', first.id);
   });
 
   it('fails-closed on the external_id race-recovery path for a deleting doc too', async () => {

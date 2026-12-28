@@ -63,7 +63,7 @@ beforeEach(async () => {
   provisioned = [];
   seenAuthorization = [];
   const app = createApp({ authVerifier: registry });
-  const oauth = loadOAuthConfig({ LOOPMCP_RESOURCE: TEST_RESOURCE, LOOPSCALE_OAUTH_ISSUER: as.issuer });
+  const oauth = loadOAuthConfig({ LOOPRAG_MCP_RESOURCE: TEST_RESOURCE, LOOPRAG_MCP_OAUTH_ISSUER: as.issuer });
   handle = await connectStreamableHttp({
     host: '127.0.0.1',
     port: 0,
@@ -142,6 +142,6 @@ describe('MCP host — tenancy without token passthrough', () => {
     await call(a, 'list_collections');
     const [handleId] = seenAuthorization.map((h) => h.replace(/^Bearer /, ''));
     const principal = await registry.resolvePrincipal(handleId ?? '');
-    expect(principal).toEqual({ workspaceId: 'tenant-a', userId: null, role: 'member', scopes: ['rag:read', 'rag:write', 'rag:delete'] });
+    expect(principal).toEqual({ agentId: expect.any(String) as string, workspaceId: 'tenant-a', userId: null, role: 'member', scopes: ['rag:read', 'rag:write', 'rag:delete'] });
   });
 });

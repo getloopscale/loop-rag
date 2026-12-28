@@ -28,8 +28,6 @@ import {
   embedStage,
   storeStage,
   isFolderMarker,
-  wikiLinkStage,
-  type WikiLinkStageDeps,
   type ChunkedDoc,
   type EmbeddedDoc,
   type ParsedDoc,
@@ -40,6 +38,7 @@ import type { Pool } from 'pg';
 import type { IngestStage } from './server/ingest/ingest-state-machine.js';
 import { selectEmbedder } from './server/providers/embedder-selection.js';
 import type { DrainLogger } from './server/queue/graceful-drain.js';
+import { createSharedTokenBucket } from './server/shared/shared-token-bucket.js';
 import { createTokenBucket, type TokenBucket } from './server/shared/token-bucket.js';
 import type { ExecuteStageFn, PipelineCtx } from './worker-types.js';
 
@@ -62,12 +61,6 @@ export interface BuildDefaultStageExecutorDeps {
    * `OPENAI_API_KEY`-based rule is unchanged (back-compat).
    */
   readonly embedder?: Embedder;
-  /**
-   * The entity-graph store. v9-M2 (ADR 0009): the GraphRAG extraction stage is removed;
-   * the ONLY remaining writer is the always-on OKF wiki link stage below, which is
-   * ungated — so this dep must stay optional-but-supplied, never flag-conditional.
-   */
-  readonly graphStore?: WikiLinkStageDeps['graphStore'];
   /**
    * v9-M3 T3.1 (ADR D2/D3) — circuit-breaker registry for the ingest embedder.
    *
@@ -173,10 +166,30 @@ function rejectOnAbort(signal: AbortSignal, makeError: () => Error): { expired: 
 
 // ROADMAP-v8 M4 — exported so the worker can build ONE shared bucket at boot and inject it into
 // every per-job stage executor (keeping the embedding-rate ceiling shared, not multiplied per job).
-export function defaultBucket(env: NodeJS.ProcessEnv): TokenBucket {
+// With a pool the ceiling is shared by every worker too (#330).
+export function defaultBucket(env: NodeJS.ProcessEnv, pool?: Pick<Pool, 'query'>): TokenBucket {
   const ratePerMinute = parsePositiveEnv(env, 'LOOPRAG_EMBED_RPM', 3000);
   const burst = parsePositiveEnv(env, 'LOOPRAG_EMBED_BURST', 100);
-  return createTokenBucket({ ratePerMinute, burst });
+  return pool === undefined
+    ? createTokenBucket({ ratePerMinute, burst })
+    : createSharedTokenBucket({ pool, ratePerMinute, burst });
+}
+
+/** The vectors a document already has for passages with these texts, from the same model. */
+async function findStoredVectors(
+  pool: Pick<Pool, 'query'>,
+  documentId: string,
+  { provider, model }: Pick<Embedder, 'provider' | 'model'>,
+  texts: readonly string[],
+): Promise<Map<string, number[]>> {
+  const { rows } = await pool.query<{ text: string; vector: string }>(
+    `SELECT DISTINCT ON (c.text) c.text, e.vector::text AS vector
+       FROM chunks c
+       JOIN embeddings e ON e.chunk_id = c.id AND e.provider = $2 AND e.model = $3
+      WHERE c.document_id = $1 AND c.text = ANY ($4::text[])`,
+    [documentId, provider, model, texts],
+  );
+  return new Map(rows.map((row) => [row.text, JSON.parse(row.vector) as number[]]));
 }
 
 export function buildDefaultStageExecutor(
@@ -326,7 +339,16 @@ export function buildDefaultStageExecutor(
         let embedded: EmbeddedDoc;
         try {
           embedded = await Promise.race([
-            embedStage({ embedder, tokenBucket, embedKey }, ctx.chunked as ChunkedDoc, { signal }),
+            embedStage(
+              {
+                embedder,
+                tokenBucket,
+                embedKey,
+                storedVectors: (texts) => findStoredVectors(deps.pool, doc.id, embedder, texts),
+              },
+              ctx.chunked as ChunkedDoc,
+              { signal },
+            ),
             deadline.expired,
           ]);
         } catch (err) {
@@ -391,6 +413,7 @@ export function buildDefaultStageExecutor(
           {
             doc_id: doc.id,
             collection_id: doc.collection_id,
+            version: doc.version,
             ...(typeof docContentType === 'string' && docContentType !== ''
               ? { content_type: docContentType }
               : {}),
@@ -398,26 +421,6 @@ export function buildDefaultStageExecutor(
             ...(okfTags !== undefined && okfTags.length > 0 ? { okf_tags: okfTags } : {}),
           },
         );
-
-        // Open Wiki / OKF (2026) — deterministic wiki LINK-graph feed. ALWAYS-ON for
-        // wiki pages (UNGATED — this is the graph's only writer now): parses the page's wikilinks into
-        // `wiki_page` nodes + `wiki_link` edges in the SAME graph store, complementary
-        // to the LLM entity-graph. Zero LLM, best-effort — a failure NEVER aborts ingest
-        // (the chunks are committed; the graph is a derived index). Sidesteps #121.
-        if (stored.aborted !== true && doc.source_type === 'wiki' && deps.graphStore !== undefined) {
-          try {
-            const wikiRes = await wikiLinkStage(
-              { pool: deps.pool, graphStore: deps.graphStore },
-              { doc_id: doc.id },
-            );
-            deps.logger.info(
-              { docId: doc.id, wiki_graph_nodes: wikiRes.node_count, wiki_graph_edges: wikiRes.edge_count },
-              '[wiki-link] fed graph',
-            );
-          } catch (err) {
-            deps.logger.error({ docId: doc.id, err }, '[wiki-link] feed failed (non-fatal)');
-          }
-        }
 
         const nextCtx: PipelineCtx = {
           ...ctx,

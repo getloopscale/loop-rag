@@ -13,17 +13,10 @@
  * Continuous refill happens lazily at every consume() call based on elapsed
  * time since `lastRefill`, capped at `burst`.
  *
- * EC-4 absorbed — SINGLE-WORKER MVP CAP: this bucket is in-process. Running
- * multiple worker replicas would give each its own independent bucket and
- * collectively exceed the OpenAI ceiling -> 429 storms. MVP enforces
- * `replicas: 1` in `docker-compose.yaml` (T5.3) + Accepted Risk #6. Multi-
- * worker horizontal scale requires a Postgres-backed bucket (SELECT FOR
- * UPDATE on `rate_buckets` table) and is backlogged as the
- * `r4-api-worker-horizontal-scale` slice.
+ * It counts in the memory of one process. Workers share the limit of the provider through
+ * `shared-token-bucket.ts`; this one serves the runs without a database pool.
  *
  * @see ADR D5 (.claude/knowledge-base/plans/r4-api-documents-plan.md § D5)
- * @see EC-4 (single-worker MVP cap absorbed)
- * @see backlog slice `r4-api-worker-horizontal-scale` (Postgres-backed bucket)
  */
 export interface TokenBucket {
   consume(key: string, n: number): Promise<void>;

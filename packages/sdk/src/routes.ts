@@ -32,6 +32,8 @@ export const ROUTES: readonly RouteEntry[] = [
   { method: 'patch', path: '/v1/documents/{id}', handler: 'documents.updateMetadata' },
   { method: 'delete', path: '/v1/documents/{id}', handler: 'documents.del' },
   { method: 'post', path: '/v1/documents/{id}/retry', handler: 'documents.retry' },
+  { method: 'get', path: '/v1/documents/{id}/original', handler: 'documents.original' },
+  { method: 'post', path: '/v1/documents/{id}/reprocess', handler: 'documents.reprocess' },
   { method: 'put', path: '/v1/documents/{id}/raw', handler: 'documents.updateRaw' },
   { method: 'put', path: '/v1/documents/{id}/url', handler: 'documents.updateFromUrl' },
   // documents-content (3)
@@ -67,6 +69,16 @@ export const ROUTES: readonly RouteEntry[] = [
   { method: 'delete', path: '/v1/members/{user_id}', handler: 'members.remove' },
   // analytics (1) — M5
   { method: 'get', path: '/v1/analytics', handler: 'analytics.summary' },
+  // wiki: the history of a page (4)
+  { method: 'get', path: '/v1/wiki/pages/{id}/versions', handler: 'wiki.versions' },
+  { method: 'get', path: '/v1/wiki/pages/{id}/versions/{version}', handler: 'wiki.version' },
+  { method: 'get', path: '/v1/wiki/pages/{id}/diff', handler: 'wiki.diff' },
+  { method: 'post', path: '/v1/wiki/pages/{id}/restore', handler: 'wiki.restore' },
+  // trash (3)
+  { method: 'get', path: '/v1/trash', handler: 'trash.list' },
+  { method: 'post', path: '/v1/trash/{id}/restore', handler: 'trash.restore' },
+  { method: 'delete', path: '/v1/trash/{id}', handler: 'trash.del' },
+  { method: 'get', path: '/v1/usage', handler: 'usage.retrieve' },
 ];
 
 /**

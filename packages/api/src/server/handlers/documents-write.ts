@@ -13,9 +13,10 @@ import type { Context } from 'hono';
 import { VideoModeSchema } from 'looprag-contract/document';
 import { parseOkfFrontmatter } from 'looprag-core/pipeline';
 
-import { FileParseError, fileToChunks, fileToText, isHiResMime, isSupportedMime, mimeToContentType, SUPPORTED_MIMES, videoLoaderMapFor } from '../ingest/file-to-text.js';
-import { detectPdfOcrGap } from '../ingest/ocr-gap.js';
+import { extractFile, type ExtractedFile } from '../ingest/extract-file.js';
+import { FileParseError, isSupportedMime, mimeToContentType, SUPPORTED_MIMES, videoLoaderMapFor } from '../ingest/file-to-text.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
+import type { UploadedFile } from '../originals/originals.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import type { CreateDocumentInput } from '../store/documents-store.js';
 import {
@@ -30,13 +31,12 @@ import {
   documentDeleting,
   enqueueFreshIngestJob,
   observedJobId,
-  parseIfMatch,
   readJsonBody,
   reingestMetadata,
   tryCancelActiveJob,
-  versionEtag,
-  versionMismatch,
 } from './_internal/helpers.js';
+import { keepOriginal } from './_internal/keep-original.js';
+import { findEditablePage, saveWikiPage } from './_internal/save-wiki-page.js';
 import {
   MAX_FETCH_BYTES,
   createOrReturnCached,
@@ -54,7 +54,7 @@ import { emptyUrlResponse, fetchDocumentContent, UrlFetchError, urlFetchErrorRes
 export async function parseMultipartUpload(
   c: Context,
   body: Record<string, unknown>,
-): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown>; externalId: string | null; contentType: string }> {
+): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown>; externalId: string | null; contentType: string; file: UploadedFile }> {
   const file = body['file'];
   if (!(file instanceof File)) {
     return c.json({ error: 'invalid_file_field', detail: 'file must be a multipart file upload, not a string' }, 422);
@@ -96,25 +96,17 @@ export async function parseMultipartUpload(
       422,
     );
   }
-  let content: string;
-  // ROADMAP-v2 M3/M4 — a hi-res MIME (office/pdf) is HETEROGENEOUS (text + table + image).
-  // Only in the `hi_res` tier do we run the structured extraction (fileToChunks) + persist the
-  // chunks for the worker to replay. In `fast` (default) the loader takes the text-only path
-  // (fileToText → textOnly loaders, no OCR) so latency matches the pre-M3 path (EC-1: a
-  // non-hi-res MIME with `hi_res` simply falls through to fileToText — never an error).
-  let loadedChunksJson: string | undefined;
+  let extracted: ExtractedFile;
   try {
-    if (ingestMode === 'hi_res' && isHiResMime(mime)) {
-      const chunks = await fileToChunks(buf, mime, file.name);
-      content = chunks.map((ch) => ch.text).join('\n');
-      loadedChunksJson = JSON.stringify(chunks);
-    } else {
-      content = await fileToText(buf, mime, file.name, videoLoaderOverride);
-    }
+    extracted = await extractFile({
+      bytes: buf, mime, name: file.name, mode: ingestMode,
+      ...(videoLoaderOverride === undefined ? {} : { videoLoaders: videoLoaderOverride }),
+    });
   } catch (err) {
     if (err instanceof FileParseError) return c.json({ error: 'file_parse_error', detail: err.message }, 422);
     throw err;
   }
+  const { content } = extracted;
   if (content.trim().length === 0) {
     return c.json({ error: 'empty_content', detail: 'file produced no text content' }, 422);
   }
@@ -128,38 +120,16 @@ export async function parseMultipartUpload(
       return c.json({ error: 'invalid_metadata', detail: 'metadata field is not valid JSON' }, 422);
     }
   }
-  // SECURITY (M4 review M4-DOM-01) — `loaded_chunks` and `ingest_mode` are server-owned:
-  // strip any caller-supplied values from the parsed multipart metadata BEFORE setting the
-  // real ones, so a caller cannot smuggle attacker-chosen structured chunks (content_type,
-  // table text) that the worker's replay loader would trust in `fast` mode.
-  delete metadata['loaded_chunks'];
-  delete metadata['ingest_mode'];
-  // #103 — `ocr_gap` is server-authoritative; strip any caller-supplied value.
-  delete metadata['ocr_gap'];
-  // Attach the structured chunks (hi-res only) so the worker's replay loader
-  // reconstructs per-chunk modality instead of re-parsing flattened text.
-  if (loadedChunksJson !== undefined) metadata['loaded_chunks'] = loadedChunksJson;
-  // M4 — persist the resolved tier for auditability/metering (D4/D5).
-  metadata['ingest_mode'] = ingestMode;
-  // #103 — flag image-only / scanned PDFs (extracted text far below the page count)
-  // so a scanned PDF is never a silent title-only success. Fail-soft (D2): detection
-  // never fails the ingest. Remediation: the docling-OCR opt-in (LOOPRAG_DOCLING_URL +
-  // ingest_mode=hi_res).
-  if (await detectPdfOcrGap({ mime, buf, text: content })) {
-    metadata['ocr_gap'] = true;
-    // eslint-disable-next-line no-console -- structured stderr signal; the gap must not be silent
-    console.error(
-      `[ingest] ocr_gap detected (${file.name}): image-only PDF — body not extracted; enable docling-OCR (LOOPRAG_DOCLING_URL + ingest_mode=hi_res) to OCR it`,
-    );
-  }
+  // SECURITY (M4 review M4-DOM-01): these belong to the server. A caller that could send its own
+  // `loaded_chunks` would choose what the worker indexes.
+  for (const key of ['loaded_chunks', 'ingest_mode', 'ocr_gap']) delete metadata[key];
+  const { content_type: contentType, ...serverMetadata } = extracted.metadata;
+  Object.assign(metadata, serverMetadata);
   // M11 (review M11-WIRE-07): thread external_id from the multipart form so a
   // re-uploaded file under the same stable external_id version-bumps in place,
   // consistent with the raw + url JSON paths.
   const externalId = typeof body['external_id'] === 'string' && body['external_id'] !== '' ? body['external_id'] : null;
-  // ROADMAP-v2 M0 — derive modality from the upload MIME so the worker can tag
-  // chunks (a real image upload lands content_type='image', not 'text').
-  const contentType = mimeToContentType(mime);
-  return { collectionId, name, content, hash, metadata, externalId, contentType };
+  return { collectionId, name, content, hash, metadata, externalId, contentType, file: { bytes: buf, mime, name: file.name } };
 }
 
 /** r4-api-documents-file-upload T1.2: POST /v1/documents (multipart). */
@@ -171,9 +141,14 @@ export function registerMultipartUploadRoute(app: OpenAPIHono, deps: DocumentsRo
     const parsed = await parseMultipartUpload(c, body);
     if (parsed instanceof Response) return parsed;
 
+    const workspaceId = getPrincipal(c).workspaceId;
+    const originalId = await keepOriginal(c, deps.originals, workspaceId, parsed.file);
+    if (originalId instanceof Response) return originalId;
+
     const input: CreateDocumentInput = {
       collection_id: parsed.collectionId,
       name: parsed.name,
+      ...(originalId === undefined ? {} : { original_id: originalId }),
       source_type: 'raw',
       sha256_hash: parsed.hash,
       external_id: parsed.externalId,
@@ -194,7 +169,7 @@ export function registerMultipartUploadRoute(app: OpenAPIHono, deps: DocumentsRo
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, parsed.collectionId, parsed.content, 'text'),
       deps.emitDocumentVersionCreated,
-      deps.chunksRepository,
+      deps.originals,
     );
   });
 }
@@ -245,8 +220,6 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
     // below and the stale job fences itself out (worker #74).
     await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
 
-    // EC-2: delete old chunks before re-ingest
-    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
     // Issue #74: ALWAYS enqueue a fresh job. The winning re-ingest reset the doc
     // to `pending` and cancelled any prior job (above), so exactly one fresh job
     // is required — the old `skipEnqueue` optimization (pre-#70) stranded
@@ -319,8 +292,6 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
     // job (see PUT /raw — #74 CONC-02: a cancel failure never strands the doc).
     await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
 
-    // EC-2: delete old chunks before re-ingest
-    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
     // Issue #74: always enqueue one fresh job (see PUT /raw for the rationale).
     await enqueueFreshIngestJob(c, deps.repository, deps.queue, id);
     // T4.2: re-extract elements over the freshly-fetched content.
@@ -335,24 +306,8 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
   // doc metadata, and re-embeds via the same concurrency-safe re-ingest path.
   // Rename/move is a content update (the OKF `path` lives in the frontmatter).
   app.put('/v1/wiki/pages/:id', requireScopeOnPrincipal('rag:write'), async (c) => {
-    if (deps.queue === undefined) return queueUnavailable(c);
-    const id = c.req.param('id');
-    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
-    if (doc === undefined || doc.source_type !== 'wiki') {
-      return c.json({ error: 'wiki_page_not_found' }, 404);
-    }
-    if (doc.status === 'deleting') return documentDeleting(c, id);
-
-    // An edit says which version it started from. Without the header the last write wins, which
-    // is what clients older than this check expect.
-    const ifMatch = parseIfMatch(c.req.header('if-match'));
-    if (ifMatch === 'invalid') {
-      return c.json(
-        { error: 'invalid_if_match', detail: 'If-Match must be the ETag of the page, for example "3", or *' },
-        400,
-      );
-    }
-    if (typeof ifMatch === 'number' && ifMatch !== doc.version) return versionMismatch(c, id, doc.version);
+    const editable = await findEditablePage(c, deps, c.req.param('id'));
+    if (editable instanceof Response) return editable;
 
     const body = await readJsonBody<{ name?: string; content?: string }>(c);
     if (typeof body.content !== 'string' || body.content.trim().length === 0) {
@@ -364,48 +319,7 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
 
     // OKF-aware: parse frontmatter, embed the STRIPPED body, surface okf as metadata.
     const { okf, content: strippedContent } = parseOkfFrontmatter(body.content);
-    const nextName =
-      typeof body.name === 'string' && body.name.trim() !== '' ? body.name : doc.name;
-
-    const outcome = await deps.repository.updateIfUnchanged(
-      getPrincipal(c).workspaceId,
-      id,
-      {
-        status: 'pending',
-        bump_version: true,
-        name: nextName,
-        metadata: reingestMetadata(doc.metadata, {
-          raw_content: strippedContent,
-          content_type: 'text',
-          okf,
-        }),
-      },
-      { status: doc.status, jobId: observedJobId(doc.metadata), version: doc.version },
-    );
-    if (outcome.outcome === 'not_found') return notFound(c, id);
-    if (outcome.outcome === 'conflict') {
-      const current = await deps.repository.get(getPrincipal(c).workspaceId, id);
-      if (current === undefined) return notFound(c, id);
-      return typeof ifMatch === 'number' && current.version !== ifMatch
-        ? versionMismatch(c, id, current.version)
-        : documentConflict(c, id);
-    }
-
-    await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
-    if (deps.chunksRepository !== undefined) {
-      await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
-    }
-    await enqueueFreshIngestJob(c, deps.repository, deps.queue, id);
-    await reextractElements(
-      deps,
-      getPrincipal(c).workspaceId,
-      id,
-      doc.collection_id,
-      strippedContent,
-      'text',
-    );
-    const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
-    c.header('ETag', versionEtag(outcome.document.version));
-    return c.json(updated, 202);
+    const name = typeof body.name === 'string' && body.name.trim() !== '' ? body.name : editable.page.name;
+    return saveWikiPage(c, deps, editable, { name, content: strippedContent, okf });
   });
 }

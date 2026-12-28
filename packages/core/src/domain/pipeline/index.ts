@@ -84,22 +84,21 @@ export { embedStage } from './stages/embed-stage.js';
 export type { EmbedStageDeps, EmbedStageOptions } from './stages/embed-stage.js';
 export { storeStage } from './stages/store-stage.js';
 export type { StoreStageDeps, StoreStageTarget } from './stages/store-stage.js';
-export { isFolderMarker, wikiLinkStage } from './stages/wiki-link-stage.js';
-export type { WikiLinkStageDeps, WikiLinkResult } from './stages/wiki-link-stage.js';
 export { parseOkfFrontmatter } from '../wiki/okf-frontmatter.js';
 export type { OkfFrontmatter, ParsedOkf } from '../wiki/okf-frontmatter.js';
 export { buildOkfWikiPages, sanitizeConceptName } from '../wiki/okf-producer.js';
 export type { WikiPageDraft, ProducerOptions } from '../wiki/okf-producer.js';
-export { parseWikilinks, slugifyWikiName } from '../wiki/wikilink-parser.js';
+export { resolveWikiLinks } from '../wiki/wiki-links.js';
+export type { LinkedPage, ResolvedWikiLinks } from '../wiki/wiki-links.js';
+export { parseWikilinks } from '../wiki/wikilink-parser.js';
+export type { WikiLink } from '../wiki/wikilink-parser.js';
+export { isFolderMarker } from '../wiki/folder-marker.js';
 export { normalizeOkfPath } from '../wiki/okf-path.js';
 export { buildOkfIndex } from '../wiki/okf-index.js';
 export type { OkfIndexPage } from '../wiki/okf-index.js';
 export { buildLogEntry, prependLogEntry } from '../wiki/okf-log.js';
 export { buildBundleEntries, bundleEntryPath } from '../wiki/okf-bundle.js';
 export type { OkfBundlePage, BundleEntry } from '../wiki/okf-bundle.js';
-// The graph store factory the worker composes. v9-M2: the OKF wiki link stage is its
-// only writer and GET /v1/collections/{id}/graph its only reader (ADR 0009 / D4, D6).
-export { createGraphStore, type GraphStore } from '../graph-store/index.js';
 // The heuristic extractor is re-exported for the OKF wiki materialisation path
 // (handlers/documents.ts), NOT for GraphRAG ingest — that substrate is removed (ADR 0009).
 export { createHeuristicExtractor, type GraphExtractor } from '../extraction/index.js';

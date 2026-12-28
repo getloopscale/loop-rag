@@ -17,7 +17,11 @@ import PgBoss from 'pg-boss';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 import { runMigrate } from '../../src/migrate.js';
+import { createServiceMetrics } from '../../src/server/metrics/service-metrics.js';
+import { sweepOriginals } from '../../src/server/originals/originals.js';
 import { JOB_NAMES } from '../../src/server/queue/queue.js';
+import { purgeExpiredTrash } from '../../src/server/queue/trash-purge.js';
+import { indexLargeWorkspaces } from '../../src/server/queue/vector-index.js';
 import { createPostgresWebhookEndpointsRepository } from '../../src/server/store/webhook-endpoints-store-pg.js';
 import { runReconcileOnce } from '../../src/server/webhooks/webhook-reconciler.js';
 
@@ -163,6 +167,99 @@ describeIntegration('webhook background work under row level security (#243)', (
     for (const ws of WORKSPACES) {
       const endpoint = await repo.getInternalById(`ep-${ws}`);
       expect(endpoint?.workspace_id).toBe(ws);
+    }
+  });
+
+  it('as rag_worker, the expired trash of every workspace is removed', async () => {
+    const owner = new pg.Client({ connectionString: uriFor(database) });
+    await owner.connect();
+    try {
+      for (const ws of WORKSPACES) {
+        await owner.query(
+          `INSERT INTO collections (id, workspace_id, name, deleted_at) VALUES ($1, $2, $1, now() - interval '31 days')`,
+          [`col-${ws}`, ws],
+        );
+        await owner.query(
+          `INSERT INTO documents (id, workspace_id, collection_id, status, name, source_type, deleted_at)
+           VALUES ($1, $2, $3, 'ready', $1, 'wiki', now() - interval '31 days')`,
+          [`doc-${ws}`, ws, `col-${ws}`],
+        );
+        await owner.query(
+          `INSERT INTO document_contents (workspace_id, document_id, version, content) VALUES ($1, $2, 1, 'text')`,
+          [ws, `doc-${ws}`],
+        );
+      }
+      expect(await purgeExpiredTrash(workerPool)).toBe(4);
+      const { rows } = await owner.query<{ left: number }>(
+        `SELECT (SELECT count(*) FROM collections)::int + (SELECT count(*) FROM documents)::int
+              + (SELECT count(*) FROM document_contents)::int AS left`,
+      );
+      expect(rows[0]?.left).toBe(0);
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it('as rag_worker, the passages of every large workspace go to the vector index', async () => {
+    const owner = new pg.Client({ connectionString: uriFor(database) });
+    await owner.connect();
+    try {
+      for (const ws of WORKSPACES) {
+        await owner.query(`INSERT INTO collections (id, workspace_id, name) VALUES ($1, $2, $1)`, [`large-${ws}`, ws]);
+        await owner.query(
+          `INSERT INTO documents (id, workspace_id, collection_id, status, name, source_type)
+           VALUES ($1, $2, $1, 'ready', $1, 'raw')`,
+          [`large-${ws}`, ws],
+        );
+        await owner.query(
+          `INSERT INTO chunks (id, document_id, collection_id, workspace_id, index, text)
+           SELECT $1 || g, $1, $1, $2, g, 'text' FROM generate_series(1, 3) g`,
+          [`large-${ws}`, ws],
+        );
+        await owner.query(
+          `INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector)
+           SELECT $1 || g, $1 || g, 'p', 'm', 1536, array_fill(g::real, ARRAY[1536])::vector FROM generate_series(1, 3) g`,
+          [`large-${ws}`],
+        );
+      }
+      expect(await indexLargeWorkspaces(workerPool, { above: 2 })).toBe(6);
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it('as rag_worker, the files no document has are removed in every workspace', async () => {
+    const owner = new pg.Client({ connectionString: uriFor(database) });
+    await owner.connect();
+    try {
+      for (const ws of WORKSPACES) {
+        await owner.query(
+          `INSERT INTO original_files (workspace_id, id, name, mime, size_bytes, sha256, attached_at)
+           VALUES ($1, 'orig', 'a.txt', 'text/plain', 1, 'hash', now())`,
+          [ws],
+        );
+      }
+      const removed: string[] = [];
+      const storage = { remove: (key: string) => Promise.resolve(void removed.push(key)) };
+      expect(await sweepOriginals(workerPool, storage)).toBe(2);
+      expect(removed.sort()).toEqual(WORKSPACES.map((ws) => `${ws}/orig`));
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it('as rag_worker, the metrics read the queues and the use of every workspace', async () => {
+    const owner = new pg.Client({ connectionString: uriFor(database) });
+    await owner.connect();
+    try {
+      await owner.query(`INSERT INTO workspace_usage (workspace_id, documents) VALUES ('ws-heavy-a', 900), ('ws-heavy-b', 800)`);
+      const text = await createServiceMetrics({ pool: workerPool, workspaces: true, warn: () => undefined }).read();
+      expect(text).toContain('looprag_database_up 1');
+      for (const [ws, documents] of [['ws-heavy-a', 900], ['ws-heavy-b', 800]] as const) {
+        expect(text).toContain(`looprag_heaviest_workspaces_documents{workspace_id="${ws}"} ${documents}`);
+      }
+    } finally {
+      await owner.end();
     }
   });
 });

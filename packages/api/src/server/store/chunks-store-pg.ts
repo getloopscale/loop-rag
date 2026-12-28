@@ -8,7 +8,7 @@
  */
 import { and, asc, eq, gt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { chunks, embeddings } from 'looprag-core/vectorstore';
+import { chunks, embeddings, passage_vectors } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import type {
@@ -75,18 +75,9 @@ export function createPostgresChunksRepository(pool: Pool): ChunksRepository {
       return rows[0] === undefined ? null : mapRow(rows[0]);
     },
 
-    async deleteByDocumentId(workspaceId: string, documentId: string): Promise<number> {
-      const result = await db
-        .delete(chunks)
-        .where(and(eq(chunks.workspace_id, workspaceId), eq(chunks.document_id, documentId)))
-        .returning({ id: chunks.id });
-      return result.length;
-    },
-
     async updateText(workspaceId: string, chunkId: string, text: string, embedding: number[]): Promise<ChunkRecord | null> {
-      // chunk-edit: text lives on `chunks`; the vector lives on the separate
-      // `embeddings` table (chunk_id FK). Update both atomically so retrieval
-      // (which vector-searches `embeddings`) reflects the edited text.
+      // The search reads the vector of `passage_vectors`. `embeddings` has it too, for the previous
+      // release, and the next one empties that table: the trigger that copies from it is not enough.
       return await db.transaction(async (tx) => {
         const rows = await tx
           .update(chunks)
@@ -95,6 +86,10 @@ export function createPostgresChunksRepository(pool: Pool): ChunksRepository {
           .returning();
         if (rows[0] === undefined) return null;
         await tx.update(embeddings).set({ vector: embedding }).where(eq(embeddings.chunk_id, chunkId));
+        await tx
+          .update(passage_vectors)
+          .set({ vector: embedding })
+          .where(and(eq(passage_vectors.workspace_id, workspaceId), eq(passage_vectors.chunk_id, chunkId)));
         return mapRow(rows[0]);
       });
     },

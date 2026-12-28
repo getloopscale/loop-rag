@@ -46,8 +46,8 @@ export const documentsRouteDefs = [
   }),
   createRoute({
     method: 'get', path: '/v1/documents', security: SEC, tags: ['documents'],
-    request: { query: oz.object({ collection_id: oz.string().optional(), limit: oz.string().optional(), offset: oz.string().optional() }) },
-    responses: { 200: { description: 'List of documents', content: { 'application/json': { schema: oz.object({ items: oz.array(oDoc) }) } } } },
+    request: { query: oz.object({ collection_id: oz.string().optional(), limit: oz.string().optional(), offset: oz.string().optional(), cursor: oz.string().optional() }) },
+    responses: { 200: { description: 'A page of documents, without their text', content: { 'application/json': { schema: oz.object({ items: oz.array(oDoc), next_cursor: oz.string().nullable() }) } } }, 400: jsonErr('Invalid cursor') },
   }),
   createRoute({
     method: 'get', path: '/v1/documents/{id}', security: SEC, tags: ['documents'],
@@ -61,8 +61,8 @@ export const documentsRouteDefs = [
   }),
   createRoute({
     method: 'delete', path: '/v1/documents/{id}', security: SEC, tags: ['documents'],
-    request: { params: oz.object({ id: oz.string() }) },
-    responses: { 204: { description: 'Deleted' }, 404: jsonErr('Not found') },
+    request: { params: oz.object({ id: oz.string() }), query: oz.object({ permanent: oz.enum(['true', 'false']).optional() }) },
+    responses: { 204: { description: 'Deleted. A wiki page stays in the trash for 30 days, or is gone at once with permanent=true.' }, 404: jsonErr('Not found') },
   }),
   createRoute({
     method: 'post', path: '/v1/documents/{id}/retry', security: SEC, tags: ['documents'],

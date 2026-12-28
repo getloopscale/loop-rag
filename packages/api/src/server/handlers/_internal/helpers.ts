@@ -289,6 +289,6 @@ export async function enqueueFreshIngestJob(
   if (queue === undefined) return;
   const pending = await repository.get(getPrincipal(c).workspaceId, id);
   if (pending !== undefined) {
-    await enqueueIngestJob(getPrincipal(c).workspaceId, queue, repository, pending);
+    await enqueueIngestJob(getPrincipal(c).workspaceId, queue, repository, pending, 'edit');
   }
 }

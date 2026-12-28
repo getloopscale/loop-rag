@@ -28,7 +28,7 @@ import type { Embedder } from 'looprag-core/embedders';
 import type { Grader } from 'looprag-core/graders';
 import type { LlmProvider } from 'looprag-core/llm-providers';
 import { createTxtLoader } from 'looprag-core/loaders';
-import { ANSWER_PROMPT_ID, createAnswerPipeline, createGraphStore } from 'looprag-core/pipeline';
+import { ANSWER_PROMPT_ID, createAnswerPipeline } from 'looprag-core/pipeline';
 import type { Pipeline } from 'looprag-core/pipeline';
 import type { QueryRewriter } from 'looprag-core/query-rewriter';
 import type { Reranker } from 'looprag-core/rerankers';
@@ -57,14 +57,21 @@ import { registerElementsRoutes } from './handlers/elements.js';
 import { registerGraphRoutes } from './handlers/graph.js';
 import { registerHealthzRoute, registerReadyzRoute } from './handlers/healthz.js';
 import { registerMembersRoutes } from './handlers/members.js';
+import { registerOriginalsRoutes } from './handlers/originals.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
 import { registerSearchRoutes } from './handlers/search.js';
+import { registerUsageRoutes } from './handlers/usage.js';
 import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
+import { registerTrashRoutes } from './handlers/trash.js';
+import { registerWikiVersionsRoutes } from './handlers/wiki-versions.js';
 import { bearerAuth } from './middleware/auth.js';
 import { observability } from './middleware/observability.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
+import { questionQuota } from './middleware/question-quota.js';
 import { requestBodyLimit } from './middleware/request-body-limit.js';
+import type { ServiceMetrics } from './metrics/service-metrics.js';
+import type { Originals } from './originals/originals.js';
 import { workspaceScope } from './middleware/workspace-scope.js';
 import { mapPgError } from './persistence/pg-error-http.js';
 import { resolveAnalyticsSink } from './providers/analytics-selection.js';
@@ -108,10 +115,14 @@ import type { ElementsRepository } from './store/elements-store.js';
 import { createPostgresMembersRepository } from './store/members-store-pg.js';
 import { createInMemoryMembersRepository } from './store/members-store.js';
 import type { MembersRepository } from './store/members-store.js';
+import { createPostgresPageVersionsReader, type PageVersionsReader } from './store/page-versions.js';
 import { createPgRateLimitCounts } from './store/rate-limit-counts.js';
 import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
+import { createPostgresTrashRepository } from './store/trash.js';
+import { createWikiPagesReader } from './store/wiki-pages.js';
+import { createPostgresWorkspaceUsage, limitsFromEnv, QuotaExceededError } from './store/workspace-usage.js';
 import { createWorkspaceSearch } from './store/workspace-search.js';
 import type { DnsResolver } from './webhooks/url-safety.js';
 import { enqueueWebhookDelivery } from './webhooks/webhook-enqueuer.js';
@@ -130,6 +141,8 @@ export interface CreateAppOptions {
    * OTel SDK is registered at deploy). Tests inject an in-memory tracer.
    */
   readonly tracer?: Tracer;
+  /** Measures every request (#425). */
+  readonly metrics?: Pick<ServiceMetrics, 'middleware'>;
   /** r4-api-observability: injectable structured logger (test seam). Default JSON→stdout. */
   readonly logger?: Logger;
   /**
@@ -196,6 +209,8 @@ export interface CreateAppOptions {
    * Lifecycle owned by the caller (per ADR D2).
    */
   readonly queue?: PgBoss;
+  /** Keeps the uploaded files (#423). Without it only their text is kept. */
+  readonly originals?: Originals | undefined;
   /**
    * F-arch-10 fix: thread the documents-handler test seams (fetcher +
    * dnsResolver) through composition root so production callers can
@@ -366,6 +381,15 @@ function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRep
     : createPostgresCollectionsRepository(options.pool);
 }
 
+/** Undefined for a repository that keeps no versions, such as the double of a test. */
+function resolvePageVersions(
+  options: CreateAppOptions,
+  repository: DocumentsRepository,
+): PageVersionsReader | undefined {
+  if ('listVersions' in repository) return repository as DocumentsRepository & PageVersionsReader;
+  return options.pool === undefined ? undefined : createPostgresPageVersionsReader(options.pool);
+}
+
 function resolveDocumentsRepository(options: CreateAppOptions): DocumentsRepository {
   if (options.documentsRepository !== undefined) return options.documentsRepository;
   return options.pool === undefined
@@ -491,6 +515,9 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // — this is a complement, not a replacement. Non-PG / unmapped errors are
   // re-thrown to Hono's default 500 (behavior unchanged for them).
   app.onError((err, c) => {
+    if (err instanceof QuotaExceededError) {
+      return c.json({ error: 'quota_exceeded', message: err.message, limit: err.limit, max: err.max, used: err.used }, 403);
+    }
     const mapped = mapPgError(err);
     if (mapped === null) {
       // Preserve Hono's built-in HTTPException handling (its own getResponse),
@@ -528,6 +555,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // the production boot path (`server.ts` passes no logger) the recorder's sink was
   // `undefined` and every external-call outcome was counted in-process and then dropped.
   const logger: Logger = options.logger ?? createJsonLogger();
+  if (options.metrics !== undefined) app.use('*', options.metrics.middleware);
   app.use('*', requestId());
   app.use('*', observability({ logger, tracer }));
   // #321 — before auth and every handler, so no route buffers an unbounded body.
@@ -597,6 +625,9 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       logger,
     }),
   );
+  const usage = options.pool === undefined ? undefined : createPostgresWorkspaceUsage(options.pool, limitsFromEnv(process.env));
+  if (usage !== undefined) app.use('/v1/*', questionQuota(usage));
+  registerUsageRoutes(app, usage);
 
   // R4.1.6 T5.1: pass webhookDeps when queue is present so collection handlers
   // emit collection.created / collection.updated / collection.deleted events.
@@ -604,7 +635,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     options.queue !== undefined
       ? { queue: options.queue, webhookRepo: webhookEndpointsRepo }
       : undefined;
-  registerCollectionsRoutes(app, collectionsRepo, collectionsWebhookDeps);
+  const trash = options.pool === undefined ? undefined : createPostgresTrashRepository(options.pool);
+  registerCollectionsRoutes(app, collectionsRepo, collectionsWebhookDeps, trash);
   registerWebhookRoutes(app, webhookEndpointsRepo);
   // M12 connector-foundation: create-connection + trigger-sync routes (rag:write).
   // Resolve the connections repository ONCE so the connect/sync handler and the
@@ -635,11 +667,12 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const elementsRepo = resolveElementsRepository(options);
   const docsDeps: Parameters<typeof registerDocumentsRoutes>[1] = {
     repository: documentsRepo,
-    chunksRepository: chunksRepo,
     // r4-api-elements (D4): extract + persist elements on document create.
     elementIngest: { repository: elementsRepo },
     // M9: bump the collection epoch on document delete (corpus shrink).
     collectionsRepo,
+    ...(trash === undefined ? {} : { trash }),
+    originals: options.originals,
   };
   if (options.queue !== undefined) {
     const versionCreatedQueue = options.queue;
@@ -685,7 +718,16 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   if (options.documentsDnsResolver !== undefined) {
     Object.assign(docsDeps, { dnsResolver: options.documentsDnsResolver });
   }
-  registerDocumentsRoutes(app, docsDeps);
+  const wikiPages = options.pool === undefined ? undefined : createWikiPagesReader(options.pool);
+  registerDocumentsRoutes(app, { ...docsDeps, wikiPages });
+  registerTrashRoutes(app, {
+    ...docsDeps,
+    trash,
+    collectionsRepository: collectionsRepo,
+    webhooks: collectionsWebhookDeps,
+  });
+  const pageVersions = resolvePageVersions(options, documentsRepo);
+  if (pageVersions !== undefined) registerWikiVersionsRoutes(app, { ...docsDeps, versions: pageVersions });
 
   // r4-api-elements T5.1: read-only elements API (cursor + workspace 404 gate).
   registerElementsRoutes(app, elementsRepo, documentsRepo);
@@ -795,24 +837,26 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // the sink is always resolved; no-op sink returns zeros when disabled).
   registerAnalyticsRoutes(app, { analyticsSink });
 
-  // Entity-graph read endpoint. PG-backed (the graph tables), so mount ONLY when a pool
-  // exists — mirrors collections/documents. v9-M2: the two /communities* siblings are gone.
-  if (options.pool !== undefined) {
-    registerGraphRoutes(app, {
-      graphStore: createGraphStore(options.pool),
-      collections: collectionsRepo,
-    });
+  // The map of links reads the pages from PG, so it is mounted ONLY when a pool exists.
+  if (options.pool !== undefined && wikiPages !== undefined) {
+    registerGraphRoutes(app, { pages: wikiPages, collections: collectionsRepo });
     registerSearchRoutes(app, createWorkspaceSearch(options.pool));
   }
 
   // M1: document content endpoints (after pipeline construction)
   registerDocumentsContentRoutes(app, {
     repository: documentsRepo,
-    chunksRepository: chunksRepo,
     pipeline,
     queue: options.queue,
     // r4-api-elements T4.2: re-extract elements on PUT /file content replacement.
     elementIngest: { repository: elementsRepo },
+    originals: options.originals,
+  });
+  registerOriginalsRoutes(app, {
+    repository: documentsRepo,
+    queue: options.queue,
+    elementIngest: { repository: elementsRepo },
+    originals: options.originals,
   });
 
   return app;

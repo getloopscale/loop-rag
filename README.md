@@ -83,7 +83,7 @@ git clone https://github.com/getloopscale/loop-rag.git
 cd looprag
 pnpm install
 
-# 2. Start Postgres + pgvector (ghcr.io/getloopscale/loopdb)
+# 2. Start Postgres + pgvector (the official pgvector image)
 pnpm compose:up
 
 # 3. Apply the schema as the owner (tracked: safe to re-run, a no-op when current).
@@ -250,10 +250,57 @@ document is never lost.
 > `422 binary_document_unsupported` that points you at the multipart route instead of pretending
 > to succeed.
 
+### Keeping the uploaded files
+
+LoopRag stores the text of a file and drops the file. To keep it too, give the server and the worker a bucket that speaks the S3 protocol:
+
+| Variable | Value |
+| --- | --- |
+| `LOOPRAG_ORIGINALS_S3_BUCKET` | The bucket. Without it no file is kept. |
+| `LOOPRAG_ORIGINALS_S3_REGION` | `us-east-1` when absent. |
+| `LOOPRAG_ORIGINALS_S3_ENDPOINT` | The address of a storage other than AWS. The people who download the files have to reach it. |
+| `LOOPRAG_ORIGINALS_S3_ACCESS_KEY_ID`, `LOOPRAG_ORIGINALS_S3_SECRET_ACCESS_KEY` | Without them the AWS SDK looks for the credentials of the machine, such as an IAM role. |
+
+`GET /v1/documents/{id}/original` returns an address that downloads the file for five minutes. `POST /v1/documents/{id}/reprocess` reads the text again from the file, for example after an update that reads PDFs better. The worker removes a file up to about ten minutes after its document is gone for good.
+
+The files that a connector brings are not kept: they are still where the connector found them.
+
+### Limits of a workspace
+
+A workspace has no limit until you set one. These give the same limit to every workspace, on the server and on the worker:
+
+| Variable | What it limits |
+| --- | --- |
+| `LOOPRAG_MAX_DOCUMENTS` | Documents and wiki pages outside the trash. |
+| `LOOPRAG_MAX_STORED_BYTES` | Bytes of the texts, with every version of the pages, and of the uploaded files. The trash counts. |
+| `LOOPRAG_MAX_QUESTIONS_PER_MONTH` | Requests to `/v1/answers` and `/v1/answers/stream` since the start of the month in UTC, the ones that fail too. |
+
+`PUT /v1/admin/workspaces/{id}/limits`, with a `rag:platform-admin` key, gives one workspace its own: `{ "documents": 5000, "stored_bytes": null }`. `null` goes back to the variable, and a limit that is left out stays as it is.
+
+At a limit the API answers `403` with `error: "quota_exceeded"`, the limit and the use, and stores nothing. Reading, searching and deleting go on. `GET /v1/usage` shows the use and the limits of the caller's workspace.
+
+### Metrics
+
+Set `LOOPRAG_METRICS_PORT` on the server and on the worker, and each serves `GET /metrics` in the Prometheus format on that port. Keep the port inside your network: it has no key, and the worker names workspaces there.
+
+| Metric | What it tells |
+| --- | --- |
+| `looprag_http_request_duration_seconds` | Time and count of the requests by method, route and class of status. From the server. |
+| `looprag_queue_jobs_waiting` | Jobs that no worker has taken, by queue. |
+| `looprag_queue_oldest_job_age_seconds` | Age of the oldest of them. When it only grows, the workers are falling behind. |
+| `looprag_heaviest_workspaces_documents`, `_stored_bytes`, `_questions_per_month` | The ten workspaces that use the most. From the worker. |
+| `looprag_database_up` | `0` when the last reading of the database failed. |
+
+Every process reports the same queues, so take the `max` of them and not the `sum`. The p95 of each route is:
+
+```promql
+histogram_quantile(0.95, sum by (le, route) (rate(looprag_http_request_duration_seconds_bucket[5m])))
+```
+
 ## REST API
 
 Built on [Hono](https://hono.dev) with an auto-generated [OpenAPI 3.1](https://www.openapis.org/)
-spec at `GET /v1/openapi.json`. **70 routes** under `/v1`, plus `/v1/healthz` and `/v1/version`.
+spec at `GET /v1/openapi.json`. **72 routes** under `/v1`, plus `/v1/healthz` and `/v1/version`.
 
 <details open>
 <summary><b>Collections</b> — isolated document namespaces</summary>
@@ -282,6 +329,8 @@ spec at `GET /v1/openapi.json`. **70 routes** under `/v1`, plus `/v1/healthz` an
 | `PATCH` | `/v1/documents/:id` | Update metadata |
 | `DELETE` | `/v1/documents/:id` | Delete (cancels the job, cascades chunks) |
 | `POST` | `/v1/documents/:id/retry` | Re-enqueue a failed document |
+| `GET` | `/v1/documents/:id/original` | An address to download the uploaded file, when files are kept |
+| `POST` | `/v1/documents/:id/reprocess` | Read the text again from the uploaded file and index it |
 | `PUT` | `/v1/documents/:id/raw` · `/url` · `/file` | Replace the source and re-ingest |
 | `GET` | `/v1/documents/:id/content` | Fetch the stored raw content |
 | `GET` | `/v1/documents/:id/summary` | Generate an LLM summary |
@@ -367,6 +416,8 @@ dead-lettered after the retry budget.
 | `PATCH` `DELETE` | `/v1/members/:user_id` | Change role / remove |
 | `POST` `GET` `DELETE` | `/v1/admin/keys` · `/:id` · `/:id/rotate` | Platform-edge key lifecycle |
 | `GET` | `/v1/analytics` | Aggregate query metrics (`?since=`, default 7d) |
+| `GET` | `/v1/usage` | What the workspace stores and asks, and its limits |
+| `PUT` | `/v1/admin/workspaces/:id/limits` | Set the limits of a workspace |
 
 A workspace always retains **at least one owner** — removing or demoting the last one returns 409.
 Analytics stores **no raw query text**: it returns volume, p50/p95 latency, empty-retrieval rate,

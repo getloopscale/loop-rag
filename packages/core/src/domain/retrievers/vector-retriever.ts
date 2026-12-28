@@ -1,14 +1,7 @@
 /**
- * Vector retriever — cosine `<=>` over the R0.2 HNSW index with
- * PRE-FILTER metadata composition (ADR D2). Single SQL pass:
- *
- *   SELECT ... 1 - (e.vector <=> $1::vector) AS score
- *   FROM embeddings e
- *     JOIN chunks c ON c.id = e.chunk_id
- *     JOIN documents d ON d.id = c.document_id
- *   [WHERE composed filter]
- *   ORDER BY e.vector <=> $1::vector ASC, c.id ASC   -- EC-10 tie-breaker
- *   LIMIT $N
+ * Vector retriever: cosine `<=>` over `passage_vectors`, with the metadata filter applied before the
+ * ranking. A scope of up to `EXACT_SCOPE_MAX_CHUNKS` passages is ranked whole, and a larger one goes
+ * through the HNSW index.
  *
  * Per plan r1-4-retrievers v1.1:
  *  - EC-3: dimension guard before SQL — embedder output must match
@@ -29,9 +22,9 @@ import type { RetrieveParams } from 'looprag-contract/retrieval';
 import { toSql as pgvectorToSql } from 'pgvector';
 
 import {
-  buildRetrieveSql,
+  buildExactRetrieveSql,
+  buildIndexedRetrieveSql,
   buildScopeProbeSql,
-  buildScopedExactRetrieveSql,
 } from './_internal/build-retrieve-sql.js';
 import { capChunksPerDocument } from './_internal/cap-per-document.js';
 import { extractContentType } from './_internal/content-type.js';
@@ -66,15 +59,20 @@ export const RETRIEVAL_POOL_FANOUT = 5;
 export const RETRIEVAL_POOL_MAX = 200;
 
 /**
- * The largest scope, in chunks, that is ranked exactly instead of through the HNSW index.
+ * The largest scope, in passages, that is ranked whole instead of through the HNSW index.
  *
- * Below it a request gets the true top-k of its collection or workspace, which the index
- * cannot promise in a table shared with others: it ranks the whole table and the scope
- * filters what it returned. The exact ranking reads every embedding of the scope; on
- * PostgreSQL 19.0 with pgvector 0.8.7 and row security on, that took 3 ms for 100 chunks
- * and 770 ms for 40,000 (measured 2026-11-30), so this bound costs about 200 ms at worst.
+ * Below it a request gets the true top-k of its scope. The ranking reads every vector of the scope,
+ * at about 1 ms for each 1,000 passages in memory (PostgreSQL 19, pgvector 0.8.7, measured
+ * 2026-12-26 on 10,000), so this bound costs about 50 ms.
  */
-export const EXACT_SCOPE_MAX_CHUNKS = 10_000;
+export const EXACT_SCOPE_MAX_CHUNKS = 50_000;
+
+/**
+ * How far the HNSW index looks. `ef_search` is the size of its list of candidates: a longer one finds
+ * more of the true top-k. The iterative scan goes on when the scope left too few of them.
+ */
+const INDEX_SCAN_SETTINGS = `SELECT set_config('hnsw.ef_search', '200', true),
+  set_config('hnsw.iterative_scan', 'strict_order', true)`;
 
 interface RawRetrievalRow {
   id: string;
@@ -100,6 +98,7 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
   // production behaviour; tests inject a fixed clock).
   const now = opts.now ?? Date.now;
   const recencyDecay = opts.recencyDecay ?? RECENCY_DECAY_DEFAULT;
+  const exactScopeMax = opts.exactScopeMax ?? EXACT_SCOPE_MAX_CHUNKS;
 
   return {
     async retrieve(params: RetrieveParams): Promise<ScoredChunk[]> {
@@ -145,10 +144,6 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
       const vecPh = builder.bind(pgvectorToSql(vec) as string); // $1
       const filterRes = composeFilter(params.filter, builder);   // $2, $3, ...
 
-      // R1.4.x.2 T1.1 (ADR D1 / F-2 absorbed): SQL template is now produced
-      // by `buildRetrieveSql()` so the F-9 HNSW integration test can build
-      // the EXACT same string and EXPLAIN it under `SET LOCAL`. Single
-      // source of truth — drift impossible.
       const collPh =
         params.collection !== undefined ? builder.bind(params.collection) : undefined;
       // issue #61 — tenant isolation 2nd layer (workspace_id predicate on chunks).
@@ -166,12 +161,10 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
           : params.top_k;
       const limitPh = builder.bind(fetchLimit);
       const placeholders = { vecPh, wherePh: filterRes.where, collPh, wsPh, limitPh };
-      const scopeIsSmall = await scopeFitsExactRanking(pool, params.collection, params.workspaceId);
-      const sql = scopeIsSmall
-        ? buildScopedExactRetrieveSql(placeholders)
-        : buildRetrieveSql(placeholders);
-
-      const result = await pool.query<RawRetrievalRow>(sql, builder.getParams());
+      const scopeIsSmall = await scopeFitsExactRanking(pool, exactScopeMax, params.collection, params.workspaceId);
+      const result = scopeIsSmall
+        ? await pool.query<RawRetrievalRow>(buildExactRetrieveSql(placeholders), builder.getParams())
+        : await queryThroughIndex(pool, buildIndexedRetrieveSql(placeholders), builder.getParams());
 
       // Post-retrieval transforms over the over-fetched candidate pool.
       // Order (ADR D1/D2 + edge-case EC-4): recency → map → cap → truncate top_k.
@@ -196,16 +189,38 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
   };
 }
 
+/** The settings hold for one transaction, so that the next user of the connection does not get them. */
+async function queryThroughIndex(
+  pool: VectorRetrieverOptions['pool'],
+  sql: string,
+  params: unknown[],
+): Promise<{ rows: RawRetrievalRow[] }> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(INDEX_SCAN_SETTINGS);
+    const result = await client.query<RawRetrievalRow>(sql, params);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 /** Whether the request's scope holds few enough chunks to be ranked exactly. */
 async function scopeFitsExactRanking(
   pool: VectorRetrieverOptions['pool'],
+  exactScopeMax: number,
   collection: string | undefined,
   workspaceId: string | undefined,
 ): Promise<boolean> {
   const builder = new ParamBuilder();
   const collPh = collection !== undefined ? builder.bind(collection) : undefined;
   const wsPh = workspaceId !== undefined ? builder.bind(workspaceId) : undefined;
-  const limitPh = builder.bind(EXACT_SCOPE_MAX_CHUNKS + 1);
+  const limitPh = builder.bind(exactScopeMax + 1);
   const result = await pool.query<{ scope_chunks: string | number }>(
     buildScopeProbeSql({ collPh, wsPh, limitPh }),
     builder.getParams(),
@@ -219,7 +234,7 @@ async function scopeFitsExactRanking(
       rows: result.rows.length,
     });
   }
-  return scopeChunks <= EXACT_SCOPE_MAX_CHUNKS;
+  return scopeChunks <= exactScopeMax;
 }
 
 function mapRow(row: RawRetrievalRow): ScoredChunk {
