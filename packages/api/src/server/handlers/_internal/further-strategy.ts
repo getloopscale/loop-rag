@@ -6,9 +6,11 @@ import type { AnswerOptions } from 'looprag-core/pipeline';
  * neither the bias to recent passages nor the limit for each document, and a caller who chose the
  * search by words keeps it.
  */
-export function furtherStrategy(
-  request: Pick<AnswerOptions, 'strategy' | 'recency_bias' | 'max_chunks_per_document'>,
-): Pick<AnswerOptions, 'further_strategy'> {
+export function furtherStrategy(request: {
+  readonly strategy?: AnswerOptions['strategy'] | undefined;
+  readonly recency_bias?: boolean | undefined;
+  readonly max_chunks_per_document?: number | undefined;
+}): Pick<AnswerOptions, 'further_strategy'> {
   const plain = request.recency_bias !== true && request.max_chunks_per_document === undefined;
   return plain && request.strategy !== 'keyword' ? { further_strategy: 'hybrid' } : {};
 }
