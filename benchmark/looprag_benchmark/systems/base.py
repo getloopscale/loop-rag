@@ -1,6 +1,7 @@
 """What the benchmark asks of a system: take the files, then answer."""
 
 import json
+import urllib.error
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
@@ -15,9 +16,16 @@ class Reply:
     passages: list[dict] = field(default_factory=list)
 
 
+class Refused(Exception):
+    """The system answered with an error, and said why."""
+
+
 class System(Protocol):
-    def prepare(self, files: list[Path], group: str) -> None:
-        """Stores and indexes the files of one language, and waits until they can be found."""
+    def prepare(self, files: list[Path], group: str) -> dict[str, str]:
+        """Stores and indexes the files of one language, and waits until they can be found.
+
+        Returns the files that the system did not take, with its reason.
+        """
 
     def ask(self, question: str, group: str) -> Reply: ...
 
@@ -38,8 +46,11 @@ def call(method: str, url: str, token: str, body: dict | None = None, file: Path
         headers["content-type"] = "application/json"
         content = json.dumps(body).encode()
     request = urllib.request.Request(url, content, headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read() or b"{}")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        raise Refused(f"{error.code} {error.read()[:300].decode(errors='replace')}") from error
 
 
 TYPES = {

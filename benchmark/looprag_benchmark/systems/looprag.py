@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-from .base import Reply, call
+from .base import Refused, Reply, call
 
 
 class LoopRag:
@@ -16,25 +16,31 @@ class LoopRag:
         self.collections: dict[str, str] = {}
         self.names: dict[str, str] = {}
 
-    def prepare(self, files: list[Path], group: str) -> None:
+    def prepare(self, files: list[Path], group: str) -> dict[str, str]:
         collection = call("POST", f"{self.url}/v1/collections", self.key, {"name": group})["id"]
         self.collections[group] = collection
-        waiting = {}
+        waiting, refused = {}, {}
         for file in files:
-            stored = call("POST", f"{self.url}/v1/documents", self.key, file=file, fields={"collection_id": collection})
-            waiting[stored["id"]] = file.name
+            try:
+                stored = call("POST", f"{self.url}/v1/documents", self.key, file=file,
+                              fields={"collection_id": collection})
+            except Refused as reason:
+                refused[file.name] = str(reason)
+            else:
+                waiting[stored["id"]] = file.name
         self.names |= waiting
         deadline = time.monotonic() + 900
         while waiting:
             for identifier in list(waiting):
                 status = call("GET", f"{self.url}/v1/documents/{identifier}", self.key)["status"]
                 if status == "failed":
-                    raise RuntimeError(f"{waiting[identifier]} was not indexed")
-                if status == "ready":
+                    refused[waiting.pop(identifier)] = "the indexing failed"
+                elif status == "ready":
                     del waiting[identifier]
             if time.monotonic() > deadline:
                 raise TimeoutError(f"{len(waiting)} documents are still not indexed")
             time.sleep(1)
+        return refused
 
     def ask(self, question: str, group: str) -> Reply:
         body = {"question": question, "collection_id": self.collections[group]}

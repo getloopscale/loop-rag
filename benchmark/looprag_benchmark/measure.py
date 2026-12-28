@@ -44,9 +44,10 @@ def ask_one(system: System, question: dict, turn: int) -> dict:
 
 def measure(system: System, folder: Path, output: Path, rounds: int, per_kind: int | None) -> dict:
     questions = choose(json.loads((folder / "questions.json").read_text()), per_kind)
-    started = time.monotonic()
+    started, refused = time.monotonic(), {}
     for language in sorted({question["language"] for question in questions}):
-        system.prepare(sorted((folder / "files").glob(f"{language}-*")), language)
+        # A file that a system does not take stays out, and its questions count.
+        refused |= system.prepare(sorted((folder / "files").glob(f"{language}-*")), language)
     indexed = time.monotonic() - started
     failures = 0
     with output.open("w") as lines, ThreadPoolExecutor(AT_ONCE) as pool:
@@ -54,7 +55,8 @@ def measure(system: System, folder: Path, output: Path, rounds: int, per_kind: i
             for record in pool.map(lambda question, turn=turn: ask_one(system, question, turn), questions):
                 failures += "error" in record
                 lines.write(json.dumps(record, ensure_ascii=False) + "\n")
-    return {"questions": len(questions), "rounds": rounds, "failures": failures, "seconds_to_index": round(indexed)}
+    return {"questions": len(questions), "rounds": rounds, "failures": failures, "seconds_to_index": round(indexed),
+            "files_refused": len(refused), "reasons": sorted(set(refused.values()))[:5]}
 
 
 def main(arguments: list[str]) -> int:

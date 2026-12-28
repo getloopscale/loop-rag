@@ -1,0 +1,29 @@
+import json
+
+from looprag_benchmark.measure import measure
+from looprag_benchmark.systems.base import Reply
+
+
+class Fragile:
+    """Takes no PDF, and fails on one question."""
+
+    def prepare(self, files, group):
+        return {file.name: "no text" for file in files if file.suffix == ".pdf"}
+
+    def ask(self, question, group):
+        if question == "bad":
+            raise TimeoutError("too slow")
+        return Reply("74", [{"document": "en-a.md", "text": "74"}])
+
+
+def test_a_refused_file_and_a_failed_question_are_counted_and_do_not_stop_the_run(tmp_path):
+    (tmp_path / "files").mkdir()
+    for name in ("en-a.md", "en-b.pdf"):
+        (tmp_path / "files" / name).write_text("x")
+    questions = [{"id": text, "language": "en", "kind": "fact", "text": text} for text in ("good", "bad")]
+    (tmp_path / "questions.json").write_text(json.dumps(questions))
+    result = measure(Fragile(), tmp_path, tmp_path / "answers.jsonl", rounds=2, per_kind=None)
+    assert (result["files_refused"], result["reasons"], result["failures"]) == (1, ["no text"], 2)
+    records = [json.loads(line) for line in (tmp_path / "answers.jsonl").read_text().splitlines()]
+    assert [(r["id"], r["round"], r["answer"]) for r in records] == [
+        ("good", 1, "74"), ("bad", 1, ""), ("good", 2, "74"), ("bad", 2, "")]
