@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.103] - 2026-12-28
+
 ### Added
 
 - The service can keep the uploaded files, in a bucket that speaks S3. `GET /v1/documents/{id}/original` returns an address that downloads the file for five minutes, and `POST /v1/documents/{id}/reprocess` reads its text again. Set `LOOPRAG_ORIGINALS_S3_BUCKET` on the server and on the worker; without it, only the text is kept, as before. An upload fails with 503 when the storage does not answer. (#423)
@@ -23,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `looprag-contract`, `looprag` and `looprag-mcp` are at `0.3.0`: the types have the history of pages, the trash, the uploaded files and the use of a workspace, and a list of documents no longer has their texts. (#344, #345, #348, #423, #424)
 - Indexing a document takes about a third of the processor time it took: the worker built the table of the tokenizer twice for each one. The writes of the worker no longer wait for the disk, and what a crash of the database takes from them is indexed again. (#422)
 - The upgrade copies every vector to a new table, `passage_vectors`, and builds its indexes. Stop the service for the upgrade when the base is large, and keep free disk for the copy: it takes about half the space of the vectors stored today. The table `embeddings` stays until the next release, so that the previous one can still run on the same database, with a slower search in large collections. (#217)
 - Workspaces take turns in the queue of documents, and pages go before imported files. A large import no longer delays the other workspaces. (#422)
@@ -34,8 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The text of a document is stored in a table of its own, `document_contents`, by version. A change of status no longer rewrites it there. This release also keeps the copy in `metadata`, so that the previous one can still run on the same database; the next release removes the copy. The API answers are the same. The upgrade builds one more index on the table of documents. (#343)
 - The local database is the official pgvector image, on PostgreSQL 19, instead of LoopDB. It uses a new volume, `looprag_pgdata_19`, so a local installation starts empty after the update. The old volume is not removed. (#417)
 - The map of links and `GET /v1/wiki/drift` read the stored links of the pages instead of their texts. (#437)
-
-- The upgrade builds an index on the words of all passages, and passages cannot be written while it does. It creates the PostgreSQL extension `btree_gin`, which the owner of the database can do without being a superuser. (#454)
+- The upgrade builds an index on the words of all passages, and passages cannot be written while it does. It took 11 minutes for 15.6 million passages on a machine with 16 processors. It creates the PostgreSQL extension `btree_gin`, which the owner of the database can do without being a superuser. (#454)
 - **Breaking:** the server refuses to start when `LOOPRAG_PG_URI` connects as the owner of the tables. Use the role `rag_app`, and keep the owner in `LOOPRAG_MIGRATE_PG_URI`. (#454)
 
 ### Deprecated
