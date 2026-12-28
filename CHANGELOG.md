@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A question about all of something, such as a list or a total, reads up to 50 passages. It read five, and gave the sum of a part as the total. (#481)
+- An answer no longer takes a fact from a site, a product or a person whose name differs from the one in the question by a letter or an accent, when the documents have both. (#481)
 - A further search of an answer also matches words, so it finds a document by a number or a code. It searched by meaning alone, which confuses one number with another. With `recency_bias` or `max_chunks_per_document` it still searches by meaning. (#478)
 - `POST /v1/answers` replies 503 with `Retry-After` when the provider of the embeddings is down or refuses the call, and 429 while its circuit is open. It replied 422, as if the question were wrong. (#477)
 - A passage carries the title of its document and the headings above it. The search and the model use them, so that two documents of the same kind are no longer confused. They are in `metadata.headingPath` and `section_title`, and the text of the passage does not change. Documents that are already stored get them the next time they are indexed. (#474)

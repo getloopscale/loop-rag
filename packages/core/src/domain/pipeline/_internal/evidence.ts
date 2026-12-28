@@ -20,12 +20,19 @@ export const MAX_ROUNDS = 2;
 /** How many searches it may ask for at once. */
 export const MAX_SEARCHES = 3;
 
+/** The passages of a further search. The model drops what it does not need, so more of them only cost tokens. */
+const FURTHER_TOP_K = 10;
+
+/** The passages of a search for all of something: a total of the first few would look like the whole. */
+const ALL_TOP_K = 50;
+
 /** Like the prompt of the answer, each sentence here was measured. See `prompt.ts`. */
 export const EVIDENCE_PROMPT = `You choose the evidence for a question. Someone else answers it from the passages you choose, and sees nothing else.
 Each passage starts with a marker like [abc1234], followed by the document and the section it comes from in parentheses.
 Reply with these lines and nothing else:
-USE: the markers of the passages that the answer needs, or "none". Choose the smallest set that is enough, and keep each passage that leads from one fact to the next, such as the one that says where something happened before the one about that place. A passage about another place, person, product or period than the question asks about is not evidence, also when the names are almost the same. A rule that covers the case of the question is evidence. When a passage was replaced by a newer one, choose the one that is in force. When two passages disagree and nothing says which one is in force, choose both.
-SEARCH: a short search for one thing that is still missing, in the language of the question. Write one to ${MAX_SEARCHES} of these lines only when the chosen passages do not answer the whole question. Search for each document, place or item apart, and use the names that the passages gave you. When it has a number or a code, write only what it is and that number, such as "invoice 4417".`;
+USE: the markers of the passages that the answer needs, or "none". Choose the smallest set that is enough, and keep each passage that leads from one fact to the next, such as the one that says where something happened before the one about that place. A passage about another place, person, product or period than the question asks about is not evidence, also when the names are almost the same. When the passages have two names that differ in one letter or one accent, those are two different things, and only the one written as in the question counts. A rule that covers the case of the question is evidence. When a passage was replaced by a newer one, choose the one that is in force. When two passages disagree and nothing says which one is in force, choose both.
+SEARCH: a short search for one thing that is still missing, in the language of the question. Write one to ${MAX_SEARCHES} of these lines only when the chosen passages do not answer the whole question. Search for each document, place or item apart, and use the names that the passages gave you. When it has a number or a code, write only what it is and that number, such as "invoice 4417". When you choose no passage, always write one, with other words than the question.
+ALL: a short search for all of something, when the question asks for a list, a count, a total or the largest of a group that it does not name one by one. A search returns only a few passages, and this one returns many. Write it instead of SEARCH, unless you already see the results of one, and then choose every passage of the group.`;
 
 export type Usage = LlmResponse['usage'];
 
@@ -40,7 +47,12 @@ export function addUsage(a: Usage, b: Usage): Usage {
 
 interface Choice {
   readonly markers: readonly string[];
-  readonly searches: readonly string[];
+  readonly searches: readonly Search[];
+}
+
+interface Search {
+  readonly text: string;
+  readonly all: boolean;
 }
 
 /** What the reply chose, or `undefined` when it is not in the form that was asked for. */
@@ -48,11 +60,14 @@ export function readChoice(reply: string): Choice | undefined {
   const values = (label: string): string[] =>
     [...reply.matchAll(new RegExp(`^\\s*${label}:(.*)$`, 'gmu'))].map((match) => match[1]!.trim());
   const use = values('USE');
-  const search = values('SEARCH');
-  if (use.length === 0 && search.length === 0) return undefined;
+  const searches = [
+    ...values('ALL').map((text) => ({ text, all: true })),
+    ...[...new Set(values('SEARCH'))].map((text) => ({ text, all: false })),
+  ];
+  if (use.length === 0 && searches.length === 0) return undefined;
   return {
     markers: use.join(' ').toLowerCase().match(/[a-z0-9_]{7,8}/gu) ?? [],
-    searches: [...new Set(search.filter((text) => text !== ''))].slice(0, MAX_SEARCHES),
+    searches: searches.filter(({ text }) => text !== '').slice(0, MAX_SEARCHES),
   };
 }
 
@@ -77,7 +92,15 @@ export async function gatherEvidence(
   const seen = new Map(first.map((passage) => [passage.id, passage]));
   let candidates = first;
   let usage: Usage;
-  const searchOpts = opts.further_strategy === undefined ? opts : { ...opts, strategy: opts.further_strategy };
+  const search = ({ text, all }: Search): Promise<ScoredChunk[]> => {
+    const size = Math.max(opts.top_k ?? 0, all ? ALL_TOP_K : FURTHER_TOP_K);
+    return queryImpl(deps, text, {
+      ...opts,
+      top_k: size,
+      rerank_top_n: size,
+      ...(opts.further_strategy !== undefined && { strategy: opts.further_strategy }),
+    });
+  };
 
   for (let round = 0; ; round += 1) {
     const shown = [...chosen.values(), ...candidates];
@@ -98,7 +121,7 @@ export async function gatherEvidence(
     }
     if (choice.searches.length === 0 || round === MAX_ROUNDS) break;
 
-    const found = await Promise.all(choice.searches.map((search) => queryImpl(deps, search, searchOpts)));
+    const found = await Promise.all(choice.searches.map(search));
     candidates = [];
     for (const passage of found.flat()) {
       if (seen.has(passage.id)) continue;
