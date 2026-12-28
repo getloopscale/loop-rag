@@ -79,7 +79,7 @@ SOURCES = re.compile(r"""\s*(?:\n\#+\s*(?:References|Sources|Referências|Fontes
 
 
 def without_sources(answer: str) -> str:
-    """The answer as a reader takes it. A mark such as "(Source: d62_1_0)" is not a claim that a passage supports."""
+    """The answer as a reader takes it: a mark such as "(Source: d62_1_0)" claims nothing."""
     return SOURCES.sub("", answer).strip()
 
 
