@@ -1,6 +1,6 @@
 """Compares LoopRag with the other systems, with a 95% interval for each difference.
 
-  python -m looprag_benchmark.compare <folder of the half> <output of looprag> <output of another system>...
+  python -m looprag_benchmark.compare <folder of the half> <results.json> <output of looprag> <output of another>...
 
 Each folder is the output of `run.sh` with JUDGE=yes, and its name is the name of the system. An answer
 that the judge could not judge counts as the best one for the other systems and as the worst for LoopRag.
@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 
 DRAWS = 10_000
+#: Told for each language as well. The others have too few questions in one language, or say less.
+IN_EACH_LANGUAGE = ("correct and supported", "right refusals")
 #: The name of each measure, and whether a higher value is better.
 MEASURES = {
     "correct and supported": True,
@@ -87,16 +89,22 @@ def read(folder: Path, questions: dict[str, dict], ours: bool) -> dict:
             "dollars": spent[folder.name]["dollars"] / len(answers) if folder.name in spent else None}
 
 
-def compare(ours: dict, theirs: dict) -> list[dict]:
+def compare(ours: dict, theirs: dict, questions: dict[str, dict]) -> list[dict]:
+    languages = sorted({question["language"] for question in questions.values()})
+    asked = [(name, "all") for name in MEASURES] + [(name, one) for name in IN_EACH_LANGUAGE for one in languages]
     rows = []
-    for name, higher_is_better in MEASURES.items():
+    for name, language in asked:
+        higher_is_better = MEASURES[name]
         mine, other = ours["measures"][name], theirs["measures"][name]
-        both = sorted(mine.keys() & other.keys())
+        both = [key for key in sorted(mine.keys() & other.keys())
+                if language in ("all", questions[key]["language"])]
         if not both:
             continue
         differences = [mine[key] - other[key] for key in both]
         low, high = interval(differences)
-        rows.append({"system": theirs["name"], "measure": name, "questions": len(both),
+        rows.append({"system": theirs["name"], "measure": name, "language": language, "questions": len(both),
+                     "ours": statistics.fmean(mine[key] for key in both),
+                     "theirs": statistics.fmean(other[key] for key in both),
                      "difference": statistics.fmean(differences), "low": low, "high": high,
                      "looprag": result(low, high, higher_is_better)})
     return rows
@@ -114,21 +122,26 @@ def report(systems: list[dict], rows: list[dict]) -> str:
                      f"| {system['seconds']:.2f} | {dollars} | {system['failed']} | {system['not_judged']} |")
     lines += ["", "LoopRag minus the other system, in points, on the questions where both have the measure. "
               "Lower is better for noise sensitivity only.", "",
-              "| Other system | Measure | Questions | Difference | 95% interval | LoopRag is |",
-              "| --- | --- | --- | --- | --- | --- |"]
-    lines += [f"| {row['system']} | {row['measure']} | {row['questions']} | {row['difference'] * 100:+.1f} "
+              "| Other system | Measure | Language | Questions | Difference | 95% interval | LoopRag is |",
+              "| --- | --- | --- | --- | --- | --- | --- |"]
+    lines += [f"| {row['system']} | {row['measure']} | {row['language']} | {row['questions']} "
+              f"| {row['difference'] * 100:+.1f} "
               f"| {row['low'] * 100:+.1f} to {row['high'] * 100:+.1f} | {row['looprag']} |" for row in rows]
     return "\n".join(lines)
 
 
 def main(arguments: list[str]) -> int:
-    if len(arguments) < 3:
+    if len(arguments) < 4:
         print(__doc__, file=sys.stderr)
         return 2
-    folder, *outputs = map(Path, arguments)
+    folder, results, *outputs = map(Path, arguments)
     questions = {q["id"]: q for q in json.loads((folder / "questions.json").read_text())}
     ours, *others = [read(output, questions, ours=position == 0) for position, output in enumerate(outputs)]
-    print(report([ours, *others], [row for other in others for row in compare(ours, other)]))
+    rows = [row for other in others for row in compare(ours, other, questions)]
+    systems = [system | {"measures": {name: statistics.fmean(of.values()) for name, of in system["measures"].items()
+                                      if of}} for system in (ours, *others)]
+    results.write_text(json.dumps({"systems": systems, "differences": rows}, indent=1) + "\n")
+    print(report([ours, *others], rows))
     return 0
 
 
