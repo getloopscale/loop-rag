@@ -36,7 +36,8 @@ def written(tmp_path):
 
 def rows_of(written, ours, theirs):
     questions = {q["id"]: q for q in QUESTIONS}
-    read = [compare.read(written(name, rows), questions) for name, rows in (("looprag", ours), ("other", theirs))]
+    read = [compare.read(written(name, rows), questions, ours=name == "looprag")
+            for name, rows in (("looprag", ours), ("other", theirs))]
     return {row["measure"]: row for row in compare.compare(*read)}
 
 
@@ -70,11 +71,24 @@ def test_rounds_do_not_count_as_more_questions(written):
     assert rows_of(written, verdicts(30, rounds=(1, 2, 3)), verdicts(29))["correct"]["questions"] == 30
 
 
-@pytest.mark.parametrize("rows", [verdicts(30)[1:], verdicts(30) + verdicts(30)[:1],
-                                  verdicts(30)[1:] + [{"id": "q0", "round": 1, "error": "x"}]])
+@pytest.mark.parametrize("rows", [verdicts(30)[1:], verdicts(30) + verdicts(30)[:1]])
 def test_a_result_with_holes_is_refused(written, rows):
     with pytest.raises(SystemExit):
         rows_of(written, verdicts(30), rows)
+
+
+@pytest.mark.parametrize("asked", ["q0", "q39"])
+def test_an_answer_without_a_verdict_helps_looprag_least(written, tmp_path, asked):
+    def without(rows):
+        return [{"id": asked, "round": 1, "error": "x"} if row["id"] == asked else row for row in rows]
+
+    questions = {q["id"]: q for q in QUESTIONS}
+    measure = "correct and supported" if asked == "q0" else "right refusals"
+    ours = compare.read(written("ours", without(verdicts(30))), questions, ours=True)
+    theirs = compare.read(written("theirs", without(verdicts(30))), questions, ours=False)
+    assert ours["measures"][measure][asked] == 0
+    assert theirs["measures"][measure][asked] == 1
+    assert "| 0 | 1 |" in compare.report([ours, theirs], []).splitlines()[2]
 
 
 def test_the_report_has_the_cost_of_the_system_without_the_judge(written, tmp_path, capsys):

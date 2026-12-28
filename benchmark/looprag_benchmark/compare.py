@@ -2,7 +2,8 @@
 
   python -m looprag_benchmark.compare <folder of the half> <output of looprag> <output of another system>...
 
-Each folder is the output of `run.sh` with JUDGE=yes, and its name is the name of the system.
+Each folder is the output of `run.sh` with JUDGE=yes, and its name is the name of the system. An answer
+that the judge could not judge counts as the best one for the other systems and as the worst for LoopRag.
 """
 
 import json
@@ -39,6 +40,14 @@ def values(question: dict, verdict: dict) -> dict[str, float]:
     return measured
 
 
+def without_a_verdict(question: dict, verdict: dict, ours: bool) -> dict:
+    """The verdict that helps LoopRag least."""
+    best = "refused" if question["kind"] == "none" else "correct"
+    share = 0.0 if ours else 1.0
+    return {"id": verdict["id"], "round": verdict["round"], "outcome": "wrong" if ours else best,
+            "faithfulness": share, "context_recall": share, "context_precision": share}
+
+
 def by_question(questions: dict[str, dict], verdicts: list[dict]) -> dict[str, dict[str, float]]:
     """Measure, then question: the mean of the rounds, since the rounds of a question are not independent."""
     rounds: dict[str, dict[str, list[float]]] = {name: {} for name in MEASURES}
@@ -61,17 +70,18 @@ def result(low: float, high: float, higher_is_better: bool) -> str:
     return "better" if low > 0 else "worse" if high < 0 else "no difference shown"
 
 
-def read(folder: Path, questions: dict[str, dict]) -> dict:
+def read(folder: Path, questions: dict[str, dict], ours: bool) -> dict:
     lines = [json.loads(line) for line in (folder / "verdicts.jsonl").read_text().splitlines()]
     asked = sorted((verdict["id"], verdict["round"]) for verdict in lines)
     rounds = {number for _, number in asked}
     if asked != sorted((name, number) for name in questions for number in rounds):
         raise SystemExit(f"{folder.name}: some questions are missing, repeated or of another half")
-    if any("error" in verdict for verdict in lines):
-        raise SystemExit(f"{folder.name}: some answers were not judged, so the comparison would hide them")
+    not_judged = sum("error" in verdict for verdict in lines)
+    lines = [without_a_verdict(questions[line["id"]], line, ours) if "error" in line else line for line in lines]
     answers = [json.loads(line) for line in (folder / "answers.jsonl").read_text().splitlines()]
     spent = json.loads((folder / "spent.json").read_text())
-    return {"name": folder.name, "rounds": len(rounds), "measures": by_question(questions, lines),
+    return {"name": folder.name, "rounds": len(rounds), "not_judged": not_judged,
+            "failed": sum("error" in answer for answer in answers), "measures": by_question(questions, lines),
             "seconds": statistics.median(answer["seconds"] for answer in answers),
             # The indexing is in it, because the proxy counts one total for each system.
             "dollars": spent[folder.name]["dollars"] / len(answers) if folder.name in spent else None}
@@ -93,14 +103,15 @@ def compare(ours: dict, theirs: dict) -> list[dict]:
 
 
 def report(systems: list[dict], rows: list[dict]) -> str:
-    lines = [f"| System | Rounds | {' | '.join(MEASURES)} | Median seconds | Dollars per question |",
-             "| --- " * (len(MEASURES) + 4) + "|"]
+    lines = [f"| System | Rounds | {' | '.join(MEASURES)} | Median seconds | Dollars per question "
+             "| Failed | Not judged |",
+             "| --- " * (len(MEASURES) + 6) + "|"]
     for system in systems:
         cells = [f"{statistics.fmean(of.values()):.1%}" if (of := system["measures"][name]) else "not measured"
                  for name in MEASURES]
         dollars = "not measured" if system["dollars"] is None else f"{system['dollars']:.5f}"
         lines.append(f"| {system['name']} | {system['rounds']} | {' | '.join(cells)} "
-                     f"| {system['seconds']:.2f} | {dollars} |")
+                     f"| {system['seconds']:.2f} | {dollars} | {system['failed']} | {system['not_judged']} |")
     lines += ["", "LoopRag minus the other system, in points, on the questions where both have the measure. "
               "Lower is better for noise sensitivity only.", "",
               "| Other system | Measure | Questions | Difference | 95% interval | LoopRag is |",
@@ -116,7 +127,7 @@ def main(arguments: list[str]) -> int:
         return 2
     folder, *outputs = map(Path, arguments)
     questions = {q["id"]: q for q in json.loads((folder / "questions.json").read_text())}
-    ours, *others = [read(output, questions) for output in outputs]
+    ours, *others = [read(output, questions, ours=position == 0) for position, output in enumerate(outputs)]
     print(report([ours, *others], [row for other in others for row in compare(ours, other)]))
     return 0
 
