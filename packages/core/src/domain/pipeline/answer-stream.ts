@@ -9,6 +9,7 @@
  */
 import { makeId } from 'looprag-contract/_shared';
 import type { Confidence } from 'looprag-contract/answer';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import type { GenerateOptions } from '../llm-providers/types.js';
 
@@ -49,19 +50,27 @@ export async function* answerStreamImpl(
   if (opts.signal !== undefined) generateOpts.signal = opts.signal;
   if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;
 
-  const { passages: chunks } = await gatherEvidence(deps, question, found, opts, generateOpts);
-  const { messages, shortIdMap } = buildMessages(question, chunks);
-
+  const { attempts } = await gatherEvidence(deps, question, found, opts, generateOpts);
+  let chunks = attempts[0]!;
+  let shortIdMap = new Map<string, ScoredChunk>();
   let fullText = '';
   let shown = 0;
 
-  for await (const delta of deps.llmProvider.generateStream(messages, generateOpts)) {
-    if (delta.text !== '') {
-      fullText += delta.text;
-      if (shown === 0 && mayBeRefusal(fullText)) continue;
-      yield { type: 'delta', text: fullText.slice(shown) };
-      shown = fullText.length;
+  for (const attempt of attempts) {
+    chunks = attempt;
+    const built = buildMessages(question, attempt);
+    shortIdMap = built.shortIdMap;
+    fullText = '';
+    for await (const delta of deps.llmProvider.generateStream(built.messages, generateOpts)) {
+      if (delta.text !== '') {
+        fullText += delta.text;
+        if (shown === 0 && mayBeRefusal(fullText)) continue;
+        yield { type: 'delta', text: fullText.slice(shown) };
+        shown = fullText.length;
+      }
     }
+    // What the reader already saw cannot be taken back.
+    if (shown > 0 || !isRefusal(fullText)) break;
   }
   const refused = isRefusal(fullText);
   if (refused && shown === 0) yield { type: 'delta', text: refusalFor(question) };
@@ -69,7 +78,7 @@ export async function* answerStreamImpl(
 
   // Post-stream: extract citations from accumulated text
   const citations = extractCitations(fullText, shortIdMap);
-  yield { type: 'citations', citations, retrieved_chunks: chunks };
+  yield { type: 'citations', citations, retrieved_chunks: refused ? found : chunks };
 
   // M0 self-rag-self-check: grade groundedness on the accumulated text and report
   // it in the `done` delta. No regen in streaming (the stream is already

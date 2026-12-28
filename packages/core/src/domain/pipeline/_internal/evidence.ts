@@ -57,15 +57,15 @@ export function readChoice(reply: string): Choice | undefined {
 }
 
 export interface Evidence {
-  readonly passages: ScoredChunk[];
+  /**
+   * What to answer from, in the order to try: the chosen passages, then everything that was found.
+   * The second one is for a refusal, because the choice may have left out what the answer needs.
+   */
+  readonly attempts: readonly ScoredChunk[][];
   readonly usage: Usage;
 }
 
-/**
- * The passages to answer from, out of those that the first search found and of further searches.
- * When the model chooses none, it is those of the first search: the answer may still see in them
- * what the choice did not, and a refusal shows them as the closest ones.
- */
+/** The passages to answer from, out of those that the first search found and of further searches. */
 export async function gatherEvidence(
   deps: PipelineDeps,
   question: string,
@@ -74,7 +74,7 @@ export async function gatherEvidence(
   generateOpts: GenerateOptions,
 ): Promise<Evidence> {
   const chosen = new Map<string, ScoredChunk>();
-  const seen = new Set(first.map((passage) => passage.id));
+  const seen = new Map(first.map((passage) => [passage.id, passage]));
   let candidates = first;
   let usage: Usage;
 
@@ -90,7 +90,7 @@ export async function gatherEvidence(
     );
     usage = addUsage(usage, reply.usage);
     const choice = readChoice(reply.text);
-    if (choice === undefined) return { passages: shown, usage };
+    if (choice === undefined) return { attempts: [[...seen.values()]], usage };
     for (const marker of choice.markers) {
       const passage = shortIdMap.get(marker);
       if (passage !== undefined) chosen.set(passage.id, passage);
@@ -101,10 +101,14 @@ export async function gatherEvidence(
     candidates = [];
     for (const passage of found.flat()) {
       if (seen.has(passage.id)) continue;
-      seen.add(passage.id);
+      seen.set(passage.id, passage);
       candidates.push(passage);
     }
     if (candidates.length === 0) break;
   }
-  return { passages: chosen.size > 0 ? [...chosen.values()] : first, usage };
+  const found = [...seen.values()];
+  // The rest of a chosen document costs little, and often has the sentence next to the chosen one.
+  const documents = new Set([...chosen.values()].map((passage) => passage.document_id));
+  const evidence = found.filter((passage) => documents.has(passage.document_id));
+  return { attempts: evidence.length > 0 && evidence.length < found.length ? [evidence, found] : [found], usage };
 }

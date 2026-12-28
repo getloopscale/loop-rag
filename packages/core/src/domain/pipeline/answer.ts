@@ -70,15 +70,21 @@ export async function answerImpl(
     // into the global breaker D2 explicitly rejected.
     if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;
 
-    const { passages: chunks, usage: spent } = await gatherEvidence(deps, question, found, opts, generateOpts);
-    const { messages, shortIdMap } = buildMessages(question, chunks);
-    const llmResult = await deps.llmProvider.generate(messages, generateOpts);
+    const { attempts, usage: spent } = await gatherEvidence(deps, question, found, opts, generateOpts);
+    let chunks = attempts[0]!;
+    let { messages, shortIdMap } = buildMessages(question, chunks);
+    let llmResult = await deps.llmProvider.generate(messages, generateOpts);
+    // M5: token ledger — every call that chose passages or wrote this answer.
+    let usage = addUsage(spent, llmResult.usage);
+    if (isRefusal(llmResult.text) && attempts[1] !== undefined) {
+      chunks = attempts[1];
+      ({ messages, shortIdMap } = buildMessages(question, chunks));
+      llmResult = await deps.llmProvider.generate(messages, generateOpts);
+      usage = addUsage(usage, llmResult.usage);
+    }
     // EC-4 absorbed: when LLM emits no markers, citations is []; no throw.
     let finalText = llmResult.text;
     let citations = extractCitations(finalText, shortIdMap);
-    // M5: token ledger — every call that chose passages or wrote this answer.
-    let usage = addUsage(spent, llmResult.usage);
-
     // M0 self-rag-self-check: grade groundedness → set confidence; regen once
     // when ungrounded (with a corrective instruction, EC-1). Fail-soft (ADR D3):
     // a grader/regen failure leaves confidence unset and never fails the answer.
@@ -127,7 +133,7 @@ export async function answerImpl(
       answer: refused ? refusalFor(question) : finalText,
       outcome: refused ? 'no_evidence' : 'answered',
       citations: refused ? [] : citations,
-      retrieved_chunks: chunks,
+      retrieved_chunks: refused ? found : chunks,
       ...(confidence !== undefined ? { confidence } : {}),
       ...(usage !== undefined
         ? {

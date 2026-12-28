@@ -112,6 +112,32 @@ describe('the evidence of an answer', () => {
     }
   });
 
+  it('has the rest of a chosen document', async () => {
+    const more = { ...passage('lark002', 'Lark opens at 7.'), document_id: LARK.document_id };
+    const { deps } = setUp('USE: lark001', 'At 7. [lark002]');
+    deps.retriever.retrieve = () => Promise.resolve([WREN, more, LARK]);
+
+    const answer = await answerImpl(deps, 'When does Lark open?');
+
+    expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([more.id, LARK.id]);
+  });
+
+  it('is everything that was found when the chosen passages do not have the answer', async () => {
+    const both = () => Promise.resolve([LARK, WREN]);
+    const whole = setUp('USE: lark001', REFUSAL_ANSWER, ANSWER);
+    whole.deps.retriever.retrieve = both;
+    const stream = setUp('USE: lark001', REFUSAL_ANSWER, ANSWER);
+    stream.deps.retriever.retrieve = both;
+
+    const answer = await answerImpl(whole.deps, QUESTION);
+    const { text, last } = await streamed(stream.deps, QUESTION);
+
+    expect(answer).toMatchObject({ answer: ANSWER, outcome: 'answered' });
+    expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([LARK.id, WREN.id]);
+    expect(text).toBe(ANSWER);
+    expect(last[0]).toMatchObject({ retrieved_chunks: [{ id: LARK.id }, { id: WREN.id }] });
+  });
+
   it('stops searching after two rounds, also when each one finds something', async () => {
     const { deps, asked, searched } = setUp('SEARCH: 1', 'SEARCH: 2', 'USE: found02\nSEARCH: 3', 'Done. [found02]');
     deps.retriever.retrieve = ({ query }) => {
