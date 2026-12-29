@@ -4,8 +4,8 @@
  * `looprag_search_query` and `looprag_search_words` (migration 0032) read the question with the
  * rules of English, Portuguese and Spanish. They are safe for raw user input: they never raise.
  *
- * A passage is found by any word of the question. The ones with more of its words come first, a rare
- * word counts more than a common one, and `ts_rank` breaks the tie. Asking for every word found nothing for most questions (#359).
+ * A passage is found by any word of the question. The ones with more of its words come first, and
+ * `ts_rank` breaks the tie. Asking for every word found nothing for most questions (#359).
  */
 
 import { ScoredChunkSchema } from 'looprag-contract/chunk';
@@ -95,39 +95,21 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
           ? 'JOIN chunks c ON c.text_search @@ asked.query'
           : `JOIN LATERAL looprag_passages_with(asked.query, ${wsPh}) AS found ON true JOIN chunks c ON c.id = found.id`;
 
-      // A word that few of the found passages have tells more than one that most of them have.
       const sql = `
         WITH asked AS MATERIALIZED (
           SELECT looprag_search_query(${requiredPh}, ${everyWord}) AS query, looprag_search_words(${queryPh}) AS words
-        ),
-        matched AS MATERIALIZED (
-          SELECT c.id, ts_rank(c.text_search, asked.query) AS closeness,
-                 ARRAY(SELECT number FROM unnest(asked.words) WITH ORDINALITY AS each(word, number)
-                        WHERE c.text_search @@ word) AS has
-            FROM asked
-            ${matching}
-            JOIN documents d ON d.id = c.document_id AND d.deleted_at IS NULL
-            ${conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''}
-        ),
-        weights AS MATERIALIZED (
-          SELECT number, ln(1 + (SELECT count(*) FROM matched)::float8 / count(*)) AS weight
-            FROM matched, unnest(has) AS number
-           GROUP BY number
-        ),
-        best AS (
-          SELECT id, (closeness + coalesce((SELECT sum(weight) FROM weights WHERE number = ANY(has)), 0))
-                     / (1 + coalesce((SELECT sum(weight) FROM weights), 0)) AS score
-            FROM matched
-           ORDER BY score DESC, id
-           LIMIT ${limitPh}
         )
         SELECT
           c.id, c.text, c.index, c.metadata, c.content_type, c.media_track,
-          c.document_id, d.name AS document_name, d.metadata AS document_metadata, best.score
-        FROM best
-        JOIN chunks c ON c.id = best.id
-        JOIN documents d ON d.id = c.document_id
-        ORDER BY best.score DESC, c.id
+          c.document_id, d.name AS document_name, d.metadata AS document_metadata,
+          ((SELECT count(*) FROM unnest(asked.words) AS word WHERE c.text_search @@ word)
+            + ts_rank(c.text_search, asked.query)) / (cardinality(asked.words) + 1) AS score
+        FROM asked
+        ${matching}
+        JOIN documents d ON d.id = c.document_id AND d.deleted_at IS NULL
+        ${conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''}
+        ORDER BY score DESC, c.id
+        LIMIT ${limitPh}
       `;
 
       try {
