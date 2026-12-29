@@ -1,6 +1,6 @@
 """Questions to improve LoopRag with, from four sets that somebody else wrote. Issue #496 fixed the draw.
 
-  python -m looprag_benchmark.practice build practice|practice-pilot|practice-check <folder>
+  python -m looprag_benchmark.practice build practice|practice-pilot|practice-check|practice-search <folder>
 
 MultiHop-RAG (https://huggingface.co/datasets/yixuantt/MultiHopRAG, ODC-BY) asks about several news articles.
 T2-RAGBench (https://huggingface.co/datasets/G4KMU/t2-ragbench, CC BY 4.0) asks about tables in PDF pages.
@@ -8,7 +8,8 @@ BR-TaxQA-R (https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R, CC BY 4.0) as
 WixQA (https://huggingface.co/datasets/Wix/WixQA, MIT) has the articles of a help center.
 The files are downloaded, and never stored in this repository. No set here can prove that LoopRag is good:
 the changes are chosen with them. practice-check has questions that the other two do not ask, to see whether
-what a change gained there is still there.
+what a change gained there is still there. practice-search has the questions of practice, for a run that only
+searches: no answer is written.
 """
 
 import hashlib
@@ -23,7 +24,7 @@ from .external import SEED, WIXQA, download, wixqa_questions
 
 #: Questions of each set in the measurement, and in the pilot that measures its cost.
 DRAWN, SPARE = 100, 5
-PARTS = ("practice", "practice-pilot", "practice-check")
+PARTS = ("practice", "practice-pilot", "practice-check", "practice-search")
 #: A cited law with fewer characters than this is a page that says that the text is somewhere else.
 WHOLE_TEXT = 1000
 NEWS = "https://huggingface.co/datasets/yixuantt/MultiHopRAG/resolve/71ac0d0bd1f951d2d6b70311f7d2ae404e1ffa82"

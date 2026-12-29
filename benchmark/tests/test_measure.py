@@ -64,3 +64,7 @@ def test_what_each_search_finds_is_kept_beside_the_answers(tmp_path):
         json.dumps([{"id": "a", "language": "en", "group": "tax", "kind": "law", "text": "good"}]))
     measure(Searching(), tmp_path, tmp_path / "answers.jsonl", rounds=1, per_kind=None, with_ranks=True)
     assert json.loads((tmp_path / "ranks.jsonl").read_text()) == {"id": "a", "vector": ["tax-good"]}
+    assert len((tmp_path / "answers.jsonl").read_text().splitlines()) == 1
+
+    measure(Searching(), tmp_path, tmp_path / "answers.jsonl", rounds=0, per_kind=None, with_ranks=True)
+    assert (tmp_path / "answers.jsonl").read_text() == ""

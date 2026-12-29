@@ -97,3 +97,20 @@ def test_two_runs_of_different_questions_are_not_compared(tmp_path):
         [{"id": f"q{n}", "group": "tax", "text": f"t{n}", "documents": ["a"]} for n in range(2)]))
     with pytest.raises(SystemExit):
         difference(tmp_path, run(tmp_path, "before", [["a"]] * 2), run(tmp_path, "after", [["a"]]))
+
+
+def test_a_run_that_only_searched_is_reported_and_compared_by_its_searches(tmp_path):
+    (tmp_path / "questions.json").write_text(
+        json.dumps([{"id": "a", "group": "tax", "text": "one?", "documents": ["law"]}]))
+    whole, searches = tmp_path / "whole", tmp_path / "searches"
+    for output, found in ((whole, "other"), (searches, "law")):
+        output.mkdir()
+        (output / "ranks.jsonl").write_text(
+            json.dumps({"id": "a", "vector": ["law"], "keyword": [found], "hybrid": ["law"]}) + "\n")
+    (whole / "answers.jsonl").write_text(
+        json.dumps({"id": "a", "passages": [{"document": "law.md"}], "seconds": 1.0}) + "\n")
+    (searches / "answers.jsonl").write_text("")
+    assert "| keyword, first 50 | 100.0% | 100.0% |" in report(tmp_path, searches)
+    compared = difference(tmp_path, whole, searches)
+    assert "| keyword, first 50 | all | 0.0% | 100.0% | +100.0 |" in compared
+    assert "given to the answer" not in compared

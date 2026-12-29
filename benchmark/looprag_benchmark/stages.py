@@ -5,7 +5,7 @@
 
 ranks.jsonl has the documents of the first 50 passages of each search. choices.jsonl has what the model saw and
 chose, which the proxy reads from its calls: the product does not have to tell. A choice names documents, and
-never has their text. The second form compares two runs on the same questions.
+never has their text. The second form compares two runs on the same questions, in the stages that both have.
 """
 
 import json
@@ -94,6 +94,8 @@ def report(folder: Path, output: Path) -> str:
             marks = [mark for key, mark in found if group in (None, questions[key]["group"])]
             shares.append(f"{100 * statistics.mean(marks):.1f}%" if marks else "")
         lines.append(f"| {name} | {' | '.join(shares)} |")
+    if not answers:
+        return "\n".join(lines)
     seconds = sorted(one["seconds"] for one in answers)
     outcomes = Counter(one.get("outcome", "not judged") for one in verdicts)
     lines += ["", f"Answers: {len(answers)}, failed: {sum('error' in one for one in answers)}, "
@@ -118,6 +120,8 @@ def difference(folder: Path, before: Path, after: Path) -> str:
 
     for name in earlier:
         old, new = shares(earlier[name]), shares(later[name])
+        if not old or not new:
+            continue  # One of the runs only searched.
         if old.keys() != new.keys():
             raise SystemExit(f"{name}: {len(old)} questions before and {len(new)} after, or not the same ones")
         for group in ("all", *dict.fromkeys(one["group"] for one in questions.values())):
