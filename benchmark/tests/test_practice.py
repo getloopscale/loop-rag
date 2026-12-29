@@ -4,11 +4,19 @@ from looprag_benchmark.practice import DRAWN, SPARE, drawn, help_center, news, t
 
 
 def test_the_pilot_asks_other_questions_than_the_measurement():
-    every = [{"id": f"q{number}"} for number in range(DRAWN + SPARE + 30)]
-    measured, pilot = drawn(every, pilot=False), drawn(every, pilot=True)
+    every = [{"id": f"q{number}", "text": f"text {number}"} for number in range(DRAWN + SPARE + 30)]
+    measured, pilot = drawn(every, "practice"), drawn(every, "practice-pilot")
     assert (len(measured), len(pilot)) == (DRAWN, SPARE)
     assert not {one["id"] for one in measured} & {one["id"] for one in pilot}
-    assert measured == drawn(every, pilot=False)
+    assert measured == drawn(every, "practice")
+
+
+def test_the_check_asks_nothing_that_was_asked_before_also_when_a_set_repeats_a_question():
+    every = [{"id": f"q{number}", "text": f"text {number % 150}"} for number in range(300)]
+    before = {one["text"] for part in ("practice", "practice-pilot") for one in drawn(every, part)}
+    check = drawn(every, "practice-check")
+    assert 0 < len(check) <= DRAWN
+    assert not {one["text"] for one in check} & before
 
 
 def test_a_question_of_the_news_names_each_article_once_and_one_without_an_answer_stays_out():

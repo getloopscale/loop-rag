@@ -20,7 +20,7 @@ import { formatChunksForPrompt } from './citations.js';
  * The least passages of the first search. The model chooses from them, so the caller does not get them all.
  * The right document is often not among the first few, and nothing later makes up for one never seen (#496).
  */
-export const FIRST_TOP_K = 20;
+export const FIRST_TOP_K = 50;
 
 /** How many times the model may ask for further searches. */
 export const MAX_ROUNDS = 2;

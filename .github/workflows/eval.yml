@@ -84,7 +84,7 @@ on:
       benchmark_half:
         description: Half of the hard questions (held_out and proof are for final results only), or a set that others wrote. practice is to improve with
         type: choice
-        options: [tuning, held_out, proof, enterprise, wixqa-pilot, vidore-pilot, wixqa, vidore, practice-pilot, practice]
+        options: [tuning, held_out, proof, enterprise, wixqa-pilot, vidore-pilot, wixqa, vidore, practice-pilot, practice, practice-check]
         default: tuning
       benchmark_dollars:
         description: The run stops calling the models at this cost

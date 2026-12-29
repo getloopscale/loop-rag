@@ -1,13 +1,14 @@
 """Questions to improve LoopRag with, from four sets that somebody else wrote. Issue #496 fixed the draw.
 
-  python -m looprag_benchmark.practice build practice|practice-pilot <folder>
+  python -m looprag_benchmark.practice build practice|practice-pilot|practice-check <folder>
 
 MultiHop-RAG (https://huggingface.co/datasets/yixuantt/MultiHopRAG, ODC-BY) asks about several news articles.
 T2-RAGBench (https://huggingface.co/datasets/G4KMU/t2-ragbench, CC BY 4.0) asks about tables in PDF pages.
 BR-TaxQA-R (https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R, CC BY 4.0) asks in Portuguese about tax law.
 WixQA (https://huggingface.co/datasets/Wix/WixQA, MIT) has the articles of a help center.
 The files are downloaded, and never stored in this repository. No set here can prove that LoopRag is good:
-the changes are chosen with them.
+the changes are chosen with them. practice-check has questions that the other two do not ask, to see whether
+what a change gained there is still there.
 """
 
 import hashlib
@@ -22,6 +23,7 @@ from .external import SEED, WIXQA, download, wixqa_questions
 
 #: Questions of each set in the measurement, and in the pilot that measures its cost.
 DRAWN, SPARE = 100, 5
+PARTS = ("practice", "practice-pilot", "practice-check")
 #: A cited law with fewer characters than this is a page that says that the text is somewhere else.
 WHOLE_TEXT = 1000
 NEWS = "https://huggingface.co/datasets/yixuantt/MultiHopRAG/resolve/71ac0d0bd1f951d2d6b70311f7d2ae404e1ffa82"
@@ -36,9 +38,15 @@ def question(group: str, identifier: str, kind: str, text: str, answer: str, doc
     return external.question(f"{group}-{identifier}", language, kind, text, answer, documents) | {"group": group}
 
 
-def drawn(every: list[dict], pilot: bool) -> list[dict]:
-    mixed = random.Random(SEED).sample(every, DRAWN + SPARE)
-    return mixed[DRAWN:] if pilot else mixed[:DRAWN]
+def drawn(every: list[dict], part: str) -> list[dict]:
+    """Questions of one part. The help center has fewer than DRAWN left for the check, which takes them all."""
+    chance = random.Random(SEED)
+    mixed = chance.sample(every, DRAWN + SPARE)
+    if part == "practice-check":
+        asked = {one["text"] for one in mixed}
+        rest = [one for one in every if one["text"] not in asked]
+        return chance.sample(rest, min(DRAWN, len(rest)))
+    return mixed[DRAWN:] if part == "practice-pilot" else mixed[:DRAWN]
 
 
 def news(corpus: list[dict], rows: list[dict]) -> Built:
@@ -88,7 +96,7 @@ def help_center(rows: list[dict]) -> list[dict]:
             for number, row in enumerate(rows) if row["question"] not in seen]
 
 
-def build(pilot: bool, folder: Path) -> dict:
+def build(part: str, folder: Path) -> dict:
     files = folder / "files"
     files.mkdir(parents=True, exist_ok=True)
 
@@ -114,7 +122,7 @@ def build(pilot: bool, folder: Path) -> dict:
         (files / f"help-{article['id']}.md").write_text(f"# {article['title']}\n\n{article['contents']}\n")
     about_help = help_center(rows_of(WIXQA, "wixqa_simulated/test.jsonl"))
 
-    questions = [one for every in (asked, about_tables, about_tax, about_help) for one in drawn(every, pilot)]
+    questions = [one for every in (asked, about_tables, about_tax, about_help) for one in drawn(every, part)]
     content = json.dumps(questions, ensure_ascii=False, indent=1) + "\n"
     (folder / "questions.json").write_text(content)
     names = {path.stem for path in files.iterdir()}
@@ -125,8 +133,8 @@ def build(pilot: bool, folder: Path) -> dict:
 
 
 def main(arguments: list[str]) -> int:
-    if len(arguments) == 3 and arguments[0] == "build" and arguments[1] in ("practice", "practice-pilot"):
-        print(json.dumps(build(arguments[1] == "practice-pilot", Path(arguments[2]))))
+    if len(arguments) == 3 and arguments[0] == "build" and arguments[1] in PARTS:
+        print(json.dumps(build(arguments[1], Path(arguments[2]))))
         return 0
     print(__doc__, file=sys.stderr)
     return 2
