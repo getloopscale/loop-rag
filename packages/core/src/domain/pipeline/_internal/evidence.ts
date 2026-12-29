@@ -28,6 +28,12 @@ export const MAX_ROUNDS = 2;
 /** How many searches it may ask for at once. */
 export const MAX_SEARCHES = 3;
 
+/** How many passages the model may choose. The rest of what was found of a chosen document is added after it. */
+const MAX_CHOSEN = 10;
+
+/** A few of each document leave room for a second document, which is what answers most often miss (#496). */
+const MAX_CHOSEN_PER_DOCUMENT = 3;
+
 /** The passages of a further search. The model drops what it does not need, so more of them only cost tokens. */
 const FURTHER_TOP_K = 10;
 
@@ -43,7 +49,9 @@ export const EVIDENCE_PROMPT = `You choose the evidence for a question. Someone 
 Reply with these lines and nothing else.
 
 USE: the markers of the passages that the answer needs, or "none".
-- Choose the smallest set that is enough, and keep each passage that leads from one fact to the next, such as the one that says where something happened before the one about that place.
+- Choose each passage that helps to answer, the most useful first: up to ${MAX_CHOSEN}, and up to ${MAX_CHOSEN_PER_DOCUMENT} of one document. A question about all of something has no such limit.
+- When you doubt whether a passage helps, choose it. The answer can ignore a passage that it does not need, and cannot use one that you left out. When several documents deal with the question, choose from each of them.
+- Keep each passage that leads from one fact to the next, such as the one that says where something happened before the one about that place.
 - Leave out a passage about another place, person, product, period or activity than the question asks about, also when the names are almost the same. When the passages have two names that differ in one letter or one accent, they are two different things, and only the one written as in the question counts.
 - A rule that covers the case of the question is evidence.
 - When a newer passage replaced another, choose the one in force. When two passages disagree and nothing says which one is in force, choose both.
