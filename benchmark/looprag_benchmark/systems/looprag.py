@@ -4,6 +4,7 @@ import os
 import time
 from pathlib import Path
 
+from ..stages import DEPTHS, SEARCHES, stem
 from .base import Refused, Reply, call
 
 
@@ -46,6 +47,16 @@ class LoopRag:
         passages = [{"document": self.names[chunk["document_id"]], "text": as_the_model_read(chunk)}
                     for chunk in answer.get("retrieved_chunks") or []]
         return Reply(answer["answer"], passages)
+
+    def ranks(self, question: str, group: str) -> dict[str, list[str]]:
+        """The document of each passage that a search returns, best first."""
+        found = {}
+        for search in SEARCHES:
+            body = {"query": question, "strategy": search, "top_k": max(DEPTHS),
+                    "collection_id": self.collections[group]}
+            results = call("POST", f"{self.url}/v1/retrievals", self.key, body)["results"]
+            found[search] = [stem(self.names[passage["document_id"]]) for passage in results]
+        return found
 
 
 def as_the_model_read(chunk: dict) -> str:

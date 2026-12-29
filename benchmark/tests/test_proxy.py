@@ -107,3 +107,16 @@ def test_the_log_has_the_code_of_an_error_and_not_its_message():
     message = b'{"error": {"message": "The key key_123 of org-456 is over its limit.", "code": "insufficient_quota"}}'
     assert code_of(message) == "insufficient_quota"
     assert code_of(b"<html>org-456</html>") == "unknown"
+
+
+def test_the_choice_of_passages_is_kept_and_the_text_of_the_documents_is_not(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.json", 1.0, tmp_path / "choices.jsonl")
+    user = "Passages:\n[abc1234] (news-1.md > One)\nprivate text\n\nQuestion: which?"
+    choosing = [{"role": "system", "content": "You choose the evidence for a question."},
+                {"role": "user", "content": user}]
+    answering = [{"role": "system", "content": "You answer."}, choosing[1]]
+    for messages in (choosing, answering):
+        ledger.keep_choice({"messages": messages}, {"choices": [{"message": {"content": "USE: [abc1234]"}}]})
+    kept = (tmp_path / "choices.jsonl").read_text()
+    assert [json.loads(line)["chosen"] for line in kept.splitlines()] == [["news-1"]]
+    assert "private text" not in kept

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The model chooses the evidence of an answer from the first 50 passages of the search. It saw five, and the document that the question needs was often further down. An answer uses more tokens for it. After a refusal, `retrieved_chunks` still has `top_k` passages, five by default. (#496)
+
+### Fixed
+
+- A document with more than 2,048 passages, or with more than 300,000 tokens, is indexed. All its passages went to OpenAI in one request, which refuses that many, so the document failed. (#497)
+
 ## [0.0.0-rc.106] - 2026-12-29
 
 ### Changed

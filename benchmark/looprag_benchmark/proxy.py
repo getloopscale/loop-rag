@@ -1,9 +1,10 @@
 """Stands between the compared systems and OpenAI.
 
-  OPENAI_API_KEY=... python -m looprag_benchmark.proxy <ledger.json> <limit in dollars>
+  OPENAI_API_KEY=... python -m looprag_benchmark.proxy <ledger.json> <limit in dollars> [choices.jsonl]
 
 A system calls http://<host>:8090/<system>/v1 with any key. The proxy holds the real one, sets the
-model, adds up what each system spends, and refuses every call after the limit.
+model, adds up what each system spends, and refuses every call after the limit. With a third argument it
+writes down which documents LoopRag saw and chose for each answer (stages.py).
 """
 
 import json
@@ -14,6 +15,8 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from .stages import choice_in
 
 UPSTREAM = "https://api.openai.com/v1"
 ANSWER_MODEL = "gpt-6-luna"
@@ -57,8 +60,8 @@ def code_of(content: bytes) -> str:
 class Ledger:
     """What each system spent, in a file that survives the proxy."""
 
-    def __init__(self, path: Path, limit: float):
-        self.path, self.limit, self.lock = path, limit, threading.Lock()
+    def __init__(self, path: Path, limit: float, choices: Path | None = None):
+        self.path, self.limit, self.choices, self.lock = path, limit, choices, threading.Lock()
         self.systems: dict[str, dict] = json.loads(path.read_text()) if path.exists() else {}
 
     def spent(self) -> float:
@@ -72,6 +75,14 @@ class Ledger:
             entry["dollars"] += cost(model, usage, tier)
             entry["without_usage"] += not usage
             self.path.write_text(json.dumps(self.systems, indent=1) + "\n")
+
+    def keep_choice(self, body: dict, answer: dict) -> None:
+        if self.choices is None or "messages" not in body:
+            return
+        choice = choice_in(body["messages"], answer["choices"][0]["message"].get("content") or "")
+        if choice is not None:
+            with self.lock, self.choices.open("a") as lines:
+                lines.write(json.dumps(choice, ensure_ascii=False) + "\n")
 
 
 def prepare(system: str, path: str, body: dict) -> dict:
@@ -150,6 +161,7 @@ def handler(ledger: Ledger, key: str, upstream: str) -> type[BaseHTTPRequestHand
                 return self.refuse(502, f"the provider did not answer: {type(error).__name__}")
             answer = json.loads(content)
             ledger.add(system, body["model"], answer.get("usage") or {}, answer.get("service_tier"))
+            ledger.keep_choice(body, answer)
             self.reply(200, content)
 
         def stream(self, system: str, model: str, response) -> None:
@@ -176,10 +188,11 @@ def serve(ledger: Ledger, key: str, port: int = 8090, upstream: str = UPSTREAM) 
 
 
 def main(arguments: list[str]) -> int:
-    if len(arguments) != 2 or not os.environ.get("OPENAI_API_KEY"):
+    if len(arguments) not in (2, 3) or not os.environ.get("OPENAI_API_KEY"):
         print(__doc__, file=sys.stderr)
         return 2
-    serve(Ledger(Path(arguments[0]), float(arguments[1])), os.environ["OPENAI_API_KEY"]).serve_forever()
+    ledger = Ledger(Path(arguments[0]), float(arguments[1]), *map(Path, arguments[2:]))
+    serve(ledger, os.environ["OPENAI_API_KEY"]).serve_forever()
     return 0
 
 

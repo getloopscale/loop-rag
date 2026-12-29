@@ -145,3 +145,36 @@ describe('createOpenAIEmbedder — circuit breaker wiring (v9-M3 T3.1)', () => {
     expect(calls()).toBe(0);
   });
 });
+
+describe('createOpenAIEmbedder: a large document', () => {
+  /** Counts one token for each character, and answers each text with its own number. */
+  function numbered(): { embedder: ReturnType<typeof createOpenAIEmbedder>; requests: string[][] } {
+    const requests: string[][] = [];
+    const client: OpenAIEmbedClient = {
+      embeddings: {
+        create: ({ input }) => {
+          requests.push(input);
+          return Promise.resolve({ data: input.map((text) => ({ embedding: [Number.parseInt(text, 10)] })) });
+        },
+      },
+    };
+    const tokenizer = {
+      encode: (text: string) => Array.from(text, (_, index) => index),
+      decode: (tokens: number[]) => 'x'.repeat(tokens.length),
+    };
+    return { embedder: createOpenAIEmbedder({ client, tokenizer }), requests };
+  }
+
+  it('sends no more than 2,048 texts in a request, and keeps their order', async () => {
+    const { embedder, requests } = numbered();
+    const vectors = await embedder.embedBatch(Array.from({ length: 5000 }, (_, index) => String(index)));
+    expect(requests.map((texts) => texts.length)).toEqual([2048, 2048, 904]);
+    expect(vectors.map(([first]) => first)).toEqual(Array.from({ length: 5000 }, (_, index) => index));
+  });
+
+  it('sends no more than 300,000 tokens in a request', async () => {
+    const { embedder, requests } = numbered();
+    await embedder.embedBatch(Array.from({ length: 101 }, (_, index) => String(index).padEnd(6000, ' ')));
+    expect(requests.map((texts) => texts.length)).toEqual([50, 50, 1]);
+  });
+});

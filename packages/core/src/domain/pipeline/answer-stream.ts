@@ -15,7 +15,7 @@ import type { GenerateOptions } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
-import { gatherEvidence } from './_internal/evidence.js';
+import { closest, firstSearch, gatherEvidence } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
 import { isRefusal, mayBeRefusal, refusalFor } from './_internal/refusal.js';
 import { PipelineError } from './types.js';
@@ -36,7 +36,7 @@ export async function* answerStreamImpl(
     });
   }
 
-  const found = await correctiveRetrieve(deps, question, opts);
+  const found = await correctiveRetrieve(deps, question, firstSearch(opts));
   if (found.length === 0) {
     yield { type: 'delta', text: refusalFor(question) };
     yield { type: 'citations', citations: [], retrieved_chunks: [] };
@@ -78,7 +78,7 @@ export async function* answerStreamImpl(
 
   // Post-stream: extract citations from accumulated text
   const citations = extractCitations(fullText, shortIdMap);
-  yield { type: 'citations', citations, retrieved_chunks: refused ? found : chunks };
+  yield { type: 'citations', citations, retrieved_chunks: refused ? closest(found, opts) : chunks };
 
   // M0 self-rag-self-check: grade groundedness on the accumulated text and report
   // it in the `done` delta. No regen in streaming (the stream is already
