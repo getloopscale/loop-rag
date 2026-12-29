@@ -12,7 +12,7 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 import { PipelineError } from './types.js';
 import type { PipelineDeps, QueryOptions } from './types.js';
 
-export const DEFAULT_TOP_K = 5;
+const DEFAULT_TOP_K = 5;
 
 const PASSED_ON = new Set(['RetrieverError', 'RerankerError', 'EmbedderError', 'BreakerOpenError', 'AbortError']);
 

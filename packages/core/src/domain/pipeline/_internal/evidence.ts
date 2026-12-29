@@ -11,16 +11,10 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import type { GenerateOptions, LlmResponse } from '../../llm-providers/types.js';
 import { neighbourPassages } from '../../retrievers/neighbour-passages.js';
-import { DEFAULT_TOP_K, queryImpl } from '../query.js';
+import { queryImpl } from '../query.js';
 import type { AnswerOptions, PipelineDeps } from '../types.js';
 
 import { formatChunksForPrompt } from './citations.js';
-
-/**
- * The least passages of the first search. The model chooses from them, so the caller does not get them all.
- * The right document is often not among the first few, and nothing later makes up for one never seen (#496).
- */
-export const FIRST_TOP_K = 50;
 
 /** How many times the model may ask for further searches. */
 export const MAX_ROUNDS = 2;
@@ -54,16 +48,6 @@ SEARCH: a short search for one thing that is still missing, in the language of t
 - Write one to ${MAX_SEARCHES} of these lines, only when the chosen passages do not answer the whole question. When you choose no passage, always write one, with other words than the question.
 - Search for each document, place or item apart, and use the names that the passages gave you.
 - For something with a number or a code, write only what it is and that number, such as "invoice 4417".`;
-
-/** The options of the first search of an answer. */
-export function firstSearch(opts: AnswerOptions): AnswerOptions {
-  return { ...opts, top_k: Math.max(opts.top_k ?? 0, FIRST_TOP_K) };
-}
-
-/** What a refusal shows of the first search: as many passages as the caller asked for. */
-export function closest(found: ScoredChunk[], opts: AnswerOptions): ScoredChunk[] {
-  return found.slice(0, opts.top_k ?? DEFAULT_TOP_K);
-}
 
 export type Usage = LlmResponse['usage'];
 

@@ -24,7 +24,7 @@ import type { GenerateOptions, Message } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
-import { addUsage, closest, firstSearch, gatherEvidence } from './_internal/evidence.js';
+import { addUsage, gatherEvidence } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
 import { isRefusal, refusalFor } from './_internal/refusal.js';
 import { PipelineError } from './types.js';
@@ -46,7 +46,7 @@ export async function answerImpl(
   const createdAt = new Date().toISOString();
 
   try {
-    const found = await correctiveRetrieve(deps, question, firstSearch(opts));
+    const found = await correctiveRetrieve(deps, question, opts);
     if (found.length === 0) {
       return AnswerSchema.parse({
         id: ansId,
@@ -133,7 +133,7 @@ export async function answerImpl(
       answer: refused ? refusalFor(question) : finalText,
       outcome: refused ? 'no_evidence' : 'answered',
       citations: refused ? [] : citations,
-      retrieved_chunks: refused ? closest(found, opts) : chunks,
+      retrieved_chunks: refused ? found : chunks,
       ...(confidence !== undefined ? { confidence } : {}),
       ...(usage !== undefined
         ? {
