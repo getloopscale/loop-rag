@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.106] - 2026-12-29
+
 ### Changed
 
 - An answer also reads the three passages before each chosen passage and the three after it, in the same document. The search compares passages one by one, so it missed the one that completes an answer when the question shares no words with it. `retrieved_chunks` has these passages after the chosen ones, with a score of 0. (#484)
