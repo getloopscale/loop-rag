@@ -4,11 +4,13 @@
  * A search returns what is close to the question, which is not the same as what answers it: next to
  * the guide of the right site comes the guide of a site with almost the same name. And one search
  * finds one thing, while "which of the two sites is larger" needs a passage of each. So before the
- * answer, the model marks the passages it needs and asks for further searches.
+ * answer, the model marks the passages it needs and asks for further searches. The answer also gets
+ * the passages next to those, because what completes a passage is often in the one after it.
  */
 import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import type { GenerateOptions, LlmResponse } from '../../llm-providers/types.js';
+import { neighbourPassages } from '../../retrievers/neighbour-passages.js';
 import { queryImpl } from '../query.js';
 import type { AnswerOptions, PipelineDeps } from '../types.js';
 
@@ -25,6 +27,9 @@ const FURTHER_TOP_K = 10;
 
 /** The passages of a search for all of something: a total of the first few would look like the whole. */
 const ALL_TOP_K = 50;
+
+/** How many passages to read around. The ones after them are the least close to the question. */
+const READ_AROUND = 10;
 
 /** Like the prompt of the answer, each sentence here was measured. See `prompt.ts`. */
 export const EVIDENCE_PROMPT = `You choose the evidence for a question. Someone else answers it from the passages you choose, and sees nothing else.
@@ -140,5 +145,13 @@ export async function gatherEvidence(
   // The rest of a chosen document costs little, and often has the sentence next to the chosen one.
   const documents = new Set([...chosen.values()].map((passage) => passage.document_id));
   const evidence = found.filter((passage) => documents.has(passage.document_id));
-  return { attempts: evidence.length > 0 && evidence.length < found.length ? [evidence, found] : [found], usage };
+  const withNeighbours = async (passages: ScoredChunk[], around: Iterable<ScoredChunk>): Promise<ScoredChunk[]> => {
+    const read = await neighbourPassages(deps.pool, [...around].slice(0, READ_AROUND), opts);
+    const known = new Set(passages.map((passage) => passage.id));
+    return [...passages, ...read.filter((passage) => !known.has(passage.id))];
+  };
+  if (evidence.length === 0) return { attempts: [await withNeighbours(found, first)], usage };
+  const attempt = await withNeighbours(evidence, chosen.values());
+  if (evidence.length === found.length) return { attempts: [attempt], usage };
+  return { attempts: [attempt, await withNeighbours(found, [...chosen.values(), ...first])], usage };
 }

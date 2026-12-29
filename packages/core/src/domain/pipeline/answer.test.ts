@@ -46,7 +46,7 @@ const choiceOf = (messages: Message[]): LlmResponse | undefined =>
 
 function makeDeps(retriever: Retriever, llm: LlmProvider) {
   return {
-    pool: {} as Pool,
+    pool: { query: () => Promise.resolve({ rows: [] }) } as unknown as Pool,
     loader: { load: async function* (): AsyncGenerator<never, void, void> {} } as unknown as Loader<unknown>,
     chunker: { chunk: async function* (): AsyncGenerator<never, void, void> {} } as unknown as Chunker<unknown>,
     embedder: {

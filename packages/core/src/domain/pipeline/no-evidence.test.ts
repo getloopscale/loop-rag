@@ -36,7 +36,7 @@ function setup(pieces: string[], found: ScoredChunk[] = [PASSAGE]) {
     }),
   };
   const grader = { gradeGroundedness: vi.fn(() => Promise.resolve(false)), gradeRelevance: vi.fn(() => Promise.resolve(true)) };
-  const deps = { retriever: { retrieve: () => Promise.resolve(found) }, llmProvider, grader } as unknown as PipelineDeps;
+  const deps = { pool: { query: () => Promise.resolve({ rows: [] }) }, retriever: { retrieve: () => Promise.resolve(found) }, llmProvider, grader } as unknown as PipelineDeps;
   return { deps, llmProvider, grader };
 }
 
