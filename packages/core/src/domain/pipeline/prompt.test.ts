@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { CHECK_PROMPT } from './_internal/answer-check.js';
 import { EVIDENCE_PROMPT } from './_internal/evidence.js';
 import { ANSWER_PROMPT_ID, buildMessages } from './_internal/prompt.js';
 import type { ScoredChunk } from 'looprag-contract/chunk';
@@ -57,7 +56,7 @@ describe('buildMessages (R1.5 T2.2)', () => {
   });
 
   it('identifies the prompts by their own text', () => {
-    const sys = EVIDENCE_PROMPT + (buildMessages('q', []).messages[0]?.content ?? '') + CHECK_PROMPT;
+    const sys = EVIDENCE_PROMPT + (buildMessages('q', []).messages[0]?.content ?? '');
     const idOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 12);
 
     expect(ANSWER_PROMPT_ID).toBe(idOf(sys));

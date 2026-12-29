@@ -403,8 +403,8 @@ describe('answerImpl M5 — token usage ledger', () => {
     };
     const deps = makeDeps(makeRetriever([makeChunk('1', 'fact')]), llm);
     const answer = await answerImpl(deps, 'q');
-    // One call for the choice of passages, one for the answer, and one that checks it because none was chosen.
-    expect(answer.usage).toEqual({ prompt_tokens: 36, completion_tokens: 21, total_tokens: 57 });
+    // One call chose the passages and one wrote the answer.
+    expect(answer.usage).toEqual({ prompt_tokens: 24, completion_tokens: 14, total_tokens: 38 });
   });
 
   it('test_answer_usage_absent_with_stub_provider', async () => {

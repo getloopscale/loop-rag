@@ -19,7 +19,6 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import type { Message } from '../../llm-providers/types.js';
 
-import { CHECK_PROMPT } from './answer-check.js';
 import { formatChunksForPrompt, type FormattedChunks } from './citations.js';
 import { EVIDENCE_PROMPT } from './evidence.js';
 
@@ -54,7 +53,7 @@ Then write the answer in the language of the question.
 - Put a calculation in one sentence. When you compare, name both sides, as in "A took longer than B", and do not call one the longest or the largest of all.`;
 
 /** Identifies the prompts, so that a cached answer is not served after one of them changes. */
-export const ANSWER_PROMPT_ID = createHash('sha256').update(EVIDENCE_PROMPT + SYSTEM_PROMPT + CHECK_PROMPT).digest('hex').slice(0, 12);
+export const ANSWER_PROMPT_ID = createHash('sha256').update(EVIDENCE_PROMPT + SYSTEM_PROMPT).digest('hex').slice(0, 12);
 
 export interface BuildMessagesResult {
   messages: Message[];

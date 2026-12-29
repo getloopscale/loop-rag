@@ -249,41 +249,4 @@ describe('the evidence of an answer', () => {
     expect(asked.at(-1)![1]!.content).toContain(near.text);
     expect(answer.outcome).toBe('answered');
   });
-
-  it('is checked against the question when the model did not choose it, and only then', async () => {
-    const WRONG = 'Lark has room for 39 cars. [lark001]';
-    const check = (same: string): string => `ASKED: bicycles\nGIVEN: cars\nSAME: ${same}`;
-    const refused = { text: REFUSAL_ANSWER, outcome: 'no_evidence' };
-    const kept = { text: WRONG, outcome: 'answered' };
-    for (const [replies, expected] of [
-      [['USE: none', WRONG, check('no')], refused],
-      [['USE: none', WRONG, check('yes')], kept],
-      [['USE: none', WRONG, 'I cannot tell.'], kept],
-      [['USE: lark001', WRONG], kept],
-    ] as const) {
-      const whole = setUp(...replies);
-      const stream = setUp(...replies);
-
-      const answer = await answerImpl(whole.deps, 'How many bicycles fit at Lark?');
-      const { text, last } = await streamed(stream.deps, 'How many bicycles fit at Lark?');
-
-      expect({ text: answer.answer, outcome: answer.outcome }).toEqual(expected);
-      expect(text).toBe(expected.text);
-      expect(last[1]).toMatchObject({ outcome: expected.outcome });
-      expect(whole.asked).toHaveLength(replies.length);
-      expect(answer.usage?.total_tokens).toBe(11 * replies.length);
-    }
-  });
-
-  it('is checked together with the answer after a refusal, with only the passages that the answer cites', async () => {
-    const { deps, asked } = setUp('USE: lark001', REFUSAL_ANSWER, ANSWER, 'SAME: no');
-    deps.retriever.retrieve = () => Promise.resolve([LARK, WREN]);
-
-    const answer = await answerImpl(deps, QUESTION);
-
-    expect(answer).toMatchObject({ answer: REFUSAL_ANSWER, outcome: 'no_evidence', citations: [] });
-    expect(asked[3]![1]!.content).toContain(ANSWER);
-    expect(asked[3]![1]!.content).toContain(WREN.text);
-    expect(asked[3]![1]!.content).not.toContain(LARK.text);
-  });
 });
