@@ -1,0 +1,60 @@
+{
+ "right": {
+  "looprag": 0.8,
+  "onyx": 0.9,
+  "bm25": 0.69,
+  "no-documents": 0.49
+ },
+ "differences": [
+  {
+   "system": "onyx",
+   "part": "all",
+   "questions": 200,
+   "difference": -0.1,
+   "low": -0.16176470588235295,
+   "high": -0.04128440366972477
+  },
+  {
+   "system": "onyx",
+   "part": "en, expert",
+   "questions": 200,
+   "difference": -0.1,
+   "low": -0.16176470588235295,
+   "high": -0.04128440366972477
+  },
+  {
+   "system": "bm25",
+   "part": "all",
+   "questions": 200,
+   "difference": 0.11,
+   "low": 0.04020100502512563,
+   "high": 0.18048780487804877
+  },
+  {
+   "system": "bm25",
+   "part": "en, expert",
+   "questions": 200,
+   "difference": 0.11,
+   "low": 0.04020100502512563,
+   "high": 0.18048780487804877
+  },
+  {
+   "system": "no-documents",
+   "part": "all",
+   "questions": 200,
+   "difference": 0.31,
+   "low": 0.22905027932960895,
+   "high": 0.3902439024390244
+  },
+  {
+   "system": "no-documents",
+   "part": "en, expert",
+   "questions": 200,
+   "difference": 0.31,
+   "low": 0.22905027932960895,
+   "high": 0.3902439024390244
+  }
+ ],
+ "best_competitor": "onyx",
+ "result": "not shown"
+}

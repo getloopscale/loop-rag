@@ -677,7 +677,7 @@ harness measures what it claims. Full detail in
 ### Compared with other systems
 
 Two tests, and they do not say the same thing. On questions that we wrote, LoopRag was ahead of every
-system we measured. On questions that others wrote, Onyx is ahead so far. We do not claim to be the best.
+system we measured. On questions that others wrote, it lost to Onyx. We do not claim to be the best.
 
 #### Questions we wrote
 
@@ -743,20 +743,32 @@ for them. A check without a judge, which looks for the expected fact in the answ
 experts from 6,221 articles. Each system answered them once, on 2026-12-29. The rule for this test was
 [written before the run](https://github.com/getloopscale/loop-rag/issues/492).
 
-| | Right, of 200 | Right, of the 44 that LoopRag has judged |
-|---|---|---|
-| Onyx 6.0.1 | 180 | 38 |
-| LoopRag | not finished | 35 |
-| Keyword search (BM25) and one call to the model | 138 | 31 |
-| The model without any document | 98 | not calculated |
+| | LoopRag | Onyx 6.0.1 | Keyword search (BM25) and one call | The model without documents |
+|---|---|---|---|---|
+| Right | 80.0% | 90.0% | 69.0% | 49.0% |
+| Wrong | 14.0% | 6.5% | 16.5% | 35.5% |
+| Refused | 6.0% | 3.5% | 14.5% | 15.5% |
+| Median seconds for an answer | 7.30 | 9.46 | 2.06 | 3.10 |
+| Median characters of an answer | 530 | 844 | 409 | 723 |
+| Dollars for a question, with the indexing | 0.0013 | 0.0046 | 0.0004 | 0.0002 |
 
-The spending limit stopped the judge on 156 answers of LoopRag, so there is no conclusion yet. Onyx ran
-with its option to answer only from the documents; by default it got 3 of 10 pilot questions right, and
-8 of 10 with the option. RAGFlow is not measured: it had not finished indexing its pilot on another set
-when the time ended, and its pilot on this one was cancelled at the spending limit. ViDoRe V3, which
-has questions in Portuguese and Spanish, is not measured either, because of the budget.
+**LoopRag lost to Onyx by 10.0 points, with a 95% interval from 4.1 to 16.2 points behind.** Our rule asked
+for the whole interval to be less than 5 points behind, so this test does not put LoopRag among the
+best. It is 11.0 points above keyword search (4.0 to 18.0). These are the limits:
 
-[`benchmark/results.json`](./benchmark/results.json) has every number and interval of the first test. To
+- Claude read 100 of the answers with the system and the verdict hidden. That is not validation by a
+  person. Kappa with the judge on right or not is 0.79.
+- Onyx ran with its option to answer only from the documents. By default it got 3 of 10 pilot questions
+  right, and 8 of 10 with the option. A content policy refused 2 of its answers, and they count as not right.
+- A monthly spending limit stopped the judge after 44 answers of LoopRag. The other 156 were judged
+  later, by the same judge, with the answers unchanged.
+- RAGFlow is not measured: it had not finished indexing its pilot on another set when the time ended,
+  and its pilot on this one was cancelled at the spending limit. The other systems were not planned here.
+- ViDoRe V3, which has questions in Portuguese and Spanish, is not measured, because of the budget. No
+  test that others wrote covers those two languages.
+
+[`benchmark/results.json`](./benchmark/results.json) has every number and interval of the first test, and
+[`benchmark/results-wixqa.json`](./benchmark/results-wixqa.json) those of the second. To
 repeat one system (Docker, `uv` and an OpenAI key; the third argument is the most it may spend, in
 dollars), with `wixqa` in place of `proof` and one round for the second test:
 
