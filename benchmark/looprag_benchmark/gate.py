@@ -34,8 +34,8 @@ def main(arguments: list[str]) -> int:
         return 2
     folder, answers, limits = map(Path, arguments)
     questions = {q["id"]: q for q in json.loads((folder / "questions.json").read_text())}
-    if any("held_out" in name for name in questions):
-        raise SystemExit("the held out half is not for this check: nothing may be adjusted to it")
+    if any("-tuning-" not in name for name in questions):
+        raise SystemExit("this check reads only the tuning half: nothing may be adjusted to the others")
     records = [json.loads(line) for line in answers.read_text().splitlines()]
     if {r["id"] for r in records} != set(questions):
         print("some questions have no answer in the file, so the scores would not be of the whole set")
