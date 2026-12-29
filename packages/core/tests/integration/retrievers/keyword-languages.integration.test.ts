@@ -75,6 +75,19 @@ describeIntegration('keyword search in three languages', () => {
     expect(found.every((c) => c.score > 0 && c.score <= 1)).toBe(true);
   });
 
+  it('puts the passage with the rare word of the question above those with more of its common words', async () => {
+    const pool = await getPool();
+    for (let month = 1; month <= 20; month += 1) {
+      await pool.query(
+        `INSERT INTO chunks (id, document_id, collection_id, index, text)
+         SELECT $1, id, collection_id, $2, $3 FROM documents WHERE collection_id = $4`,
+        [makeId('chk'), 100 + month, `The monthly sales report, part ${month}`, COLLECTION],
+      );
+    }
+
+    expect((await texts('monthly sales report of Aroeira'))[0]).toBe('Ocorrência 9035 em Aroeira');
+  });
+
   it('does not find a passage by a word that is empty in one of the languages', async () => {
     expect(await texts('the of on')).toEqual([]);
     expect(await texts('como para de')).toEqual([]);
