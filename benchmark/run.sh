@@ -48,6 +48,8 @@ if [ "$half" = enterprise ]; then
 elif [[ "$half" = wixqa* || "$half" = vidore* ]]; then
   uv run --no-sync --with pyarrow==22.0.0 python -m looprag_benchmark.external build "$half" "$output/set" | tee "$output/set.json"
   cp "$output/set/questions.json" "$output/questions.json"
+  # These questions do not say that they are about the documents.
+  export ONYX_DOCUMENTS_ONLY=yes
 else
   uv run --no-sync python -m looprag_benchmark.build "$half" "$output/set"
 fi
