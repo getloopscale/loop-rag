@@ -11,6 +11,9 @@ Each verdict has:
   context_precision  RAGAS, by document: the share of the documents found that have the answer
   noise_sensitivity  RAGAS: the share of wrong claims that came from the passages. Lower is better.
                      It takes 13 calls for five passages, so only the given number of questions has it.
+  noise_in_question  the same, when the judge also reads the question. A reference such as "It costs 4
+                     euros" does not name the site, and without the question RAGAS calls the claim "At
+                     Aldwick Bay it costs 4 euros" wrong. `noise_check.py` measures the two.
 """
 
 import asyncio
@@ -107,6 +110,28 @@ class Support(Faithfulness):
         return verdicts
 
 
+class NoiseInQuestion(NoiseSensitivity):
+    """The metric as RAGAS has it, with the question shown to the judge as `Support` does."""
+
+    async def ascore(self, user_input, response, reference, retrieved_contexts):
+        self.question = user_input
+        return await super().ascore(user_input, response, reference, retrieved_contexts)
+
+    async def _evaluate_statement_faithfulness(self, statements, context):
+        asked = ASKED.format(question=self.question, context=context)
+        return await super()._evaluate_statement_faithfulness(statements, asked)
+
+
+#: The name in the verdict of each way to measure the noise.
+NOISE = {"noise_sensitivity": NoiseSensitivity, "noise_in_question": NoiseInQuestion}
+
+
+async def noise_of(llm, name: str, question: dict, answer: str, texts: list[str]) -> float:
+    score = await NOISE[name](llm=llm).ascore(
+        user_input=question["text"], response=answer, reference=question["answer"], retrieved_contexts=texts)
+    return score.value
+
+
 async def outcome_of(llm, question: dict, answer: str) -> Outcome:
     if not answer.strip():
         return Outcome(reason="there is no answer", outcome="wrong")
@@ -147,10 +172,17 @@ async def judge_one(llm, question: dict, record: dict, with_noise: bool) -> dict
     if refused := getattr(support, "refused", None):
         verdict["unsupported"] = refused
     if with_noise and question["answer"]:
-        noise = await NoiseSensitivity(llm=llm).ascore(
-            user_input=question["text"], response=answer, reference=question["answer"], retrieved_contexts=texts)
-        verdict["noise_sensitivity"] = noise.value
+        for name in NOISE:
+            verdict[name] = await noise_of(llm, name, question, answer, texts)
     return verdict
+
+
+async def with_all_noise(llm, question: dict, record: dict, verdict: dict) -> dict:
+    """A verdict of a run that measured the noise in one way only, with the other added."""
+    if "noise_sensitivity" not in verdict:
+        return verdict
+    answer, texts = without_sources(record["answer"]), [passage["text"] for passage in record["passages"]]
+    return verdict | {name: await noise_of(llm, name, question, answer, texts) for name in NOISE if name not in verdict}
 
 
 def verdicts_in(output: Path) -> dict[tuple, dict]:
@@ -166,11 +198,11 @@ async def judge_all(questions: dict[str, dict], records: list[dict], noise: int,
     noisy = {q["id"] for q in answerable[::max(1, len(answerable) // noise)][:noise]} if noise else set()
 
     async def limited(record: dict) -> dict:
-        if verdict := kept.get((record["id"], record["round"])):
-            return verdict
         async with slots:
             with_noise = record["round"] == 1 and record["id"] in noisy
             try:
+                if verdict := kept.get((record["id"], record["round"])):
+                    return await with_all_noise(llm, questions[record["id"]], record, verdict)
                 return await judge_one(llm, questions[record["id"]], record, with_noise)
             except Exception as error:
                 return {"id": record["id"], "round": record["round"], "error": f"{type(error).__name__}: {error}"[:300]}

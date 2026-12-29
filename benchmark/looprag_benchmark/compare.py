@@ -24,6 +24,7 @@ MEASURES = {
     "context recall": True,
     "context precision": True,
     "noise sensitivity": False,
+    "noise in question": False,
 }
 
 
@@ -35,7 +36,7 @@ def values(question: dict, verdict: dict) -> dict[str, float]:
         correct = verdict["outcome"] == "correct"
         measured = {"correct": float(correct),
                     "correct and supported": float(correct and verdict.get("faithfulness") == 1)}
-    for name in ("faithfulness", "context recall", "context precision", "noise sensitivity"):
+    for name in ("faithfulness", "context recall", "context precision", "noise sensitivity", "noise in question"):
         value = verdict.get(name.replace(" ", "_"))
         if value is not None:
             measured[name] = value
@@ -121,7 +122,7 @@ def report(systems: list[dict], rows: list[dict]) -> str:
         lines.append(f"| {system['name']} | {system['rounds']} | {' | '.join(cells)} "
                      f"| {system['seconds']:.2f} | {dollars} | {system['failed']} | {system['not_judged']} |")
     lines += ["", "LoopRag minus the other system, in points, on the questions where both have the measure. "
-              "Lower is better for noise sensitivity only.", "",
+              "Lower is better for the two of noise only.", "",
               "| Other system | Measure | Language | Questions | Difference | 95% interval | LoopRag is |",
               "| --- | --- | --- | --- | --- | --- | --- |"]
     lines += [f"| {row['system']} | {row['measure']} | {row['language']} | {row['questions']} "

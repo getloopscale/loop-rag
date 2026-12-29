@@ -116,3 +116,50 @@ def test_a_run_that_stopped_is_completed_without_judging_again(tmp_path, monkeyp
     verdicts = asyncio.run(judge.judge_all(questions, records, 0, judge.verdicts_in(output)))
     assert asked == [2, 3]
     assert [verdict["outcome"] for verdict in verdicts] == ["correct", "wrong", "wrong"]
+
+
+def test_only_the_second_noise_shows_the_question_to_the_judge():
+    from ragas.metrics.collections.noise_sensitivity.util import (
+        StatementFaithfulnessAnswer,
+        StatementFaithfulnessOutput,
+        StatementGeneratorOutput,
+    )
+
+    prompts = []
+
+    class Reader:
+        async def agenerate(self, prompt, kind):
+            if kind is StatementGeneratorOutput:
+                return StatementGeneratorOutput(statements=["At Aldwick Bay it is 74 euros."])
+            prompts.append(prompt)
+            claim = StatementFaithfulnessAnswer(statement="At Aldwick Bay it is 74 euros.", reason="r", verdict=1)
+            return StatementFaithfulnessOutput(statements=[claim])
+
+    client = judge.llm_factory("none", client=judge.AsyncOpenAI(api_key="none"))
+    question = {"text": "How much is it at Aldwick Bay today?", "answer": "74 euros"}
+    shown = {}
+    for name, metric in judge.NOISE.items():
+        measure = metric(llm=client)
+        measure.llm = Reader()
+        prompts.clear()
+        asyncio.run(measure.ascore(question["text"], "74 euros", question["answer"], ["It is 74 euros."]))
+        shown[name] = [question["text"] in prompt for prompt in prompts]
+    # The reference and the answer against the passage, and the answer against the reference.
+    assert shown == {"noise_sensitivity": [False] * 3, "noise_in_question": [True] * 3}
+
+
+def test_an_earlier_verdict_gets_only_the_noise_that_it_does_not_have(monkeypatch):
+    asked = []
+
+    async def noise_of(_, name, *__):
+        asked.append(name)
+        return 0.25
+
+    monkeypatch.setattr(judge, "the_judge", lambda: None)
+    monkeypatch.setattr(judge, "noise_of", noise_of)
+    records = [{"id": "q", "round": number, "answer": "74 euros", "passages": PASSAGES} for number in (1, 2)]
+    kept = {("q", 1): {"id": "q", "round": 1, "outcome": "correct", "noise_sensitivity": 1.0},
+            ("q", 2): {"id": "q", "round": 2, "outcome": "correct"}}
+    verdicts = asyncio.run(judge.judge_all({"q": QUESTION}, records, 1, kept))
+    assert verdicts == [kept["q", 1] | {"noise_in_question": 0.25}, kept["q", 2]]
+    assert asked == ["noise_in_question"]

@@ -8,6 +8,7 @@
 # is how many of them get the noise sensitivity, and AGREEMENT=yes compares the judge with labels.
 # ANSWERS=<folder of an earlier run> judges those answers again and does not start the system.
 # With ONLY_MISSING=yes it keeps the verdicts of that run, and judges the answers that have none.
+# The system `noise-check` starts nothing: it tells how the noise is scored on answers of a known score.
 # `enterprise` is EnterpriseRAG-Bench (enterprise.py): DOCUMENTS is how many of its documents to index,
 # 0 for all, and its own script judges, with JUDGE_MODEL and, with CORRECTION=yes, its own correction
 # of the reference documents. The leaderboard has scores of all the documents, with gpt-5.4 and CORRECTION.
@@ -21,9 +22,10 @@ key=${OPENAI_API_KEY:?the proxy needs the key of the provider}
 unset OPENAI_API_KEY
 
 measuring=(uv run --no-sync python)
+stack() { :; }
 # Defines `stack`, `start` and `health`. A library also changes `measuring`.
 # shellcheck source=/dev/null
-source "stacks/$system.sh"
+if [ "$system" != noise-check ]; then source "stacks/$system.sh"; fi
 
 finish() {
   local status=$?
@@ -46,6 +48,12 @@ else
 fi
 OPENAI_API_KEY=$key uv run --no-sync python -m looprag_benchmark.proxy "$output/spent.json" "$dollars" 2>"$output/proxy.log" &
 proxy=$!
+export JUDGE_URL=http://127.0.0.1:8090/judge/v1
+if [ "$system" = noise-check ]; then
+  curl --silent --output /dev/null --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8090/
+  uv run --no-sync python -m looprag_benchmark.noise_check "$output/set" "$output/noise-check.jsonl" | tee "$output/report.md"
+  exit 0
+fi
 if [ -n "${ANSWERS:-}" ]; then
   cp "$ANSWERS/answers.jsonl" "$ANSWERS/run.json" "$output/"
   if [ "${ONLY_MISSING:-}" = yes ]; then cp "$ANSWERS/verdicts.jsonl" "$output/"; fi
@@ -55,7 +63,6 @@ else
   export LOOPRAG_ADMIN_BOOTSTRAP_TOKEN=benchmark-bootstrap
   "${measuring[@]}" -m looprag_benchmark.measure "$system" "$output/set" "$output/answers.jsonl" "$@" | tee "$output/run.json"
 fi
-export JUDGE_URL=http://127.0.0.1:8090/judge/v1
 agreed=0
 if [ "${AGREEMENT:-}" = yes ]; then
   uv run --no-sync python -m looprag_benchmark.agreement "$output/set" "$output" "$output/answers.jsonl" || agreed=$?
