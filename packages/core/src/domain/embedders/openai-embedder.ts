@@ -33,6 +33,8 @@ import { PASS_THROUGH_BREAKER, UNKNOWN_WORKSPACE } from '../resilience/index.js'
 import type { BreakerRegistry } from '../resilience/index.js';
 
 import {
+  MAX_INPUTS_PER_REQUEST,
+  MAX_TOKENS_PER_REQUEST,
   MODEL_TO_DIMENSIONS,
   MODEL_TO_MAX_INPUT_TOKENS,
   MODEL_TO_TOKENIZER,
@@ -104,6 +106,28 @@ export interface OpenAIClientOptions {
   timeout?: number;
 }
 
+interface SizedText {
+  readonly text: string;
+  readonly tokens: number;
+}
+
+/** The texts in their order, in groups that one request may carry. */
+function requestsFor(texts: readonly SizedText[]): string[][] {
+  const requests: string[][] = [];
+  let tokens = 0;
+  for (const one of texts) {
+    const current = requests.at(-1);
+    if (current === undefined || current.length === MAX_INPUTS_PER_REQUEST || tokens + one.tokens > MAX_TOKENS_PER_REQUEST) {
+      requests.push([one.text]);
+      tokens = one.tokens;
+    } else {
+      current.push(one.text);
+      tokens += one.tokens;
+    }
+  }
+  return requests;
+}
+
 /** EC-6 absorbed: bounded re-encode-safe truncation. tiktoken BPE means a
  * decoded prefix may re-encode to a slightly different token count (drift
  * usually ±1-2 tokens). Loop shrinks the slice until re-encoding fits the
@@ -112,7 +136,7 @@ function truncateToLimit(
   text: string,
   model: OpenAIEmbeddingModel,
   tokenizer: Tokenizer,
-): string {
+): SizedText {
   // R1.4.x T0.2 (EC-7): wrap raw tokenizer encode/decode errors in
   // EmbedderError with `cause` preserved. Path A chosen per Unbreakable
   // Rule 8: contract consistency — every failure mode out of this function
@@ -130,7 +154,7 @@ function truncateToLimit(
       { model, stage: 'initial_encode' },
     );
   }
-  if (tokens.length <= maxInputTokens) return text;
+  if (tokens.length <= maxInputTokens) return { text, tokens: tokens.length };
 
   let sliceLen = maxInputTokens;
   // Cap the shrink loop so we never spin indefinitely if a tokenizer
@@ -152,7 +176,7 @@ function truncateToLimit(
         { model, stage: 'shrink_loop', attempt, sliceLen },
       );
     }
-    if (reencoded.length <= maxInputTokens) return candidate;
+    if (reencoded.length <= maxInputTokens) return { text: candidate, tokens: reencoded.length };
     sliceLen -= Math.max(1, reencoded.length - maxInputTokens);
     if (sliceLen <= 0) {
       throw new EmbedderError(
@@ -256,9 +280,7 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
       if (texts.length === 0) return [];
 
       // Precise tiktoken truncation per text — fail-loud on tokenizer error.
-      const truncated: string[] = texts.map((t) =>
-        truncateToLimit(t, model, tokenizer),
-      );
+      const requests = requestsFor(texts.map((t) => truncateToLimit(t, model, tokenizer)));
 
       // ADR D5 applied after the per-SDK audit: the in-call retry layer is gone.
       // `openai@6.42.0` retries 2× by default, honours `retry-after` /
@@ -267,12 +289,12 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
       // bounded by T0.2's absolute deadline. Audited, not assumed: idempotency-key
       // generation is gated on `idempotencyHeader && method !== 'get'` (`:607`), NOT on
       // `maxRetries > 0` — the stripe-node hazard does not apply here.
-      return guarded.execute(async (signal) => {
+      const send = (input: string[]): Promise<number[][]> => guarded.execute(async (signal) => {
         const openai = await ensureClient();
         const response = await openai.embeddings.create(
           {
             model,
-            input: truncated,
+            input,
             dimensions,
           },
           { signal },
@@ -281,12 +303,12 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
         // fewer (or zero) embeddings on content-filter rejection. Without this
         // guard, the non-null assertion in `embed` would let `undefined`
         // propagate silently to the persist layer.
-        if (response.data.length !== truncated.length) {
+        if (response.data.length !== input.length) {
           throw new EmbedderError(
             'OpenAI returned a different number of embeddings than inputs (possible content-filter rejection)',
             null,
             {
-              requested: truncated.length,
+              requested: input.length,
               received: response.data.length,
               model,
             },
@@ -294,6 +316,11 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
         }
         return response.data.map((d) => d.embedding);
       }, callOpts?.signal);
+
+      // One after the other: a large document must not take the rate limit of the others.
+      const vectors: number[][] = [];
+      for (const input of requests) vectors.push(...(await send(input)));
+      return vectors;
     },
 
     dispose() {
