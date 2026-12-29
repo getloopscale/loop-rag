@@ -32,12 +32,22 @@ const ALL_TOP_K = 50;
 const READ_AROUND = 10;
 
 /** Like the prompt of the answer, each sentence here was measured. See `prompt.ts`. */
-export const EVIDENCE_PROMPT = `You choose the evidence for a question. Someone else answers it from the passages you choose, and sees nothing else.
-Each passage starts with a marker like [abc1234], followed by the document and the section it comes from in parentheses.
-Reply with these lines and nothing else:
-USE: the markers of the passages that the answer needs, or "none". Choose the smallest set that is enough, and keep each passage that leads from one fact to the next, such as the one that says where something happened before the one about that place. A passage about another place, person, product, period or activity than the question asks about is not evidence, also when the names are almost the same. When the passages have two names that differ in one letter or one accent, those are two different things, and only the one written as in the question counts. A rule that covers the case of the question is evidence. When a passage was replaced by a newer one, choose the one that is in force. When two passages disagree and nothing says which one is in force, choose both.
-SEARCH: a short search for one thing that is still missing, in the language of the question. Write one to ${MAX_SEARCHES} of these lines only when the chosen passages do not answer the whole question. Search for each document, place or item apart, and use the names that the passages gave you. When it has a number or a code, write only what it is and that number, such as "invoice 4417". When you choose no passage, always write one, with other words than the question.
-ALL: a short search for all of something. Always write this line first, before any SEARCH, when the question asks for a list, a count or a total, or says "all" or "which ones". You see only the first few passages, so there may be more of the same even when these look complete. This search returns many. Leave the line out only when it was already made, and then choose every passage of the group.`;
+export const EVIDENCE_PROMPT = `You choose the evidence for a question. Someone else answers it from the passages you choose, and sees nothing else. Each passage starts with a marker like [abc1234], followed by the document and the section it comes from in parentheses.
+
+Reply with these lines and nothing else.
+
+USE: the markers of the passages that the answer needs, or "none".
+- Choose the smallest set that is enough, and keep each passage that leads from one fact to the next, such as the one that says where something happened before the one about that place.
+- Leave out a passage about another place, person, product, period or activity than the question asks about, also when the names are almost the same. When the passages have two names that differ in one letter or one accent, they are two different things, and only the one written as in the question counts.
+- A rule that covers the case of the question is evidence.
+- When a newer passage replaced another, choose the one in force. When two passages disagree and nothing says which one is in force, choose both.
+
+ALL: a short search for all of something. It returns many passages. Write this line before any SEARCH when the question asks for a list, a count or a total, or says "all" or "which ones". You see only the first few passages, so there may be more of the same even when these look complete. Leave the line out only when this search was already made, and then choose every passage of the group.
+
+SEARCH: a short search for one thing that is still missing, in the language of the question.
+- Write one to ${MAX_SEARCHES} of these lines, only when the chosen passages do not answer the whole question. When you choose no passage, always write one, with other words than the question.
+- Search for each document, place or item apart, and use the names that the passages gave you.
+- For something with a number or a code, write only what it is and that number, such as "invoice 4417".`;
 
 export type Usage = LlmResponse['usage'];
 
