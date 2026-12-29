@@ -40,7 +40,7 @@ finish() {
 }
 trap finish EXIT
 
-if [ "${JUDGE:-}" = yes ] || [ "${AGREEMENT:-}" = yes ]; then uv sync --locked --quiet --group judge; else uv sync --locked --quiet; fi
+if [ "${JUDGE:-}" = yes ] || [ "${AGREEMENT:-}" = yes ] || [ "$system" = noise-check ]; then uv sync --locked --quiet --group judge; else uv sync --locked --quiet; fi
 if [ "$half" = enterprise ]; then
   uv run --no-sync python -m looprag_benchmark.enterprise build "$output/set" "${DOCUMENTS:-5000}"
 else
