@@ -1,10 +1,13 @@
 """Gives the files of one half to a system, asks every question, and writes down what came back.
 
   python -m looprag_benchmark.measure <system> <folder of the half> <output.jsonl> [rounds] [questions per kind]
+
+With STAGES=yes, ranks.jsonl beside the output gets what each search of LoopRag finds.
 """
 
 import importlib
 import json
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -55,13 +58,18 @@ def ask_one(system: System, question: dict, turn: int) -> dict:
     return record | {"seconds": round(time.monotonic() - started, 3)}
 
 
-def measure(system: System, folder: Path, output: Path, rounds: int, per_kind: int | None) -> dict:
+def measure(system: System, folder: Path, output: Path, rounds: int, per_kind: int | None,
+            with_ranks: bool = False) -> dict:
     questions = choose(json.loads((folder / "questions.json").read_text()), per_kind)
     started, refused = time.monotonic(), {}
     for group in sorted({group_of(question) for question in questions}):
         # A file that a system does not take stays out, and its questions count.
         refused |= system.prepare(sorted((folder / "files").glob(f"{group}-*")), group)
     indexed = time.monotonic() - started
+    if with_ranks:
+        with output.with_name("ranks.jsonl").open("w") as lines, ThreadPoolExecutor(AT_ONCE) as pool:
+            for found in pool.map(lambda one: {"id": one["id"]} | system.ranks(one["text"], group_of(one)), questions):
+                lines.write(json.dumps(found) + "\n")
     failures = 0
     with output.open("w") as lines, ThreadPoolExecutor(AT_ONCE) as pool:
         for turn in range(1, rounds + 1):
@@ -80,7 +88,8 @@ def main(arguments: list[str]) -> int:
     rounds, per_kind = (*map(int, numbers), *(1, None)[len(numbers):])
     module, system = SYSTEMS[name]
     system = getattr(importlib.import_module(f".systems.{module}", __package__), system)
-    print(json.dumps(measure(system(), Path(folder), Path(output), rounds, per_kind)))
+    print(json.dumps(measure(system(), Path(folder), Path(output), rounds, per_kind,
+                             os.environ.get("STAGES") == "yes")))
     return 0
 
 

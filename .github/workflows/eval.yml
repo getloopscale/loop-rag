@@ -82,9 +82,9 @@ on:
         options: [looprag, lightrag, r2r, ragflow, onyx, dify, openrag, langchain, llamaindex, haystack, txtai, llmware, bm25, no-documents, noise-check, outcome-check]
         default: looprag
       benchmark_half:
-        description: Half of the hard questions (held_out and proof are for final results only), or a set that others wrote
+        description: Half of the hard questions (held_out and proof are for final results only), or a set that others wrote. practice is to improve with
         type: choice
-        options: [tuning, held_out, proof, enterprise, wixqa-pilot, vidore-pilot, wixqa, vidore]
+        options: [tuning, held_out, proof, enterprise, wixqa-pilot, vidore-pilot, wixqa, vidore, practice-pilot, practice]
         default: tuning
       benchmark_dollars:
         description: The run stops calling the models at this cost
