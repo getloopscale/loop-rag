@@ -5,8 +5,9 @@ import type { LlmProvider, Message } from '../llm-providers/types.js';
 
 import { answerStreamImpl } from './answer-stream.js';
 import { answerImpl } from './answer.js';
+import { FIRST_TOP_K } from './_internal/evidence.js';
 import { REFUSAL_ANSWER } from './_internal/prompt.js';
-import type { AnswerDelta, PipelineDeps } from './types.js';
+import type { AnswerDelta, AnswerOptions, PipelineDeps } from './types.js';
 
 const passage = (id: string, text: string): ScoredChunk => ({
   id: `chk_${id.padStart(24, 'a')}`,
@@ -53,9 +54,13 @@ function setUp(...replies: string[]): { deps: PipelineDeps; asked: Message[][]; 
   return { deps: { retriever, llmProvider, pool } as unknown as PipelineDeps, asked, searched };
 }
 
-async function streamed(deps: PipelineDeps, question: string): Promise<{ text: string; last: AnswerDelta[] }> {
+async function streamed(
+  deps: PipelineDeps,
+  question: string,
+  opts: AnswerOptions = {},
+): Promise<{ text: string; last: AnswerDelta[] }> {
   const events: AnswerDelta[] = [];
-  for await (const event of answerStreamImpl(deps, question)) events.push(event);
+  for await (const event of answerStreamImpl(deps, question, opts)) events.push(event);
   return {
     text: events.map((event) => (event.type === 'delta' ? event.text : '')).join(''),
     last: events.filter((event) => event.type !== 'delta'),
@@ -124,19 +129,19 @@ describe('the evidence of an answer', () => {
     const sizes: unknown[] = [];
     deps.retriever.retrieve = ({ query, top_k }) => {
       sizes.push([query, top_k]);
-      return Promise.resolve(top_k === 50 ? [LARK, WREN] : [LARK]);
+      return Promise.resolve(query === 'cars' ? [LARK, WREN] : [LARK]);
     };
 
     await answerImpl(deps, QUESTION);
 
-    expect(sizes).toEqual([[QUESTION, 5], ['cars', 50]]);
+    expect(sizes).toEqual([[QUESTION, FIRST_TOP_K], ['cars', 50]]);
     expect(asked[0]![1]!.content).not.toContain('already made');
     expect(asked[1]![1]!.content).toContain('ALL already made: cars');
     expect(asked[2]![1]!.content).toContain(WREN.text);
   });
 
   it('comes from further searches that are never smaller than the one of the caller', async () => {
-    for (const [top_k, further] of [[3, 10], [20, 20]] as const) {
+    for (const [top_k, first, further] of [[3, FIRST_TOP_K, 10], [60, 60, 60]] as const) {
       const { deps } = setUp('USE: lark001\nSEARCH: cars at Wren', 'USE: lark001', ANSWER);
       const sizes: unknown[] = [];
       deps.retriever.retrieve = (search) => {
@@ -146,7 +151,31 @@ describe('the evidence of an answer', () => {
 
       await answerImpl(deps, QUESTION, { top_k });
 
-      expect(sizes).toEqual([top_k, further]);
+      expect(sizes).toEqual([first, further]);
+    }
+  });
+
+  it('is chosen from more passages than the caller gets back, because the right one is often not among the first', async () => {
+    const many = Array.from({ length: 60 }, (_, index) => passage(`p${String(index).padStart(6, '0')}`, `text ${index}`));
+    for (const [asksFor, searches, returns] of [[undefined, FIRST_TOP_K, 5], [3, FIRST_TOP_K, 3], [60, 60, 60]] as const) {
+      const opts = asksFor === undefined ? {} : { top_k: asksFor };
+      const whole = setUp('USE: none', REFUSAL_ANSWER);
+      const pieces = setUp('USE: none', REFUSAL_ANSWER);
+      const sizes: (number | undefined)[] = [];
+      for (const { deps } of [whole, pieces]) {
+        deps.retriever.retrieve = ({ top_k: size }) => {
+          sizes.push(size);
+          return Promise.resolve(many.slice(0, size));
+        };
+      }
+
+      const answer = await answerImpl(whole.deps, QUESTION, opts);
+      const { last } = await streamed(pieces.deps, QUESTION, opts);
+
+      expect(sizes[0]).toBe(searches);
+      expect(sizes[sizes.length / 2]).toBe(searches);
+      expect(answer.retrieved_chunks).toHaveLength(returns);
+      expect(last[0]).toMatchObject({ retrieved_chunks: { length: returns } });
     }
   });
 
