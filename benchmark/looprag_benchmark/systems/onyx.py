@@ -64,7 +64,8 @@ class Onyx:
             "name": group, "description": group, "cc_pair_ids": [pair], "is_public": True, "users": [], "groups": [],
             "federated_connectors": []})
         pair_path = f"/manage/admin/cc-pair/{pair}"
-        self.wait(lambda: self.request("GET", pair_path).get("last_index_attempt_status") in FINAL, group, 2700)
+        self.wait(lambda: self.request("GET", pair_path).get("last_index_attempt_status") in FINAL, group,
+                  2700 + 2 * len(files))
         self.wait(lambda: all(one["is_up_to_date"] for one in self.request("GET", "/manage/document-set")),
                   "the document set", 600)
         for error in self.request("GET", f"{pair_path}/errors?page_num=0&page_size=100").get("items") or []:

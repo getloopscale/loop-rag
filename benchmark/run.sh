@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Measures one system on one half of the questions.
 #
-#   OPENAI_API_KEY=... benchmark/run.sh <system> <tuning|held_out|proof|enterprise> <dollars> <output folder> [rounds] [per kind]
+#   OPENAI_API_KEY=... benchmark/run.sh <system> <questions> <dollars> <output folder> [rounds] [per kind]
 #
+# <questions> is tuning, held_out, proof, enterprise, or a set of external.py: wixqa, vidore and their -pilot.
 # Needs Docker and uv. The system reaches the models only through the proxy, which holds the key
 # and stops at the given number of dollars. JUDGE=yes judges the answers with RAGAS, NOISE_QUESTIONS
 # is how many of them get the noise sensitivity, and AGREEMENT=yes compares the judge with labels.
@@ -44,6 +45,9 @@ trap finish EXIT
 if [ "${JUDGE:-}" = yes ] || [ "${AGREEMENT:-}" = yes ] || [[ "$system" = *-check ]]; then uv sync --locked --quiet --group judge; else uv sync --locked --quiet; fi
 if [ "$half" = enterprise ]; then
   uv run --no-sync python -m looprag_benchmark.enterprise build "$output/set" "${DOCUMENTS:-5000}"
+elif [[ "$half" = wixqa* || "$half" = vidore* ]]; then
+  uv run --no-sync --with pyarrow==22.0.0 python -m looprag_benchmark.external build "$half" "$output/set" | tee "$output/set.json"
+  cp "$output/set/questions.json" "$output/questions.json"
 else
   uv run --no-sync python -m looprag_benchmark.build "$half" "$output/set"
 fi
@@ -109,7 +113,12 @@ fi
 {
   echo "### $system, $half"
   echo
-  uv run --no-sync python -m looprag_benchmark.score "$output/set" "$output/answers.jsonl"
+  if [[ "$half" = wixqa* || "$half" = vidore* ]]; then
+    cat "$output/set.json"
+    if [ "${JUDGE:-}" = yes ]; then uv run --no-sync python -m looprag_benchmark.external report "$output/set" "$output"; fi
+  else
+    uv run --no-sync python -m looprag_benchmark.score "$output/set" "$output/answers.jsonl"
+  fi
   echo
   echo '```json'
   cat "$output/run.json" "$output/spent.json"

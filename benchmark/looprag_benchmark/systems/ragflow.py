@@ -51,9 +51,9 @@ class RagFlow:
             except Refused as reason:
                 refused[file.name] = str(reason)
         self.request("POST", f"/datasets/{dataset}/chunks", {"document_ids": stored})
-        deadline = time.monotonic() + 2700
+        deadline = time.monotonic() + 2700 + 2 * len(stored)
         while True:
-            documents = self.request("GET", f"/datasets/{dataset}/documents?page=1&page_size=100")["docs"]
+            documents = self.documents(dataset)
             working = [d for d in documents if d["ingestion_status"] not in ("COMPLETED", "FAILED", "STOPPED")]
             if not working:
                 break
@@ -64,6 +64,14 @@ class RagFlow:
                     for document in documents if document["ingestion_status"] != "COMPLETED"}
         self.chats[group] = self.request("POST", "/chats", {"name": group, "dataset_ids": [dataset]})["id"]
         return refused
+
+    def documents(self, dataset: str) -> list[dict]:
+        """Every document. With only the first page, the questions would start before the others are indexed."""
+        found, page = [], 1
+        while rows := self.request("GET", f"/datasets/{dataset}/documents?page={page}&page_size=100")["docs"]:
+            found += rows
+            page += 1
+        return found
 
     def ask(self, question: str, group: str) -> Reply:
         body = {"chat_id": self.chats[group], "question": question, "stream": False}
