@@ -1,6 +1,8 @@
 import json
 
-from looprag_benchmark.stages import CHOOSER, choice_in, report
+import pytest
+
+from looprag_benchmark.stages import CHOOSER, choice_in, difference, report
 
 PROMPT = ("Passages:\n[abc1234] (news-0001.md > One > Part)\nfirst text\n\n[abc1235] (finance-V-2008-page_17 > Visa)\n"
           "see [zzz9999] (not a passage)\n\nSEARCH already made: more\nQuestion: which one?")
@@ -61,3 +63,37 @@ def test_two_rounds_of_the_same_question_are_two_answers(tmp_path):
         {"question": "t0", "first": True, "seen": ["tax-1"], "chosen": [], "searches": 0}])
     write(tmp_path / "answers.jsonl", [{"id": "q0", "round": n, "seconds": 1, "passages": []} for n in (1, 2)])
     assert "| chosen by the model | 50.0% | 50.0% |" in report(tmp_path, tmp_path)
+
+
+def run(tmp_path, name, given):
+    folder = tmp_path / name
+    folder.mkdir()
+    write(folder / "answers.jsonl", [
+        {"id": f"q{n}", "round": 1, "seconds": 1, "passages": [{"document": f"{one}.md"} for one in found]}
+        for n, found in enumerate(given)])
+    write(folder / "verdicts.jsonl", [{"id": f"q{n}", "round": 1, "outcome": "correct"} for n in range(len(given))])
+    (folder / "spent.json").write_text(json.dumps({"looprag": {"dollars": 0.004}}))
+    return folder
+
+
+def test_a_change_is_compared_on_the_same_questions_with_an_interval(tmp_path):
+    asked = [{"id": f"q{n}", "group": "tax" if n < 20 else "news", "text": f"t{n}", "documents": ["a", "b"]}
+             for n in range(40)]
+    (tmp_path / "questions.json").write_text(json.dumps(asked))
+    before = run(tmp_path, "before", [["a"]] * 40)
+    after = run(tmp_path, "after", [["a", "b"]] * 20 + [["a"]] * 20)
+    rows = {(cells[0], cells[1]): cells[2:] for line in difference(tmp_path, before, after).splitlines()
+            if len(cells := [cell.strip() for cell in line.strip("|").split("|")]) == 6}
+    given = rows["given to the answer", "all"]
+    assert given[:3] == ["0.0%", "50.0%", "+50.0"]
+    low, high = map(float, given[3].split(" to "))
+    assert 30 < low < 50 < high < 70
+    assert rows["given to the answer", "news"][2:] == ["+0.0", "+0.0 to +0.0"]
+    assert rows["right answers", "tax"][2] == "+0.0"
+
+
+def test_two_runs_of_different_questions_are_not_compared(tmp_path):
+    (tmp_path / "questions.json").write_text(json.dumps(
+        [{"id": f"q{n}", "group": "tax", "text": f"t{n}", "documents": ["a"]} for n in range(2)]))
+    with pytest.raises(SystemExit):
+        difference(tmp_path, run(tmp_path, "before", [["a"]] * 2), run(tmp_path, "after", [["a"]]))

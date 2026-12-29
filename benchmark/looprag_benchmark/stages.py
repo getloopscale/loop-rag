@@ -1,10 +1,11 @@
 """Says at which stage LoopRag loses the documents that a question needs (#496).
 
   python -m looprag_benchmark.stages <folder of the questions> <output folder>
+  python -m looprag_benchmark.stages <folder of the questions> <output before> <output after>
 
 ranks.jsonl has the documents of the first 50 passages of each search. choices.jsonl has what the model saw and
 chose, which the proxy reads from its calls: the product does not have to tell. A choice names documents, and
-never has their text.
+never has their text. The second form compares two runs on the same questions.
 """
 
 import json
@@ -13,6 +14,8 @@ import statistics
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
+
+from .compare import interval
 
 #: How the prompt that chooses the passages starts (packages/core/src/domain/pipeline/_internal/evidence.ts).
 CHOOSER = "You choose the evidence for a question."
@@ -54,8 +57,12 @@ def per_answer(choices: list[dict]) -> dict[str, list[dict]]:
     return found
 
 
-def report(folder: Path, output: Path) -> str:
-    questions = {one["id"]: one for one in json.loads((folder / "questions.json").read_text())}
+def questions_in(folder: Path) -> dict[str, dict]:
+    return {one["id"]: one for one in json.loads((folder / "questions.json").read_text())}
+
+
+def stages_of(questions: dict[str, dict], output: Path) -> dict[str, list[tuple[str, bool]]]:
+    """For each stage, the question of each answer and whether every expected document was still there."""
     ranks, answers = lines_of(output / "ranks.jsonl"), lines_of(output / "answers.jsonl")
     verdicts = lines_of(output / "verdicts.jsonl")
     kept: dict[str, list[tuple[str, bool]]] = {}
@@ -71,7 +78,14 @@ def report(folder: Path, output: Path) -> str:
         (one["id"], set(questions[one["id"]]["documents"]) <= {stem(p["document"]) for p in one["passages"]})
         for one in answers]
     kept["right answers"] = [(one["id"], one["outcome"] == "correct") for one in verdicts if one.get("outcome")]
+    return kept
 
+
+def report(folder: Path, output: Path) -> str:
+    questions = questions_in(folder)
+    kept = stages_of(questions, output)
+    answers, verdicts = lines_of(output / "answers.jsonl"), lines_of(output / "verdicts.jsonl")
+    choices = per_answer(lines_of(output / "choices.jsonl"))
     groups = list(dict.fromkeys(one["group"] for one in questions.values()))
     lines = [f"| Every expected document | all | {' | '.join(groups)} |", "| --- |" + " --- |" * (len(groups) + 1)]
     for name, found in kept.items():
@@ -83,13 +97,44 @@ def report(folder: Path, output: Path) -> str:
     seconds = sorted(one["seconds"] for one in answers)
     outcomes = Counter(one.get("outcome", "not judged") for one in verdicts)
     lines += ["", f"Answers: {len(answers)}, failed: {sum('error' in one for one in answers)}, "
-              f"with a choice of passages on record: {sum(map(len, calls.values()))}. Verdicts: {dict(outcomes)}. "
+              f"with a choice of passages on record: {sum(map(len, choices.values()))}. Verdicts: {dict(outcomes)}. "
               f"Seconds: median {statistics.median(seconds):.1f}, "
               f"95th percentile {seconds[int(0.95 * (len(seconds) - 1))]:.1f}."]
     return "\n".join(lines)
 
 
+def difference(folder: Path, before: Path, after: Path) -> str:
+    questions = questions_in(folder)
+    earlier, later = stages_of(questions, before), stages_of(questions, after)
+    lines = ["| Every expected document | Questions | Before | After | Points | 95% interval |",
+             "| --- | --- | --- | --- | --- | --- |"]
+
+    def shares(found: list[tuple[str, bool]]) -> dict[str, float]:
+        """The rounds of a question are not independent, so they count as one."""
+        marks = defaultdict(list)
+        for key, mark in found:
+            marks[key].append(mark)
+        return {key: statistics.fmean(of) for key, of in marks.items()}
+
+    for name in earlier:
+        old, new = shares(earlier[name]), shares(later[name])
+        if old.keys() != new.keys():
+            raise SystemExit(f"{name}: {len(old)} questions before and {len(new)} after, or not the same ones")
+        for group in ("all", *dict.fromkeys(one["group"] for one in questions.values())):
+            asked = [key for key in sorted(old) if group in ("all", questions[key]["group"])]
+            if asked:
+                points = [100 * (new[key] - old[key]) for key in asked]
+                low, high = interval(points)
+                lines.append(f"| {name} | {group} | {statistics.fmean(old[key] for key in asked):.1%} "
+                             f"| {statistics.fmean(new[key] for key in asked):.1%} | {statistics.fmean(points):+.1f} "
+                             f"| {low:+.1f} to {high:+.1f} |")
+    return "\n".join(lines)
+
+
 def main(arguments: list[str]) -> int:
+    if len(arguments) == 3:
+        print(difference(*map(Path, arguments)))
+        return 0
     if len(arguments) != 2:
         print(__doc__, file=sys.stderr)
         return 2
