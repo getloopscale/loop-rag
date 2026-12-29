@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- An answer also reads the three passages before each chosen passage and the three after it, in the same document. The search compares passages one by one, so it missed the one that completes an answer when the question shares no words with it. `retrieved_chunks` has these passages after the chosen ones, with a score of 0. (#484)
+- An answer gives every number, name, condition, step and exception that the passages have about the question. It was told to be brief, and left some of them out. (#484)
+- Before it answers, the model checks that a passage is about the same action, person, place, product and period as the question. It still answers some questions with the rule of something similar. (#484)
+
 ## [0.0.0-rc.105] - 2026-12-28
 
 ### Changed

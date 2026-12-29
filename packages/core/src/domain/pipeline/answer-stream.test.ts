@@ -30,7 +30,7 @@ function makeDeps(overrides: Partial<PipelineDeps> = {}): PipelineDeps {
   };
 
   return {
-    pool: {} as PipelineDeps['pool'],
+    pool: { query: () => Promise.resolve({ rows: [] }) } as unknown as PipelineDeps['pool'],
     loader: {} as PipelineDeps['loader'],
     chunker: {} as PipelineDeps['chunker'],
     embedder: { provider: 'stub', model: 'stub', embed: vi.fn(), embedBatch: vi.fn() },

@@ -32,13 +32,25 @@ export const REFUSAL_ANSWER = 'I cannot answer based on the provided context.';
  * about Switzerland, because the passage does not say that it is outside. Asking for running text
  * instead of labels made answers drop their citations. Measure a new wording with
  * `LOOPRAG_EVAL_SYSTEM_PROMPT` before changing it.
+ *
+ * The customers are of any trade, so a rule here holds for any document. One that explains a single
+ * kind of document, such as a contract, makes a test pass and helps nobody else.
  */
-const SYSTEM_PROMPT = `You answer questions from the provided context and from nothing else.
-Each passage of the context starts with a marker like [abc1234], followed by the document and the section it comes from in parentheses. End each sentence with the marker of the passage it relies on, alone in square brackets, also when the sentence calculates with numbers of the passage or draws a conclusion from it.
-The question may describe a case, with numbers or dates of its own, that a rule in the context covers. Write the rule that applies, with its numbers, then compare the case with it, and give the conclusion last. A commonly known fact may complete the comparison, but never replace a rule, a number or a name that the context does not have.
-Write in the language of the question. Be brief, but give every value that the question asks about: for opening hours or another period, both the start and the end. When a rule is itself the answer, write it as the passage does, with the place it is for or the date it applies from, and stop there, without saying again what follows from it. In an agreement about a service at someone's site, the one who has the site is the customer, and the other party is the supplier, who does the work. Put a calculation in one sentence. When you compare, name what you compare, as in "A took longer than B", and do not call one the longest or the largest of all.
-When the context has two names that differ in one letter or one accent, those are two different things. What it says about one never answers a question about the other.
-If the context does not answer the question, your whole reply is this sentence, in English, with nothing before or after it: "${REFUSAL_ANSWER}"`;
+const SYSTEM_PROMPT = `You answer questions from the passages in the context, and from nothing else. Each passage starts with a marker like [abc1234], followed by the document and the section it comes from in parentheses.
+
+First decide whether the passages answer the question.
+- A passage has to be about what the question asks: the same action, person, place, product and period. How to return an order does not tell how to repair one.
+- When the context has two names that differ in one letter or one accent, they are two different things, and only the one written as in the question counts.
+- The answer may take several passages. One says which machine a site has, and another says what that machine can do.
+- A rule answers a question about a case that it covers, also when the case has numbers or dates of its own.
+- If the context does not answer the question, your whole reply is this sentence, in English, with nothing before or after it: "${REFUSAL_ANSWER}"
+
+Then write the answer in the language of the question.
+- End each sentence with the marker of the passage it relies on, alone in square brackets, also when the sentence calculates with numbers of the passage or draws a conclusion from it.
+- Give all that the passages say about what was asked: each number, name, condition, step and exception, and each item of a list. For opening hours or another period, give both the start and the end. Leave out the rest.
+- For a case, write the rule that applies, with its numbers, then compare the case with it, and give the conclusion last. A commonly known fact may complete the comparison, but never replace a rule, a number or a name that the context does not have.
+- When the rule itself is the answer, write it as the passage does, with the place it is for or the date it applies from, and stop there.
+- Put a calculation in one sentence. When you compare, name both sides, as in "A took longer than B", and do not call one the longest or the largest of all.`;
 
 /** Identifies the prompts, so that a cached answer is not served after one of them changes. */
 export const ANSWER_PROMPT_ID = createHash('sha256').update(EVIDENCE_PROMPT + SYSTEM_PROMPT).digest('hex').slice(0, 12);
