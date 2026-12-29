@@ -86,12 +86,18 @@ export function readChoice(reply: string): Choice | undefined {
   };
 }
 
+export interface Attempt {
+  readonly passages: ScoredChunk[];
+  /** The model did not choose these passages for the question, so the answer is checked against it. */
+  readonly unchosen: boolean;
+}
+
 export interface Evidence {
   /**
    * What to answer from, in the order to try: the chosen passages, then everything that was found.
    * The second one is for a refusal, because the choice may have left out what the answer needs.
    */
-  readonly attempts: readonly ScoredChunk[][];
+  readonly attempts: readonly Attempt[];
   readonly usage: Usage;
 }
 
@@ -131,7 +137,7 @@ export async function gatherEvidence(
     );
     usage = addUsage(usage, reply.usage);
     const choice = readChoice(reply.text);
-    if (choice === undefined) return { attempts: [[...seen.values()]], usage };
+    if (choice === undefined) return { attempts: [{ passages: [...seen.values()], unchosen: true }], usage };
     for (const marker of choice.markers) {
       const passage = shortIdMap.get(marker);
       if (passage !== undefined) chosen.set(passage.id, passage);
@@ -160,8 +166,11 @@ export async function gatherEvidence(
     const known = new Set(passages.map((passage) => passage.id));
     return [...passages, ...read.filter((passage) => !known.has(passage.id))];
   };
-  if (evidence.length === 0) return { attempts: [await withNeighbours(found, first)], usage };
-  const attempt = await withNeighbours(evidence, chosen.values());
+  if (evidence.length === 0) {
+    return { attempts: [{ passages: await withNeighbours(found, first), unchosen: true }], usage };
+  }
+  const attempt = { passages: await withNeighbours(evidence, chosen.values()), unchosen: false };
   if (evidence.length === found.length) return { attempts: [attempt], usage };
-  return { attempts: [attempt, await withNeighbours(found, [...chosen.values(), ...first])], usage };
+  const everything = await withNeighbours(found, [...chosen.values(), ...first]);
+  return { attempts: [attempt, { passages: everything, unchosen: true }], usage };
 }

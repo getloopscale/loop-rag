@@ -5,7 +5,8 @@
  * yield deltas → extractCitations on accumulated text → yield citations → done.
  *
  * The first words are held back while they can still be the refusal of the prompt, because the reader
- * gets that one in the language of the question.
+ * gets that one in the language of the question. An answer from passages that the model did not choose
+ * is held back as a whole, because it is checked against the question first.
  */
 import { makeId } from 'looprag-contract/_shared';
 import type { Confidence } from 'looprag-contract/answer';
@@ -13,10 +14,11 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import type { GenerateOptions } from '../llm-providers/types.js';
 
+import { answersTheQuestion } from './_internal/answer-check.js';
 import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
 import { gatherEvidence } from './_internal/evidence.js';
-import { buildMessages } from './_internal/prompt.js';
+import { buildMessages, REFUSAL_ANSWER } from './_internal/prompt.js';
 import { isRefusal, mayBeRefusal, refusalFor } from './_internal/refusal.js';
 import { PipelineError } from './types.js';
 import type { AnswerDelta, AnswerOptions, PipelineDeps } from './types.js';
@@ -51,23 +53,27 @@ export async function* answerStreamImpl(
   if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;
 
   const { attempts } = await gatherEvidence(deps, question, found, opts, generateOpts);
-  let chunks = attempts[0]!;
+  let chunks = attempts[0]!.passages;
   let shortIdMap = new Map<string, ScoredChunk>();
   let fullText = '';
   let shown = 0;
 
   for (const attempt of attempts) {
-    chunks = attempt;
-    const built = buildMessages(question, attempt);
+    chunks = attempt.passages;
+    const built = buildMessages(question, chunks);
     shortIdMap = built.shortIdMap;
     fullText = '';
     for await (const delta of deps.llmProvider.generateStream(built.messages, generateOpts)) {
       if (delta.text !== '') {
         fullText += delta.text;
-        if (shown === 0 && mayBeRefusal(fullText)) continue;
+        if (attempt.unchosen || (shown === 0 && mayBeRefusal(fullText))) continue;
         yield { type: 'delta', text: fullText.slice(shown) };
         shown = fullText.length;
       }
+    }
+    if (attempt.unchosen && !isRefusal(fullText)) {
+      const check = await answersTheQuestion(deps.llmProvider, question, fullText, chunks, shortIdMap, generateOpts);
+      if (!check.same) fullText = REFUSAL_ANSWER;
     }
     // What the reader already saw cannot be taken back.
     if (shown > 0 || !isRefusal(fullText)) break;

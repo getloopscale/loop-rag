@@ -22,10 +22,11 @@ import { AnswerSchema } from 'looprag-contract/answer';
 
 import type { GenerateOptions, Message } from '../llm-providers/types.js';
 
+import { answersTheQuestion } from './_internal/answer-check.js';
 import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
 import { addUsage, gatherEvidence } from './_internal/evidence.js';
-import { buildMessages } from './_internal/prompt.js';
+import { buildMessages, REFUSAL_ANSWER } from './_internal/prompt.js';
 import { isRefusal, refusalFor } from './_internal/refusal.js';
 import { PipelineError } from './types.js';
 import type { AnswerOptions, PipelineDeps } from './types.js';
@@ -71,19 +72,26 @@ export async function answerImpl(
     if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;
 
     const { attempts, usage: spent } = await gatherEvidence(deps, question, found, opts, generateOpts);
-    let chunks = attempts[0]!;
+    let attempt = attempts[0]!;
+    let chunks = attempt.passages;
     let { messages, shortIdMap } = buildMessages(question, chunks);
     let llmResult = await deps.llmProvider.generate(messages, generateOpts);
     // M5: token ledger — every call that chose passages or wrote this answer.
     let usage = addUsage(spent, llmResult.usage);
     if (isRefusal(llmResult.text) && attempts[1] !== undefined) {
-      chunks = attempts[1];
+      attempt = attempts[1];
+      chunks = attempt.passages;
       ({ messages, shortIdMap } = buildMessages(question, chunks));
       llmResult = await deps.llmProvider.generate(messages, generateOpts);
       usage = addUsage(usage, llmResult.usage);
     }
-    // EC-4 absorbed: when LLM emits no markers, citations is []; no throw.
     let finalText = llmResult.text;
+    if (attempt.unchosen && !isRefusal(finalText)) {
+      const check = await answersTheQuestion(deps.llmProvider, question, finalText, chunks, shortIdMap, generateOpts);
+      usage = addUsage(usage, check.usage);
+      if (!check.same) finalText = REFUSAL_ANSWER;
+    }
+    // EC-4 absorbed: when LLM emits no markers, citations is []; no throw.
     let citations = extractCitations(finalText, shortIdMap);
     // M0 self-rag-self-check: grade groundedness → set confidence; regen once
     // when ungrounded (with a corrective instruction, EC-1). Fail-soft (ADR D3):

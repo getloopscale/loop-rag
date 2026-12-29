@@ -7,6 +7,7 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import type { LlmProvider } from '../llm-providers/types.js';
 
+import { EVIDENCE_PROMPT } from './_internal/evidence.js';
 import { REFUSAL_ANSWER } from './_internal/prompt.js';
 import { questionLanguage } from './_internal/refusal.js';
 import { answerStreamImpl } from './answer-stream.js';
@@ -30,7 +31,10 @@ const IN_SPANISH = 'No puedo responder con base en los documentos.';
 
 function setup(pieces: string[], found: ScoredChunk[] = [PASSAGE]) {
   const llmProvider = {
-    generate: vi.fn<LlmProvider['generate']>(() => Promise.resolve({ text: pieces.join(''), finishReason: 'stop', raw: null })),
+    // It chooses the passage, and then answers with the pieces.
+    generate: vi.fn<LlmProvider['generate']>(([system]) =>
+      Promise.resolve({ text: system!.content === EVIDENCE_PROMPT ? 'USE: abc1234' : pieces.join(''), finishReason: 'stop', raw: null }),
+    ),
     generateStream: vi.fn(async function* () {
       for (const text of pieces) yield { text };
     }),
