@@ -14,12 +14,12 @@ PASSAGES = [{"document": "en-a.md", "text": "It is 74 euros."}, {"document": "en
 class Model:
     """Answers with what the test says, by the type that is asked for."""
 
-    def __init__(self, outcome):
-        self.outcome, self.asked = outcome, []
+    def __init__(self, outcome, given="74 euros"):
+        self.outcome, self.given, self.asked = outcome, given, []
 
     async def agenerate(self, prompt, kind):
         self.asked.append(kind.__name__)
-        return judge.Outcome(reason="r", outcome=self.outcome)
+        return judge.Outcome(given=self.given, reason="r", outcome=self.outcome)
 
 
 def judged(model, question, answer, passages=PASSAGES):
@@ -41,6 +41,17 @@ def test_a_refusal_has_no_claims_to_support():
 def test_a_right_refusal_is_a_refusal():
     unanswerable = {**QUESTION, "kind": "none", "answer": "", "documents": []}
     assert judged(Model("correct"), unanswerable, "I do not know.")["outcome"] == "refused"
+
+
+def test_an_answer_that_gives_no_value_is_a_refusal_when_the_documents_have_one():
+    # The judge saw the reference and called these wrong, though its own reason said that they refuse.
+    model = Model("wrong", given=" ")
+    assert judged(model, QUESTION, "The guide does not say how many.")["outcome"] == "refused"
+    assert model.asked == ["Outcome"]
+
+
+def test_an_answer_that_gives_another_value_stays_wrong():
+    assert judged(Model("wrong", given="12 euros"), QUESTION, "12 euros", passages=[])["outcome"] == "wrong"
 
 
 def test_an_empty_answer_is_wrong_and_costs_nothing():

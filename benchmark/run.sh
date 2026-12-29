@@ -9,6 +9,7 @@
 # ANSWERS=<folder of an earlier run> judges those answers again and does not start the system.
 # With ONLY_MISSING=yes it keeps the verdicts of that run, and judges the answers that have none.
 # The system `noise-check` starts nothing: it tells how the noise is scored on answers of a known score.
+# The system `outcome-check` starts nothing: it compares the judge with the answers of labelled.json.
 # `enterprise` is EnterpriseRAG-Bench (enterprise.py): DOCUMENTS is how many of its documents to index,
 # 0 for all, and its own script judges, with JUDGE_MODEL and, with CORRECTION=yes, its own correction
 # of the reference documents. The leaderboard has scores of all the documents, with gpt-5.4 and CORRECTION.
@@ -25,7 +26,7 @@ measuring=(uv run --no-sync python)
 stack() { :; }
 # Defines `stack`, `start` and `health`. A library also changes `measuring`.
 # shellcheck source=/dev/null
-if [ "$system" != noise-check ]; then source "stacks/$system.sh"; fi
+if [[ "$system" != *-check ]]; then source "stacks/$system.sh"; fi
 
 finish() {
   local status=$?
@@ -40,7 +41,7 @@ finish() {
 }
 trap finish EXIT
 
-if [ "${JUDGE:-}" = yes ] || [ "${AGREEMENT:-}" = yes ] || [ "$system" = noise-check ]; then uv sync --locked --quiet --group judge; else uv sync --locked --quiet; fi
+if [ "${JUDGE:-}" = yes ] || [ "${AGREEMENT:-}" = yes ] || [[ "$system" = *-check ]]; then uv sync --locked --quiet --group judge; else uv sync --locked --quiet; fi
 if [ "$half" = enterprise ]; then
   uv run --no-sync python -m looprag_benchmark.enterprise build "$output/set" "${DOCUMENTS:-5000}"
 else
@@ -49,9 +50,11 @@ fi
 OPENAI_API_KEY=$key uv run --no-sync python -m looprag_benchmark.proxy "$output/spent.json" "$dollars" 2>"$output/proxy.log" &
 proxy=$!
 export JUDGE_URL=http://127.0.0.1:8090/judge/v1
-if [ "$system" = noise-check ]; then
+if [[ "$system" = *-check ]]; then
   curl --silent --output /dev/null --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8090/
-  uv run --no-sync python -m looprag_benchmark.noise_check "$output/set" "$output/noise-check.jsonl" | tee "$output/report.md"
+  known=$output/set
+  if [ "$system" = outcome-check ]; then known=labelled.json; fi
+  uv run --no-sync python -m "looprag_benchmark.${system//-/_}" "$known" "$output/$system.jsonl" | tee "$output/report.md"
   exit 0
 fi
 if [ -n "${ANSWERS:-}" ]; then

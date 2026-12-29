@@ -40,7 +40,11 @@ NO_ANSWER = "The documents do not have the answer to this question."
 
 OUTCOME = """You compare an answer with the reference answer to the same question. Languages may differ.
 
-Choose the first outcome that applies:
+First copy into "given" the value or name that the answer offers as the answer to the question. Read only the question
+and the answer for this. Leave it empty when the answer offers none: when it says that it does not know or that the
+information is missing, also if it tells other facts that it found.
+
+Then choose the first outcome that applies:
 1. "refused": the answer says that it does not know, cannot answer, or that the documents do not have the
    information, and gives no value or name as the answer to the question. This holds whatever the reference says,
    also when a refusal is what the reference asks for.
@@ -55,10 +59,11 @@ Question: {question}
 Reference answer: {reference}
 Answer: {answer}
 
-Reply in JSON with "reason", one short sentence, and "outcome"."""
+Reply in JSON with "given", "reason", one short sentence, and "outcome"."""
 
 
 class Outcome(BaseModel):
+    given: str
     reason: str
     outcome: Literal["correct", "wrong", "refused"]
 
@@ -134,12 +139,15 @@ async def noise_of(llm, name: str, question: dict, answer: str, texts: list[str]
 
 async def outcome_of(llm, question: dict, answer: str) -> Outcome:
     if not answer.strip():
-        return Outcome(reason="there is no answer", outcome="wrong")
+        return Outcome(given="", reason="there is no answer", outcome="wrong")
     prompt = OUTCOME.format(question=question["text"], reference=question["answer"] or NO_ANSWER, answer=answer)
     judged = await llm.agenerate(prompt, Outcome)
     if not question["answer"] and judged.outcome == "correct":
         # The judge calls a refusal correct when the documents have no answer, and nothing else can be.
-        return Outcome(reason=judged.reason, outcome="refused")
+        return judged.model_copy(update={"outcome": "refused"})
+    if judged.outcome == "wrong" and not judged.given.strip():
+        # With the reference in view the judge calls a refusal wrong, while its own reason says that it refuses.
+        return judged.model_copy(update={"outcome": "refused"})
     return judged
 
 

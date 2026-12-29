@@ -79,7 +79,7 @@ on:
       benchmark_system:
         description: The system to measure there
         type: choice
-        options: [looprag, lightrag, r2r, ragflow, onyx, dify, openrag, langchain, llamaindex, haystack, txtai, llmware, noise-check]
+        options: [looprag, lightrag, r2r, ragflow, onyx, dify, openrag, langchain, llamaindex, haystack, txtai, llmware, noise-check, outcome-check]
         default: looprag
       benchmark_half:
         description: Half of the hard questions (held_out and proof are for final results only), or EnterpriseRAG-Bench
