@@ -1,8 +1,10 @@
 import json
+from dataclasses import asdict
 
 import pytest
 
 from looprag_benchmark import gate
+from looprag_benchmark.world import HALVES, build_world
 
 QUESTIONS = [
     {"id": "en-tuning-fact-00", "kind": "fact", "must_say": [["39"]], "documents": ["en-a"]},
@@ -44,7 +46,8 @@ def test_fails_when_a_question_was_not_asked(tmp_path):
     assert run(tmp_path, GOOD[1:]) == 1
 
 
-def test_does_not_read_the_held_out_half(tmp_path):
-    held_out = [QUESTIONS[0] | {"id": "en-held_out-fact-00"}]
-    with pytest.raises(SystemExit, match="held out"):
-        run(tmp_path, [GOOD[0] | {"id": "en-held_out-fact-00"}], questions=held_out)
+@pytest.mark.parametrize("half", [half for half in HALVES if half != "tuning"])
+def test_reads_only_the_tuning_half(tmp_path, half):
+    question = asdict(build_world("en", half).questions[0])
+    with pytest.raises(SystemExit, match="only the tuning half"):
+        run(tmp_path, [GOOD[0] | {"id": question["id"]}], questions=[question])

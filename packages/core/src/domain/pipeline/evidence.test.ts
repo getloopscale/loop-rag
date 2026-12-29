@@ -49,7 +49,8 @@ function setUp(...replies: string[]): { deps: PipelineDeps; asked: Message[][]; 
       return Promise.resolve(query.includes('Wren') ? [WREN] : [LARK]);
     },
   };
-  return { deps: { retriever, llmProvider } as unknown as PipelineDeps, asked, searched };
+  const pool = { query: () => Promise.resolve({ rows: [] }) };
+  return { deps: { retriever, llmProvider, pool } as unknown as PipelineDeps, asked, searched };
 }
 
 async function streamed(deps: PipelineDeps, question: string): Promise<{ text: string; last: AnswerDelta[] }> {
@@ -217,5 +218,35 @@ describe('the evidence of an answer', () => {
     await answerImpl(deps, QUESTION);
 
     expect(searched.slice(1)).toEqual(['Wren', 'a', 'b']);
+  });
+
+  it('has the passages next to a chosen one, which no search found', async () => {
+    const { deps, asked } = setUp('USE: lark001', 'At 7. [lark002]');
+    const near = passage('lark002', 'Lark opens at 7.');
+    const calls: unknown[][] = [];
+    deps.pool = {
+      query: (_sql: string, values: unknown[]) => {
+        calls.push(values);
+        return Promise.resolve({ rows: [{ ...near, document_id: LARK.document_id, index: 1, media_track: null }] });
+      },
+    } as unknown as PipelineDeps['pool'];
+
+    const answer = await answerImpl(deps, 'When does Lark open?', { workspaceId: 'ws_1', collection: 'col_1' });
+
+    expect(calls[0]).toEqual(expect.arrayContaining([[LARK.document_id], [LARK.index], 'ws_1', 'col_1']));
+    expect(asked[1]![1]!.content).toContain(near.text);
+    expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([LARK.id, near.id]);
+    expect(answer.citations?.map((citation) => citation.chunk_id)).toEqual([near.id]);
+  });
+
+  it('has the passages next to those of the first search before a refusal', async () => {
+    const { deps, asked } = setUp('USE: none', 'USE: none', 'At 7. [lark002]');
+    const near = { ...passage('lark002', 'Lark opens at 7.'), document_id: LARK.document_id, index: 1, media_track: null };
+    deps.pool = { query: () => Promise.resolve({ rows: [near] }) } as unknown as PipelineDeps['pool'];
+
+    const answer = await answerImpl(deps, 'When does Lark open?');
+
+    expect(asked.at(-1)![1]!.content).toContain(near.text);
+    expect(answer.outcome).toBe('answered');
   });
 });

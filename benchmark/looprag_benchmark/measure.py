@@ -19,6 +19,7 @@ SYSTEMS = {
     "openrag": ("openrag", "OpenRag"), "langchain": ("langchain_recipe", "LangChain"),
     "llamaindex": ("llamaindex_recipe", "LlamaIndex"), "haystack": ("haystack_recipe", "Haystack"),
     "txtai": ("txtai_recipe", "Txtai"), "llmware": ("llmware_recipe", "LlmWare"),
+    "bm25": ("controls", "Bm25"), "no-documents": ("controls", "NoDocuments"),
 }
 AT_ONCE = 4
 
@@ -37,11 +38,16 @@ def choose(questions: list[dict], per_kind: int | None) -> list[dict]:
     return chosen
 
 
+def group_of(question: dict) -> str:
+    """The files to search: the ones in the language of the question, unless the set says otherwise."""
+    return question.get("group", question["language"])
+
+
 def ask_one(system: System, question: dict, turn: int) -> dict:
     started = time.monotonic()
     record = {"id": question["id"], "round": turn}
     try:
-        reply = system.ask(question["text"], question["language"])
+        reply = system.ask(question["text"], group_of(question))
         record |= {"answer": reply.answer, "passages": reply.passages}
     except Exception as error:
         # A failed question counts as a wrong answer. The report gives how many there were.
@@ -52,9 +58,9 @@ def ask_one(system: System, question: dict, turn: int) -> dict:
 def measure(system: System, folder: Path, output: Path, rounds: int, per_kind: int | None) -> dict:
     questions = choose(json.loads((folder / "questions.json").read_text()), per_kind)
     started, refused = time.monotonic(), {}
-    for language in sorted({question["language"] for question in questions}):
+    for group in sorted({group_of(question) for question in questions}):
         # A file that a system does not take stays out, and its questions count.
-        refused |= system.prepare(sorted((folder / "files").glob(f"{language}-*")), language)
+        refused |= system.prepare(sorted((folder / "files").glob(f"{group}-*")), group)
     indexed = time.monotonic() - started
     failures = 0
     with output.open("w") as lines, ThreadPoolExecutor(AT_ONCE) as pool:

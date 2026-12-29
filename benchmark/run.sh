@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Measures one system on one half of the questions.
 #
-#   OPENAI_API_KEY=... benchmark/run.sh <system> <tuning|held_out|enterprise> <dollars> <output folder> [rounds] [per kind]
+#   OPENAI_API_KEY=... benchmark/run.sh <system> <questions> <dollars> <output folder> [rounds] [per kind]
 #
+# <questions> is tuning, held_out, proof, enterprise, or a set of external.py: wixqa, vidore and their -pilot.
 # Needs Docker and uv. The system reaches the models only through the proxy, which holds the key
 # and stops at the given number of dollars. JUDGE=yes judges the answers with RAGAS, NOISE_QUESTIONS
 # is how many of them get the noise sensitivity, and AGREEMENT=yes compares the judge with labels.
 # ANSWERS=<folder of an earlier run> judges those answers again and does not start the system.
 # With ONLY_MISSING=yes it keeps the verdicts of that run, and judges the answers that have none.
+# The system `noise-check` starts nothing: it tells how the noise is scored on answers of a known score.
+# The system `outcome-check` starts nothing: it compares the judge with the answers of labelled.json.
 # `enterprise` is EnterpriseRAG-Bench (enterprise.py): DOCUMENTS is how many of its documents to index,
 # 0 for all, and its own script judges, with JUDGE_MODEL and, with CORRECTION=yes, its own correction
 # of the reference documents. The leaderboard has scores of all the documents, with gpt-5.4 and CORRECTION.
@@ -21,9 +24,10 @@ key=${OPENAI_API_KEY:?the proxy needs the key of the provider}
 unset OPENAI_API_KEY
 
 measuring=(uv run --no-sync python)
+stack() { :; }
 # Defines `stack`, `start` and `health`. A library also changes `measuring`.
 # shellcheck source=/dev/null
-source "stacks/$system.sh"
+if [[ "$system" != *-check ]]; then source "stacks/$system.sh"; fi
 
 finish() {
   local status=$?
@@ -38,14 +42,27 @@ finish() {
 }
 trap finish EXIT
 
-if [ "${JUDGE:-}" = yes ] || [ "${AGREEMENT:-}" = yes ]; then uv sync --locked --quiet --group judge; else uv sync --locked --quiet; fi
+if [ "${JUDGE:-}" = yes ] || [ "${AGREEMENT:-}" = yes ] || [[ "$system" = *-check ]]; then uv sync --locked --quiet --group judge; else uv sync --locked --quiet; fi
 if [ "$half" = enterprise ]; then
   uv run --no-sync python -m looprag_benchmark.enterprise build "$output/set" "${DOCUMENTS:-5000}"
+elif [[ "$half" = wixqa* || "$half" = vidore* ]]; then
+  uv run --no-sync --with pyarrow==22.0.0 python -m looprag_benchmark.external build "$half" "$output/set" | tee "$output/set.json"
+  cp "$output/set/questions.json" "$output/questions.json"
+  # These questions do not say that they are about the documents.
+  export ONYX_DOCUMENTS_ONLY=yes
 else
   uv run --no-sync python -m looprag_benchmark.build "$half" "$output/set"
 fi
 OPENAI_API_KEY=$key uv run --no-sync python -m looprag_benchmark.proxy "$output/spent.json" "$dollars" 2>"$output/proxy.log" &
 proxy=$!
+export JUDGE_URL=http://127.0.0.1:8090/judge/v1
+if [[ "$system" = *-check ]]; then
+  curl --silent --output /dev/null --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8090/
+  known=$output/set
+  if [ "$system" = outcome-check ]; then known=labelled.json; fi
+  uv run --no-sync python -m "looprag_benchmark.${system//-/_}" "$known" "$output/$system.jsonl" | tee "$output/report.md"
+  exit 0
+fi
 if [ -n "${ANSWERS:-}" ]; then
   cp "$ANSWERS/answers.jsonl" "$ANSWERS/run.json" "$output/"
   if [ "${ONLY_MISSING:-}" = yes ]; then cp "$ANSWERS/verdicts.jsonl" "$output/"; fi
@@ -55,7 +72,6 @@ else
   export LOOPRAG_ADMIN_BOOTSTRAP_TOKEN=benchmark-bootstrap
   "${measuring[@]}" -m looprag_benchmark.measure "$system" "$output/set" "$output/answers.jsonl" "$@" | tee "$output/run.json"
 fi
-export JUDGE_URL=http://127.0.0.1:8090/judge/v1
 agreed=0
 if [ "${AGREEMENT:-}" = yes ]; then
   uv run --no-sync python -m looprag_benchmark.agreement "$output/set" "$output" "$output/answers.jsonl" || agreed=$?
@@ -99,7 +115,12 @@ fi
 {
   echo "### $system, $half"
   echo
-  uv run --no-sync python -m looprag_benchmark.score "$output/set" "$output/answers.jsonl"
+  if [[ "$half" = wixqa* || "$half" = vidore* ]]; then
+    cat "$output/set.json"
+    if [ "${JUDGE:-}" = yes ]; then uv run --no-sync python -m looprag_benchmark.external report "$output/set" "$output"; fi
+  else
+    uv run --no-sync python -m looprag_benchmark.score "$output/set" "$output/answers.jsonl"
+  fi
   echo
   echo '```json'
   cat "$output/run.json" "$output/spent.json"

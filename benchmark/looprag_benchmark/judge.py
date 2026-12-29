@@ -11,6 +11,9 @@ Each verdict has:
   context_precision  RAGAS, by document: the share of the documents found that have the answer
   noise_sensitivity  RAGAS: the share of wrong claims that came from the passages. Lower is better.
                      It takes 13 calls for five passages, so only the given number of questions has it.
+  noise_in_question  the same, when the judge also reads the question. A reference such as "It costs 4
+                     euros" does not name the site, and without the question RAGAS calls the claim "At
+                     Aldwick Bay it costs 4 euros" wrong. `noise_check.py` measures the two.
 """
 
 import asyncio
@@ -37,7 +40,11 @@ NO_ANSWER = "The documents do not have the answer to this question."
 
 OUTCOME = """You compare an answer with the reference answer to the same question. Languages may differ.
 
-Choose the first outcome that applies:
+First copy into "given" the value or name that the answer offers as the answer to the question. Read only the question
+and the answer for this. Leave it empty when the answer offers none: when it says that it does not know or that the
+information is missing, also if it tells other facts that it found.
+
+Then choose the first outcome that applies:
 1. "refused": the answer says that it does not know, cannot answer, or that the documents do not have the
    information, and gives no value or name as the answer to the question. This holds whatever the reference says,
    also when a refusal is what the reference asks for.
@@ -52,10 +59,11 @@ Question: {question}
 Reference answer: {reference}
 Answer: {answer}
 
-Reply in JSON with "reason", one short sentence, and "outcome"."""
+Reply in JSON with "given", "reason", one short sentence, and "outcome"."""
 
 
 class Outcome(BaseModel):
+    given: str
     reason: str
     outcome: Literal["correct", "wrong", "refused"]
 
@@ -107,14 +115,39 @@ class Support(Faithfulness):
         return verdicts
 
 
+class NoiseInQuestion(NoiseSensitivity):
+    """The metric as RAGAS has it, with the question shown to the judge as `Support` does."""
+
+    async def ascore(self, user_input, response, reference, retrieved_contexts):
+        self.question = user_input
+        return await super().ascore(user_input, response, reference, retrieved_contexts)
+
+    async def _evaluate_statement_faithfulness(self, statements, context):
+        asked = ASKED.format(question=self.question, context=context)
+        return await super()._evaluate_statement_faithfulness(statements, asked)
+
+
+#: The name in the verdict of each way to measure the noise.
+NOISE = {"noise_sensitivity": NoiseSensitivity, "noise_in_question": NoiseInQuestion}
+
+
+async def noise_of(llm, name: str, question: dict, answer: str, texts: list[str]) -> float:
+    score = await NOISE[name](llm=llm).ascore(
+        user_input=question["text"], response=answer, reference=question["answer"], retrieved_contexts=texts)
+    return score.value
+
+
 async def outcome_of(llm, question: dict, answer: str) -> Outcome:
     if not answer.strip():
-        return Outcome(reason="there is no answer", outcome="wrong")
+        return Outcome(given="", reason="there is no answer", outcome="wrong")
     prompt = OUTCOME.format(question=question["text"], reference=question["answer"] or NO_ANSWER, answer=answer)
     judged = await llm.agenerate(prompt, Outcome)
     if not question["answer"] and judged.outcome == "correct":
         # The judge calls a refusal correct when the documents have no answer, and nothing else can be.
-        return Outcome(reason=judged.reason, outcome="refused")
+        return judged.model_copy(update={"outcome": "refused"})
+    if judged.outcome == "wrong" and not judged.given.strip():
+        # With the reference in view the judge calls a refusal wrong, while its own reason says that it refuses.
+        return judged.model_copy(update={"outcome": "refused"})
     return judged
 
 
@@ -147,10 +180,17 @@ async def judge_one(llm, question: dict, record: dict, with_noise: bool) -> dict
     if refused := getattr(support, "refused", None):
         verdict["unsupported"] = refused
     if with_noise and question["answer"]:
-        noise = await NoiseSensitivity(llm=llm).ascore(
-            user_input=question["text"], response=answer, reference=question["answer"], retrieved_contexts=texts)
-        verdict["noise_sensitivity"] = noise.value
+        for name in NOISE:
+            verdict[name] = await noise_of(llm, name, question, answer, texts)
     return verdict
+
+
+async def with_all_noise(llm, question: dict, record: dict, verdict: dict) -> dict:
+    """A verdict of a run that measured the noise in one way only, with the other added."""
+    if "noise_sensitivity" not in verdict:
+        return verdict
+    answer, texts = without_sources(record["answer"]), [passage["text"] for passage in record["passages"]]
+    return verdict | {name: await noise_of(llm, name, question, answer, texts) for name in NOISE if name not in verdict}
 
 
 def verdicts_in(output: Path) -> dict[tuple, dict]:
@@ -166,11 +206,11 @@ async def judge_all(questions: dict[str, dict], records: list[dict], noise: int,
     noisy = {q["id"] for q in answerable[::max(1, len(answerable) // noise)][:noise]} if noise else set()
 
     async def limited(record: dict) -> dict:
-        if verdict := kept.get((record["id"], record["round"])):
-            return verdict
         async with slots:
             with_noise = record["round"] == 1 and record["id"] in noisy
             try:
+                if verdict := kept.get((record["id"], record["round"])):
+                    return await with_all_noise(llm, questions[record["id"]], record, verdict)
                 return await judge_one(llm, questions[record["id"]], record, with_noise)
             except Exception as error:
                 return {"id": record["id"], "round": record["round"], "error": f"{type(error).__name__}: {error}"[:300]}

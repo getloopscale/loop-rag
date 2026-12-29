@@ -6,10 +6,11 @@ The names of towns, people and companies do not exist.
 
 TEXTS = {
     "en": {
-        "company": {"tuning": "Harrowgate Pumps", "held_out": "Bellmere Fluidics"},
+        "company": {"tuning": "Harrowgate Pumps", "held_out": "Bellmere Fluidics", "proof": "Thornbeck Hydraulics"},
         "towns": {
             "tuning": ["Aldwick Bay", "Aldwick Moor", "Corran Mill", "Corran Point", "Dunmarsh", "Dunmarrow", "Eskerley", "Eskerton"],
             "held_out": ["Penhallow", "Penharrow", "Ravensby", "Ravenscombe", "Stanmere East", "Stanmere West", "Tolverne", "Tolworthy"],
+            "proof": ["Hathersby", "Hathersley", "Marlock Green", "Marlock Grove", "Ormsgarth", "Ormsgate", "Wexcombe Hill", "Wexcombe Vale"],
         },
         "people": ["Moira Kestrel", "Owen Tarrant", "Philippa Rusk", "Gareth Lowndes", "Imogen Strake", "Desmond Pell", "Harriet Quill", "Leonard Voss", "Nadia Thorne", "Rupert Hale", "Sylvia Marlow", "Tobias Fenn"],
         "guide_title": "{town} site guide",
@@ -100,10 +101,11 @@ TEXTS = {
         "date": "{day} {month} {year}",
     },
     "pt": {
-        "company": {"tuning": "Bombas Serravale", "held_out": "Hidráulica Montargil"},
+        "company": {"tuning": "Bombas Serravale", "held_out": "Hidráulica Montargil", "proof": "Hidráulica Arandela"},
         "towns": {
             "tuning": ["Vila Aroeira", "Vila Arueira", "Porto Calheta", "Porto Calheiros", "Santa Ledra", "Santa Ledrina", "Campo Morizal", "Campo Morizó"],
             "held_out": ["Barra do Itupê", "Barra do Itupiá", "Nova Cantareda", "Nova Cantarela", "Pedra Louçã", "Pedra Lousada", "Riacho Terém", "Riacho Teresa"],
+            "proof": ["Lagoa Tirineia", "Lagoa Tirineu", "Porto Candelim", "Porto Candelina", "Serra Miroba", "Serra Mirobá", "Vale Juremal", "Vale Juremim"],
         },
         "people": ["Benedita Sarmento", "Caetano Vilhena", "Dalva Figueiró", "Evaristo Pimenta", "Graça Montenegro", "Heitor Balsemão", "Iracema Quintela", "Joaquim Taveira", "Leonor Assunção", "Matias Rebouças", "Noêmia Carvalhal", "Otávio Bragança"],
         "guide_title": "Guia da unidade {town}",
@@ -194,10 +196,11 @@ TEXTS = {
         "date": "{day} de {month} de {year}",
     },
     "es": {
-        "company": {"tuning": "Bombas Altorrey", "held_out": "Fluidos Peñaclara"},
+        "company": {"tuning": "Bombas Altorrey", "held_out": "Fluidos Peñaclara", "proof": "Caudales Berrocosa"},
         "towns": {
             "tuning": ["Villar del Olmo Seco", "Villar del Olmo Verde", "Puerto Almizque", "Puerto Almirón", "Santa Brena", "Santa Breña", "Campo Tordal", "Campo Tordesol"],
             "held_out": ["Fuente Cardeña", "Fuente Cardeñosa", "Montelar", "Montelares", "Río Quejido", "Río Quejigo", "Valdemora Alta", "Valdemora Baja"],
+            "proof": ["Aldea Torquín", "Aldea Torquino", "Cerro Lóbrego Alto", "Cerro Lóbrego Bajo", "Puerto Carmina", "Puerto Carmiña", "Vega Salobral", "Vega Salobrina"],
         },
         "people": ["Amparo Zurita", "Baltasar Oquendo", "Consuelo Arbeloa", "Damián Etxarri", "Eulalia Montiel", "Fermín Salvatierra", "Inés Carranza", "Julián Bermejo", "Lourdes Peñalver", "Marcial Urrutia", "Nieves Galdeano", "Octavio Riquelme"],
         "guide_title": "Guía de la sede de {town}",

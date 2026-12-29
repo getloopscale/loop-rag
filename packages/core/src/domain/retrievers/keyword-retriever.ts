@@ -39,7 +39,7 @@ function required(question: string): string {
   return codes.length > 0 ? codes.join(' ') : question;
 }
 
-interface RawKeywordRow {
+export interface RawKeywordRow {
   id: string;
   text: string;
   score: number | string;
@@ -126,7 +126,7 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
   };
 }
 
-function mapKeywordRow(row: RawKeywordRow): ScoredChunk {
+export function mapKeywordRow(row: RawKeywordRow): ScoredChunk {
   const score =
     typeof row.score === 'string' ? Number.parseFloat(row.score) : row.score;
   const candidate = {
