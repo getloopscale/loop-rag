@@ -29,10 +29,10 @@ export const MAX_ROUNDS = 2;
 export const MAX_SEARCHES = 3;
 
 /** How many passages the model may choose. The rest of what was found of a chosen document is added after it. */
-const MAX_CHOSEN = 10;
+export const MAX_CHOSEN = 10;
 
 /** A few of each document leave room for a second document, which is what answers most often miss (#496). */
-const MAX_CHOSEN_PER_DOCUMENT = 3;
+export const MAX_CHOSEN_PER_DOCUMENT = 3;
 
 /** The passages of a further search. The model drops what it does not need, so more of them only cost tokens. */
 const FURTHER_TOP_K = 10;

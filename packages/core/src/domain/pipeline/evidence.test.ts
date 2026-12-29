@@ -5,7 +5,7 @@ import type { LlmProvider, Message } from '../llm-providers/types.js';
 
 import { answerStreamImpl } from './answer-stream.js';
 import { answerImpl } from './answer.js';
-import { FIRST_TOP_K } from './_internal/evidence.js';
+import { FIRST_TOP_K, MAX_CHOSEN, MAX_CHOSEN_PER_DOCUMENT } from './_internal/evidence.js';
 import { REFUSAL_ANSWER } from './_internal/prompt.js';
 import type { AnswerDelta, AnswerOptions, PipelineDeps } from './types.js';
 
@@ -153,6 +153,16 @@ describe('the evidence of an answer', () => {
 
       expect(sizes).toEqual([first, further]);
     }
+  });
+
+  it('is chosen generously, because the answer cannot use a passage that was left out', async () => {
+    const { deps, asked } = setUp('USE: lark001', ANSWER);
+
+    await answerImpl(deps, QUESTION);
+
+    const told = asked[0]![0]!.content;
+    expect(told).toContain(`up to ${MAX_CHOSEN}, and up to ${MAX_CHOSEN_PER_DOCUMENT} of one document`);
+    expect(told).toMatch(/doubt whether a passage helps, choose it/u);
   });
 
   it('is chosen from more passages than the caller gets back, because the right one is often not among the first', async () => {
