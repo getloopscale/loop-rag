@@ -676,54 +676,104 @@ harness measures what it claims. Full detail in
 
 ### Compared with other systems
 
-Measured on 2026-12-28, in GitHub Actions, on 300 questions in English, Portuguese and Spanish
-(100 each) about 225 documents, with three rounds for each question. The questions need tables, scans, several documents or
-the newest of two versions, and 60 of them have no answer in the documents. Every system had the same
+Two tests, and they do not say the same thing. On questions that we wrote, LoopRag was ahead of every
+system we measured. On questions that others wrote, it lost to Onyx. We do not claim to be the best.
+
+#### Questions we wrote
+
+Measured on 2026-12-29, in GitHub Actions, on 360 questions in English, Portuguese and Spanish
+(120 each) about 225 documents, with three rounds for each question. The questions need tables, scans, several documents or
+the newest of two versions, and 120 of them have no answer in the documents. Every system had the same
 documents, `gpt-6-luna` to answer and `text-embedding-3-small` to search. The score comes from
 [RAGAS](https://docs.ragas.io/en/stable/) 0.4.4 with `gpt-5.6-luna` as the judge.
 
 | | LoopRag | Onyx 6.0.1 | OpenRAG 0.8.2 | RAGFlow 1.1.0 | R2R 3.6.5 | Dify 1.21.1 |
 |---|---|---|---|---|---|---|
-| Correct and supported by the sources | 97.1% | 89.7% | 90.0% | 58.1% | 41.0% | 29.6% |
-| Correct | 97.6% | 91.7% | 92.4% | 58.8% | 41.8% | 29.6% |
-| Refused when there is no answer | 94.4% | 85.6% | 87.8% | 85.0% | 73.3% | 87.2% |
-| Faithfulness | 99.2% | 98.0% | 93.6% | 97.7% | 93.9% | 92.9% |
-| Context recall | 98.9% | 93.7% | 97.6% | 79.2% | 69.2% | 55.2% |
-| Context precision | 92.2% | 81.3% | 15.1% | 24.5% | 14.4% | 24.4% |
-| Noise sensitivity (lower is better) | 40.2% | 38.0% | 36.1% | 26.1% | 11.4% | 35.3% |
-| Median seconds for an answer | 5.43 | 5.82 | 6.45 | 1.93 | 1.56 | 1.15 |
-| Dollars for a question, with the indexing | 0.00059 | 0.00268 | 0.00111 | 0.00018 | 0.00016 | 0.00016 |
+| Correct and supported by the sources | 94.7% | 87.5% | 84.2% | 52.8% | 40.6% | 27.8% |
+| Correct | 96.7% | 89.3% | 86.7% | 54.0% | 41.7% | 27.9% |
+| Refused when there is no answer | 98.9% | 81.7% | 72.5% | 75.8% | 71.4% | 85.6% |
+| Faithfulness | 98.3% | 96.0% | 87.8% | 95.6% | 92.7% | 95.7% |
+| Context recall | 99.1% | 93.1% | 96.2% | 72.9% | 70.0% | 56.0% |
+| Context precision | 89.8% | 80.9% | 14.6% | 20.3% | 14.3% | 24.2% |
+| Noise sensitivity (lower is better) | 55.8% | 48.7% | 48.3% | 42.7% | 30.3% | 36.3% |
+| Median seconds for an answer | 6.28 | 6.97 | 7.87 | 2.08 | 1.90 | 1.16 |
+| Dollars for a question, with the indexing | 0.00064 | 0.00280 | 0.00121 | 0.00018 | 0.00017 | 0.00017 |
 
-LoopRag gave more answers that are correct and supported than each of the five, with a 95% interval
-that leaves out zero: 7.4 points over Onyx (4.2 to 10.7) and 7.1 over OpenRAG (3.8 to 10.6). These are
-the places where it did not win, or where the result says less than the table suggests:
+The same measures for three libraries, each with its official recipe:
 
-- **In English it does not beat Onyx or OpenRAG.** The difference is 1.2 points over Onyx (-2.5 to 5.8)
-  and 0.4 over OpenRAG (-2.9 to 3.8). The advantage over these two comes from Portuguese and Spanish.
-- **It refused 94.4% of the questions without an answer, below our target of 95%.** In English it refused 85.0%.
-  The interval against Onyx, OpenRAG and Dify includes zero.
-- **Its noise sensitivity is the highest of the six.** No interval shows a real difference, but only 17
-  to 28 questions could be compared.
-- **RAGFlow, R2R and Dify answer about three to five times faster, for less than a third of the cost.**
-- We wrote the questions. LoopRag was adjusted on another set of 300 made by the same generator, and
-  the other systems were not. Nothing was changed after these 300 were asked.
+| | LangChain | LlamaIndex | txtai |
+|---|---|---|---|
+| Correct and supported by the sources | 38.3% | 28.7% | 38.8% |
+| Correct | 39.4% | 29.7% | 38.9% |
+| Refused when there is no answer | 86.9% | 87.5% | 71.1% |
+| Faithfulness | 96.7% | 94.7% | 96.3% |
+| Context recall | 62.0% | 40.3% | 60.1% |
+| Context precision | 18.9% | 29.4% | 30.8% |
+| Noise sensitivity (lower is better) | 49.5% | 30.0% | 36.7% |
+| Median seconds for an answer | 1.35 | 1.52 | 1.38 |
+| Dollars for a question, with the indexing | 0.00010 | 0.00009 | 0.00007 |
+
+LoopRag gave more answers that are correct and supported than each of the eight, with a 95% interval
+that leaves out zero: 7.2 points over Onyx (3.8 to 10.8) and 10.6 over OpenRAG (6.4 to 14.7). These are
+the defeats and the limits:
+
+- **Its noise sensitivity is the worst of the nine.** The interval shows a real defeat to RAGFlow, R2R,
+  Dify, LlamaIndex and txtai. Part of this comes from the measure: when we gave it the reference itself
+  as the answer, it scored 0.88, and it should be 0.
+- **It loses to RAGFlow and OpenRAG in scanned documents**: 86.7% correct, against 100% and 87.8%.
+- **In English the advantage over Onyx is not shown** (3.8 points, -1.3 to 9.2), and neither is the one
+  over OpenRAG in Spanish (7.5 points, 0.0 to 15.4).
+- **RAGFlow, R2R, Dify and the libraries answer at least three times faster, for less than a third of
+  the cost.**
+- We wrote the questions, and LoopRag was adjusted on another set made by the same generator. The other
+  systems were not. This favours LoopRag.
 - No person labelled the answers. The judge was compared with labels of a third model, `gpt-6.1-terra`,
-  on 112 answers in each language. Cohen's kappa was 1.00 for right or wrong in the three languages,
-  and .98, 1.00 and .93 (English, Portuguese, Spanish) for supported by the sources.
-- Onyx failed on 17 of its 900 answers and OpenRAG on 4, and they count as wrong. Of the 17, 11 were
-  refused for a content policy and 6 ran out of time. One answer of RAGFlow and one of R2R have no
-  verdict, and count in their favour.
+  on 112 answers in each language of an earlier set. The lowest Cohen's kappa was 0.93.
+- Onyx and OpenRAG failed on 16 of their 1,080 answers each, and those count as wrong.
 - LoopRag ran without its answer cache and with higher rate limits. The others ran with their official
   installation. `benchmark/stacks` has every setting.
 
-Not measured on these questions, because the budget ended: LightRAG, LangChain, LlamaIndex, Haystack,
-txtai and LLMWare.
+The judge ran out of budget on LightRAG, Haystack and LLMWare, so the measures above are not published
+for them. A check without a judge, which looks for the expected fact in the answer, found it in 67.6%,
+56.9% and 30.0% of the answers. In the same check LoopRag had 96.9%, Onyx 89.6% and OpenRAG 86.7%.
 
-[`benchmark/results.json`](./benchmark/results.json) has every number and interval. To repeat one
-system (Docker, `uv` and an OpenAI key; the third argument is the most it may spend, in dollars):
+#### Questions others wrote
+
+[WixQA](https://huggingface.co/datasets/Wix/WixQA) has 200 questions in English, answered by support
+experts from 6,221 articles. Each system answered them once, on 2026-12-29. The rule for this test was
+[written before the run](https://github.com/getloopscale/loop-rag/issues/492).
+
+| | LoopRag | Onyx 6.0.1 | Keyword search (BM25) and one call | The model without documents |
+|---|---|---|---|---|
+| Right | 80.0% | 90.0% | 69.0% | 49.0% |
+| Wrong | 14.0% | 6.5% | 16.5% | 35.5% |
+| Refused | 6.0% | 3.5% | 14.5% | 15.5% |
+| Median seconds for an answer | 7.30 | 9.46 | 2.06 | 3.10 |
+| Median characters of an answer | 530 | 844 | 409 | 723 |
+| Dollars for a question, with the indexing | 0.0013 | 0.0046 | 0.0004 | 0.0002 |
+
+**LoopRag lost to Onyx by 10.0 points, with a 95% interval from 4.1 to 16.2 points behind.** Our rule asked
+for the whole interval to be less than 5 points behind, so this test does not put LoopRag among the
+best. It is 11.0 points above keyword search (4.0 to 18.0). These are the limits:
+
+- Claude read 100 of the answers with the system and the verdict hidden. That is not validation by a
+  person. Kappa with the judge on right or not is 0.79.
+- Onyx ran with its option to answer only from the documents. By default it got 3 of 10 pilot questions
+  right, and 8 of 10 with the option. A content policy refused 2 of its answers, and they count as not right.
+- A monthly spending limit stopped the judge after 44 answers of LoopRag. The other 156 were judged
+  later, by the same judge, with the answers unchanged.
+- RAGFlow is not measured: it had not finished indexing its pilot on another set when the time ended,
+  and its pilot on this one was cancelled at the spending limit. The other systems were not planned here.
+- ViDoRe V3, which has questions in Portuguese and Spanish, is not measured, because of the budget. No
+  test that others wrote covers those two languages.
+
+[`benchmark/results.json`](./benchmark/results.json) has every number and interval of the first test, and
+[`benchmark/results-wixqa.json`](./benchmark/results-wixqa.json) those of the second. To
+repeat one system (Docker, `uv` and an OpenAI key; the third argument is the most it may spend, in
+dollars), with `wixqa` in place of `proof` and one round for the second test:
 
 ```bash
-JUDGE=yes NOISE_QUESTIONS=30 benchmark/run.sh looprag held_out 1.50 /tmp/results/looprag 3
+JUDGE=yes NOISE_QUESTIONS=30 benchmark/run.sh looprag proof 1.50 /tmp/results/looprag 3
 ```
 
 On a sample of [EnterpriseRAG-Bench](https://github.com/onyx-dot-app/EnterpriseRAG-Bench), whose

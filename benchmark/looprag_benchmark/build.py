@@ -1,6 +1,6 @@
 """Writes the files and the questions of one half.
 
-  python -m looprag_benchmark.build tuning|held_out <folder>
+  python -m looprag_benchmark.build tuning|held_out|proof <folder>
 """
 
 import json
@@ -12,7 +12,7 @@ from .render import render
 from .world import HALVES, LANGUAGES, build_world
 
 HELD_OUT_WARNING = (
-    "warning: this is the held out half. It gives the final result. "
+    "warning: this part gives a final result. "
     "Do not change LoopRag, a prompt or the judge because of what it shows."
 )
 
@@ -36,7 +36,7 @@ def main(arguments: list[str]) -> int:
     if len(arguments) != 2 or arguments[0] not in HALVES:
         print(__doc__, file=sys.stderr)
         return 2
-    if arguments[0] == "held_out":
+    if arguments[0] != "tuning":
         print(HELD_OUT_WARNING, file=sys.stderr)
     print(json.dumps(write_half(arguments[0], Path(arguments[1]))))
     return 0

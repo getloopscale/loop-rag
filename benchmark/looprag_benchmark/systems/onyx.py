@@ -1,6 +1,7 @@
 """Onyx by its REST API, with its default assistant and one document set for each language."""
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -64,17 +65,28 @@ class Onyx:
             "name": group, "description": group, "cc_pair_ids": [pair], "is_public": True, "users": [], "groups": [],
             "federated_connectors": []})
         pair_path = f"/manage/admin/cc-pair/{pair}"
-        self.wait(lambda: self.request("GET", pair_path).get("last_index_attempt_status") in FINAL, group, 2700)
+        self.wait(lambda: self.request("GET", pair_path).get("last_index_attempt_status") in FINAL, group,
+                  2700 + 2 * len(files))
         self.wait(lambda: all(one["is_up_to_date"] for one in self.request("GET", "/manage/document-set")),
                   "the document set", 600)
         for error in self.request("GET", f"{pair_path}/errors?page_num=0&page_size=100").get("items") or []:
             refused[str(error.get("document_id"))] = str(error.get("failure_message"))[:300]
         return refused
 
+    def tool_options(self, group: str) -> dict:
+        """Its assistant chooses its tools. When a question does not say that it is about the documents, it answers
+        from memory or from the web, so ONYX_DOCUMENTS_ONLY leaves it the search in the documents, and asks for it."""
+        options = {"internal_search_filters": {"document_set": [group]}}
+        if os.environ.get("ONYX_DOCUMENTS_ONLY") == "yes":
+            tools = {tool["in_code_tool_id"]: tool["id"] for tool in self.request("GET", "/tool")}
+            entry = {"type": "capability", "tool_id": tools["SearchTool"]}
+            options |= {"allowed": [entry], "preferred": entry}
+        return options
+
     def ask(self, question: str, group: str) -> Reply:
         answer = self.request("POST", "/chat/send-chat-message", {
             "message": question, "stream": False, "chat_session_info": {"persona_id": 0}, "include_citations": False,
-            "tool_options": {"internal_search_filters": {"document_set": [group]}}})
+            "tool_options": self.tool_options(group)})
         if answer.get("error_msg"):
             raise Refused(answer["error_msg"])
         passages = []
