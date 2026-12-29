@@ -570,7 +570,8 @@ called.
 Before it answers, the model chooses the passages it needs out of the `top_k` that the search found.
 When they do not answer the whole question, it asks for up to three further searches, twice at most. For a list, a count or a total it reads up to 50 passages in one search, so a group with more than that can still get a partial answer. The further searches also match words, so that a number or a
 code is found, unless the request has `recency_bias` or `max_chunks_per_document`.
-`retrieved_chunks` has the passages it chose.
+The answer also reads the three passages before each chosen one and the three after it, in the same document.
+`retrieved_chunks` has the passages it chose, and then the ones next to them with a `score` of 0.
 
 `self_check` and `corrective` default to off. Whether they're *worth* their latency and
 token cost is measured, not asserted — see [Evaluation](#evaluation).
