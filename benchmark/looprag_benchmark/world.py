@@ -1,7 +1,8 @@
 """Draws the facts of one company in one language, and turns them into documents and questions.
 
 Everything comes from a seed, so the right answer of each question is known without a model. The
-two halves of the set, `tuning` and `held_out`, have other companies, towns and numbers.
+parts of the set have other companies, towns and numbers. LoopRag is adjusted on `tuning` alone.
+`held_out` gave the results of rc.105, so a later version is measured on `proof`.
 """
 
 import random
@@ -11,9 +12,10 @@ from datetime import date, timedelta
 from .texts import TEXTS
 
 LANGUAGES = ("en", "pt", "es")
-HALVES = ("tuning", "held_out")
-#: Questions of each kind, for one language of one half.
+HALVES = ("tuning", "held_out", "proof")
+#: Questions of each kind, for one language of one half. 20 refusals could not tell 94% from 95%.
 KINDS = {"fact": 8, "table": 10, "scan": 10, "several": 14, "chain": 14, "survey": 12, "version": 12, "none": 20}
+KINDS_OF = {"tuning": KINDS, "held_out": KINDS, "proof": KINDS | {"none": 40}}
 #: The kinds whose answer needs two documents or more.
 JOINED = ("several", "chain", "survey")
 #: How many facts each site guide leaves out. A question about one of them has no answer.
@@ -155,9 +157,8 @@ class Builder:
 
     def sheets(self) -> None:
         self.models, self.pressure = [], {}
-        offset = 0 if self.half == "tuning" else 3
-        letters = {"en": "KRTBFH", "pt": "MVXCGJ", "es": "NQWDLZ"}[self.language]
-        for s, letter in enumerate(letters[offset:offset + 3]):
+        letters = {"en": ("KRT", "BFH", "NQW"), "pt": ("MVX", "CGJ", "KRT"), "es": ("NQW", "DLZ", "MVX")}
+        for s, letter in enumerate(letters[self.language][HALVES.index(self.half)]):
             base = self.random.randrange(11, 89)
             codes = [f"{letter}-{base}0", f"{letter}-{base}5", f"{letter}-{base}0X", f"{letter}-0{base}"]
             columns = [self.distinct(40, 900, 4, 5), self.distinct(3, 40, 4), self.distinct(11, 140, 4),
@@ -310,7 +311,7 @@ class Builder:
         self.pools["chain"] = self.draw(hotel=4, pressure=4, longer_manager=6)
         self.pools["survey"] = self.draw(listed=4, hours=4, most=4)
         questions = []
-        for kind, count in KINDS.items():
+        for kind, count in KINDS_OF[self.half].items():
             for n, (text, answer, must_say, documents) in enumerate(self.random.sample(self.pools[kind], count)):
                 questions.append(Question(f"{self.language}-{self.half.replace('_', '-')}-{kind}-{n:02}",
                                           self.language, kind, text, answer, must_say, documents))

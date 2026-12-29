@@ -82,9 +82,9 @@ on:
         options: [looprag, lightrag, r2r, ragflow, onyx, dify, openrag, langchain, llamaindex, haystack, txtai, llmware]
         default: looprag
       benchmark_half:
-        description: Half of the hard questions (held_out is for final results only), or EnterpriseRAG-Bench
+        description: Half of the hard questions (held_out and proof are for final results only), or EnterpriseRAG-Bench
         type: choice
-        options: [tuning, held_out, enterprise]
+        options: [tuning, held_out, proof, enterprise]
         default: tuning
       benchmark_dollars:
         description: The run stops calling the models at this cost

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Measures one system on one half of the questions.
 #
-#   OPENAI_API_KEY=... benchmark/run.sh <system> <tuning|held_out|enterprise> <dollars> <output folder> [rounds] [per kind]
+#   OPENAI_API_KEY=... benchmark/run.sh <system> <tuning|held_out|proof|enterprise> <dollars> <output folder> [rounds] [per kind]
 #
 # Needs Docker and uv. The system reaches the models only through the proxy, which holds the key
 # and stops at the given number of dollars. JUDGE=yes judges the answers with RAGAS, NOISE_QUESTIONS

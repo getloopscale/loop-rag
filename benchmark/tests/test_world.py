@@ -1,5 +1,6 @@
 import io
 from collections import Counter
+from itertools import combinations
 
 import docx
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from looprag_benchmark.render import render
 from looprag_benchmark.score import states_the_fact
 from looprag_benchmark.texts import TEXTS
-from looprag_benchmark.world import HALVES, JOINED, KINDS, LANGUAGES, build_world
+from looprag_benchmark.world import HALVES, JOINED, KINDS_OF, LANGUAGES, build_world
 
 WORLDS = {(language, half): build_world(language, half) for language in LANGUAGES for half in HALVES}
 EACH = pytest.mark.parametrize("world", WORLDS.values(), ids=lambda world: f"{world.language}-{world.half}")
@@ -22,12 +23,12 @@ def text_of(document) -> str:
 def test_there_are_more_than_500_questions_and_half_of_them_are_held_out():
     size = {half: sum(len(WORLDS[language, half].questions) for language in LANGUAGES) for half in HALVES}
     assert size["tuning"] == size["held_out"]
-    assert sum(size.values()) >= 500
+    assert size["tuning"] + size["held_out"] >= 500
 
 
 @EACH
 def test_every_kind_has_its_questions_and_none_is_repeated(world):
-    assert Counter(question.kind for question in world.questions) == KINDS
+    assert Counter(question.kind for question in world.questions) == KINDS_OF[world.half]
     assert len({question.text for question in world.questions}) == len(world.questions)
 
 
@@ -80,9 +81,9 @@ def test_only_a_question_without_an_answer_names_an_incident_that_does_not_exist
 
 def test_the_halves_share_no_question_and_no_document():
     for language in LANGUAGES:
-        tuning, held_out = (WORLDS[language, half] for half in HALVES)
-        assert not {q.text for q in tuning.questions} & {q.text for q in held_out.questions}
-        assert not {text_of(d) for d in tuning.documents} & {text_of(d) for d in held_out.documents}
+        for one, other in combinations([WORLDS[language, half] for half in HALVES], 2):
+            assert not {q.text for q in one.questions} & {q.text for q in other.questions}
+            assert not {text_of(d) for d in one.documents} & {text_of(d) for d in other.documents}
 
 
 @EACH
