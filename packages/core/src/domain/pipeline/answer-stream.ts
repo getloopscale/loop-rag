@@ -14,8 +14,7 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { GenerateOptions } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
-import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
-import { closest, firstSearch, gatherEvidence } from './_internal/evidence.js';
+import { closest, gatherEvidence, searchFirst } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
 import { isRefusal, mayBeRefusal, refusalFor } from './_internal/refusal.js';
 import { PipelineError } from './types.js';
@@ -36,7 +35,7 @@ export async function* answerStreamImpl(
     });
   }
 
-  const found = await correctiveRetrieve(deps, question, firstSearch(opts));
+  const found = await searchFirst(deps, question, opts);
   if (found.length === 0) {
     yield { type: 'delta', text: refusalFor(question) };
     yield { type: 'citations', citations: [], retrieved_chunks: [] };

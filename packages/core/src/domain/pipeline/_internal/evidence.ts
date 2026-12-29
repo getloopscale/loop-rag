@@ -15,6 +15,7 @@ import { DEFAULT_TOP_K, queryImpl } from '../query.js';
 import type { AnswerOptions, PipelineDeps } from '../types.js';
 
 import { formatChunksForPrompt } from './citations.js';
+import { correctiveRetrieve } from './corrective-retrieve.js';
 
 /**
  * The least passages of the first search. The model chooses from them, so the caller does not get them all.
@@ -63,9 +64,18 @@ SEARCH: a short search for one thing that is still missing, in the language of t
 - Search for each document, place or item apart, and use the names that the passages gave you.
 - For something with a number or a code, write only what it is and that number, such as "invoice 4417".`;
 
-/** The options of the first search of an answer. */
-export function firstSearch(opts: AnswerOptions): AnswerOptions {
-  return { ...opts, top_k: Math.max(opts.top_k ?? 0, FIRST_TOP_K) };
+/**
+ * What the first search of an answer finds: by meaning, then what only the words find. A fused list of
+ * the same size would leave out as many documents of the one search as it adds of the other.
+ */
+export async function searchFirst(deps: PipelineDeps, question: string, opts: AnswerOptions): Promise<ScoredChunk[]> {
+  const wide = { ...opts, top_k: Math.max(opts.top_k ?? 0, FIRST_TOP_K) };
+  const [found, byWords] = await Promise.all([
+    correctiveRetrieve(deps, question, wide),
+    opts.first_also_by_words === true ? queryImpl(deps, question, { ...wide, strategy: 'keyword' }) : [],
+  ]);
+  const known = new Set(found.map((passage) => passage.id));
+  return [...found, ...byWords.filter((passage) => !known.has(passage.id))];
 }
 
 /** What a refusal shows of the first search: as many passages as the caller asked for. */

@@ -109,6 +109,29 @@ describe('the evidence of an answer', () => {
     expect(strategies).toEqual(['vector', 'hybrid']);
   });
 
+  it('is also chosen from what the first search finds by words, after what it finds by meaning', async () => {
+    const whole = setUp('USE: wren001', ANSWER);
+    const pieces = setUp('USE: wren001', ANSWER);
+    const strategies: unknown[] = [];
+    for (const { deps } of [whole, pieces]) {
+      deps.retriever.retrieve = ({ strategy, top_k: size }) => {
+        strategies.push([strategy, size]);
+        return Promise.resolve(strategy === 'keyword' ? [LARK, WREN] : [LARK]);
+      };
+    }
+
+    await answerImpl(whole.deps, QUESTION, { first_also_by_words: true });
+    await streamed(pieces.deps, QUESTION, { first_also_by_words: true });
+
+    const both = [['vector', FIRST_TOP_K], ['keyword', FIRST_TOP_K]];
+    expect(strategies).toEqual([...both, ...both]);
+    for (const { asked } of [whole, pieces]) {
+      const seen = asked[0]![1]!.content;
+      expect(seen.split(LARK.text)).toHaveLength(2);
+      expect(seen.indexOf(WREN.text)).toBeGreaterThan(seen.indexOf(LARK.text));
+    }
+  });
+
   it('is searched for once more with the words of the question when the model finds none and asks for nothing', async () => {
     const { deps, asked } = setUp('USE: none', 'USE: wren001', ANSWER);
     const strategies: unknown[] = [];
