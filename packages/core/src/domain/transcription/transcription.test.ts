@@ -41,6 +41,16 @@ describe('createOpenAITranscriptionProvider (M1 T1.2)', () => {
     expect(() => createOpenAITranscriptionProvider({ apiKey: '' })).toThrowError(TranscriptionError);
   });
 
+  it('asks for the model that OpenAI keeps, in the format and with the language it takes (#410)', async () => {
+    vi.stubEnv('LOOPRAG_TRANSCRIPTION_MODEL', undefined);
+    const create = vi.fn().mockResolvedValue({ text: 'olá', languages: ['pt'] });
+    const provider = createOpenAITranscriptionProvider({ client: mockClient(create) });
+    expect(await provider.transcribe(Buffer.from('mp3-bytes'), { language: 'pt' })).toEqual({ text: 'olá' });
+    expect(create.mock.calls[0]![0]).toMatchObject({ model: 'gpt-transcribe', response_format: 'json', languages: ['pt'] });
+    expect(create.mock.calls[0]![0]).not.toHaveProperty('language');
+    vi.unstubAllEnvs();
+  });
+
   it('calls transcriptions.create with whisper-1 + verbose_json and maps {text, segments}', async () => {
     const create = vi.fn(async (_body: Record<string, unknown>) => ({
       text: 'the transcript',

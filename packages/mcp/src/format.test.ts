@@ -51,6 +51,12 @@ describe('formatAnswer', () => {
     expect(text).not.toContain('not cited');
   });
 
+  it('shows the pages of a source that is a PDF (#363)', () => {
+    const answer = { answer: 'Paris.', retrieved_chunks: [chunk()] };
+    expect(formatAnswer({ ...answer, citations: [{ ...citation('doc-1', 'c1'), page: 3 }] })).toContain('[1] geo.md, page 3 (document doc-1');
+    expect(formatAnswer({ ...answer, citations: [{ ...citation('doc-1', 'c1'), page: 3, last_page: 4 }] })).toContain('geo.md, pages 3-4 (');
+  });
+
   it('says when the documents have no answer, and shows the closest passages (#364)', () => {
     const none = { answer: 'Não consigo responder com base nos documentos.', outcome: 'no_evidence' as const, citations: [] };
 

@@ -191,6 +191,8 @@ export interface LoadedChunkDto {
   text: string;
   contentType?: string;
   table?: { rows: string[][]; columns?: string[] };
+  /** Of a PDF. Absent for a picture in it, whose page is not known. */
+  page?: number;
 }
 
 /** Collect a loader's chunks into the DTO shape (shared by the default + docling paths). */
@@ -201,6 +203,7 @@ async function collectChunks(loader: AnyLoader, buf: Buffer): Promise<LoadedChun
       text: chunk.text,
       ...(chunk.meta.contentType !== undefined ? { contentType: chunk.meta.contentType } : {}),
       ...(chunk.meta.table !== undefined ? { table: chunk.meta.table } : {}),
+      ...(chunk.meta.pageNumber !== undefined ? { page: chunk.meta.pageNumber } : {}),
     });
   }
   return out;
@@ -242,6 +245,24 @@ export async function fileToChunks(
       err,
     );
   }
+}
+
+export interface TextWithPages {
+  readonly text: string;
+  /** Where each page starts in the text. Absent when the file has no pages. */
+  readonly pageStarts?: readonly (readonly [offset: number, page: number | null])[];
+}
+
+export function joinChunks(chunks: readonly LoadedChunkDto[], separator: string): TextWithPages {
+  const pageStarts: [number, number | null][] = [];
+  let text = '';
+  for (const [n, chunk] of chunks.entries()) {
+    if (n > 0) text += separator;
+    const page = chunk.page ?? null;
+    if (n === 0 || pageStarts.at(-1)?.[1] !== page) pageStarts.push([text.length, page]);
+    text += chunk.text;
+  }
+  return pageStarts.some(([, page]) => page !== null) ? { text, pageStarts } : { text };
 }
 
 export async function fileToText(

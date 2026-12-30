@@ -204,7 +204,7 @@ with zero external calls** in unit tests.
 | **Graders** | LLM groundedness + relevance grader (Self-RAG / CRAG) · deterministic stub |
 | **Query rewriters** | LLM query transform for corrective re-retrieval · deterministic stub |
 | **Web search** | Tavily (CRAG fallback, opt-in) · deterministic stub |
-| **Transcription** | OpenAI Whisper · deterministic stub |
+| **Transcription** | OpenAI (`gpt-transcribe`) · deterministic stub |
 | **LLM providers** | OpenAI chat · Anthropic · deterministic stub (all streaming + non-streaming) |
 
 ## Ingesting anything
@@ -219,7 +219,7 @@ A document is not always text. LoopRag turns each format into searchable chunks 
 | `.docx` `.pptx` `.xlsx` | Text; in `hi_res`, **tables** become markdown grids (with the raw matrix in metadata) and embedded images are OCR'd | `text`, `table`, `image` |
 | `.csv` | Rows rendered readable | `text` |
 | `.png` `.jpg` | OCR'd text (`tesseract.js`) | `image` |
-| audio | Transcript (Whisper) | `audio` |
+| audio | Transcript | `audio` |
 | `.mp4` `.webm` `.ogg` `.mov` | Audio transcript **and** sampled key-frames OCR'd — pick tracks with `video_mode` (`audio_only` / `video_only` / `audio_video`) | `video` |
 
 **Ingest tiers.** A per-document `ingest_mode` exposes the speed/quality tradeoff: `fast` (default)

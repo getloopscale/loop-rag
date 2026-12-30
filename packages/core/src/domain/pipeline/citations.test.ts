@@ -75,7 +75,7 @@ describe('citations._internal (R1.5 T2.1)', () => {
     const result = formatChunksForPrompt(chunks);
     const cites = extractCitations('ANSWER: [1234567] is great.', result.shortIdMap);
     expect(cites).toHaveLength(1);
-    expect(cites[0]).toEqual({ document_id: 'doc_1', chunk_id: 'chk_aaaaaaaaaaaaaaaaaaaa1234567' });
+    expect(cites[0]).toEqual({ document_id: 'doc_1', chunk_id: 'chk_aaaaaaaaaaaaaaaaaaaa1234567', quote: 'x' });
   });
 
   it('extractCitations_dedupes_repeated_markers', () => {

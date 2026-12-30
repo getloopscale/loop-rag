@@ -8,7 +8,15 @@ export const CitationSchema = z.object({
   source: z.string().optional(),
   /** Whether the document was verified when the answer was given. */
   verification: VerificationStateSchema.optional(),
+  /** The passage, as the model read it. */
+  quote: z.string().optional(),
+  /** The version of the document that has the passage. Absent when that version is no longer stored. */
+  version: z.number().int().min(1).optional(),
+  /** The page of a PDF where the passage starts. */
   page: z.number().int().min(1).optional(),
+  /** The page where it ends, when it is another one. */
+  last_page: z.number().int().min(1).optional(),
+  /** Where the passage is in the text of `version`, as offsets of a JavaScript string (UTF-16). */
   span: z
     .object({
       start: z.number().int().min(0),

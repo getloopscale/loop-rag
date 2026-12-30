@@ -436,7 +436,15 @@ export function registerAnswersRoutes(
       // failure" — see `classifyAnswerFailureOutcome`.
       outcome = classifyAnswerFailureOutcome(err);
       const mapped = mapDomainErrorToResponse(c, err);
-      if (mapped !== undefined) return mapped;
+      if (mapped !== undefined) {
+        // The kinds of the errors, and not their messages, which can have the text of the question.
+        const kindOf = (error: unknown): string | undefined => (error instanceof Error ? error.name : undefined);
+        deps.logger?.warn(
+          { workspace_id: getPrincipal(c).workspaceId, error_name: kindOf(err), cause_name: kindOf((err as Error).cause) },
+          'answer.failed',
+        );
+        return mapped;
+      }
       throw err;
     } finally {
       // Timer hygiene: without this a pending timer per in-flight request keeps the

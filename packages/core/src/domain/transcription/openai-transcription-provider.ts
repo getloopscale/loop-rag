@@ -1,5 +1,5 @@
 /**
- * OpenAI Whisper transcription provider (ROADMAP-v2 M1, ADR D2/D5/D6).
+ * OpenAI transcription provider (ROADMAP-v2 M1, ADR D2/D5/D6).
  *
  * Mirrors `createOpenAIEmbedder`: a factory returning the `TranscriptionProvider`
  * interface, eager credential validation at construct, an injectable `client`
@@ -8,9 +8,9 @@
  * every metered AI adapter (ADR D5). NOT guarded by the circuit breaker: v9-M3
  * scoped itself to the four `executeWithBackoff` call sites, and this one already
  * carries an explicit per-attempt `timeout`. Converts the loader's
- * `Buffer` to an `Uploadable` via `toFile` (ADR D6). Default model `whisper-1`
- * with `response_format='verbose_json'` for segment timestamps (ADR D2); a
- * `gpt-4o-transcribe` model falls back to `json` (no segments).
+ * `Buffer` to an `Uploadable` via `toFile` (ADR D6). The default model is
+ * `gpt-transcribe`, which gives the text without times. OpenAI shuts down the ones that
+ * give times, `whisper-1` among them, on 2027-02-26 (#410).
  */
 
 import { OptionalDependencyMissingError, loadOptionalModule } from '../_internal/load-optional-module.js';
@@ -43,7 +43,7 @@ export interface OpenAITranscriptionOptions {
   client?: TranscriptionClientLike;
   /** API key. Defaults to `process.env.OPENAI_API_KEY`. */
   apiKey?: string;
-  /** Model id. Defaults to `LOOPRAG_TRANSCRIPTION_MODEL` or `whisper-1`. */
+  /** Model id. Defaults to `LOOPRAG_TRANSCRIPTION_MODEL` or `gpt-transcribe`. */
   model?: string;
   /** SDK client retry count (native exponential backoff). Default 2. */
   maxRetries?: number;
@@ -61,7 +61,7 @@ export interface OpenAITranscriptionOptions {
   mimeType?: string;
 }
 
-/** verbose_json is only supported by whisper-1; gpt-4o-transcribe returns bare json. */
+/** Only whisper-1 has verbose_json. The others return the text alone. */
 function supportsSegments(model: string): boolean {
   return model === 'whisper-1';
 }
@@ -69,7 +69,7 @@ function supportsSegments(model: string): boolean {
 export function createOpenAITranscriptionProvider(
   opts: OpenAITranscriptionOptions = {},
 ): TranscriptionProvider {
-  const model = opts.model ?? process.env['LOOPRAG_TRANSCRIPTION_MODEL'] ?? 'whisper-1';
+  const model = opts.model ?? process.env['LOOPRAG_TRANSCRIPTION_MODEL'] ?? 'gpt-transcribe';
   const apiKey = opts.apiKey ?? process.env['OPENAI_API_KEY'] ?? '';
 
   // Eager validation (ADR D4 / Rule 8): no key AND no injected client → fail at construct.
@@ -136,7 +136,10 @@ export function createOpenAITranscriptionProvider(
           model,
           response_format: responseFormat,
         };
-        if (tOpts?.language !== undefined) body['language'] = tOpts.language;
+        if (tOpts?.language !== undefined) {
+          if (model === 'gpt-transcribe') body['languages'] = [tOpts.language];
+          else body['language'] = tOpts.language;
+        }
         // `signal` goes in RequestOptions (2nd arg), matching the SDK + the embedder
         // idiom (openai-embedder.ts) — so mid-flight cancellation actually aborts.
         raw = await openai.audio.transcriptions.create(

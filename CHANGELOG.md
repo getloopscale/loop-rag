@@ -22,9 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A workspace can keep the questions that its documents did not answer, and whether an answer helped: `GET /v1/questions/unanswered`, `GET /v1/questions/rated` and `POST /v1/answers/{id}/feedback`. It is off until an admin sets for how many days, in `PUT /v1/questions/settings`. (#377)
 - A document has an `owner_id` and a `verification`. `PUT /v1/documents/{id}/verification` says that a version is right until a date. Another text takes that away, and after the date the document is `review_due`. The state is also in the search and in each citation, and `GET /v1/documents` filters by `verification` and `owner_id`. (#373)
 - `GET /v1/wiki/pages/{id}/backlinks` lists the pages that link to a page, with the sentence of each link, and the pages that name it without one. (#356)
+- A citation has the text it quotes (`quote`), the `version` of the document, the place of the passage in the text of that version (`span`), and the page of a PDF (`page`, and `last_page` when it goes over to another one). A cited version of a wiki page stays in its history. Documents indexed before this release get the place when they are indexed again, and the page when the file is reprocessed or uploaded again. (#363)
 
 ### Changed
 
+- Audio and video are transcribed with `gpt-transcribe`. OpenAI shuts down `whisper-1`, the previous default, on February 26, 2027. The new model gives no start and end times, so `createAudioLoader` and `createVideoLoader` have no `segments` with it. The API never stored those times. `LOOPRAG_TRANSCRIPTION_MODEL` still picks another model. (#410)
 - **Breaking:** without a `baseURL`, the SDK and the MCP server call the LoopScale platform at `https://api.getloopscale.com/v1/rag`. They called `https://api.getloopscale.com/v1`, where the platform does not serve LoopRag. A LoopRag of your own needs its address in `baseURL`, as before. (#353)
 - **Breaking:** in the SDK, the types of a document and of a collection have the fields that the API sends. A document has `collection_id`, and no longer `collection`, `errors`, `size_bytes`, `page_count` or `chunk_count`, which never arrived. (#352)
 
@@ -34,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Tables and pictures of a file uploaded with `ingest_mode=hi_res` are indexed as `table` and `image`. They were indexed as plain text. (#363)
+- An answer that fails in the pipeline leaves the kind of the error in the log. (#363)
 - Renaming or moving a wiki page writes again the links that it breaks, each page in a new version that says why (`reason`). (#356)
 - The text of a question no longer goes to the log of the server with an error. (#377)
 - A cached answer is not served to a request with another `recency_bias` or `max_chunks_per_document`. (#375)

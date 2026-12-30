@@ -16,6 +16,6 @@ export async function extractConnectorSource(
   mimeType: string,
   name: string,
 ): Promise<SourceContent> {
-  const { text, ocrGap } = await readFileText(buf, mimeType, name);
-  return { text, mimeType, ...(ocrGap ? { ocr_gap: true } : {}) };
+  const { text, ocrGap, pageStarts } = await readFileText(buf, mimeType, name);
+  return { text, mimeType, ...(ocrGap ? { ocr_gap: true } : {}), ...(pageStarts === undefined ? {} : { page_starts: pageStarts }) };
 }
