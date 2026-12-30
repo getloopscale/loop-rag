@@ -108,7 +108,7 @@ function refusalMessage(raw: string | undefined): string {
  * boot that worked, which made the defect look random. It was not: the machine
  * had three Node versions installed through nvm and each boot picked one.
  *
- * `engines.node` already declared `>=22.19.0`. Nothing checked it. A floor declared and not
+ * `engines.node` already declared a floor. Nothing checked it. A floor declared and not
  * checked is a promise, not a guarantee, and the way it failed was the worst
  * possible one: a TypeError inside a dependency, without a word about the runtime
  * version, in a process that sometimes came up.
@@ -117,10 +117,14 @@ function refusalMessage(raw: string | undefined): string {
  * that NAMES the cause, in the same spirit as ADR 0008 (boot refuses without Postgres instead
  * of connecting to a phantom database).
  *
+ * The floor is now higher than undici needs: 22.23.4 is the first version of the line whose Brotli
+ * decoder cannot be made to run code by a crafted file (CVE-2026-111497), and this service opens
+ * the files of its customers.
+ *
  * No semver dependency: comparing three integers is one line, and the ladder of
  * parsimony says to stop at the rung that solves it.
  */
-export const NODE_VERSION_FLOOR = '22.19.0';
+export const NODE_VERSION_FLOOR = '22.23.4';
 
 function parseVersion(v: string): [number, number, number] {
   const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v.trim());
@@ -151,9 +155,8 @@ export function validateBootEnvironment(
   if (belowFloor(nodeVersion)) {
     throw new BootConfigError(
       `unsupported Node runtime: found ${nodeVersion}, this service requires >=${NODE_VERSION_FLOOR} ` +
-        `(package.json engines.node). undici constructs the global CacheStorage at import time and ` +
-        `calls webidl.util.markAsUncloneable, which does not exist below Node 22.18 — the failure ` +
-        `surfaces as an opaque TypeError inside undici, not as a version error. Refusing to boot.`,
+        `(package.json engines.node). Older versions have a flaw in their Brotli decoder that a crafted ` +
+        `file can use to run code (CVE-2026-111497), and below 22.18 undici fails at import. Refusing to boot.`,
       'process.version',
     );
   }

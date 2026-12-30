@@ -138,7 +138,7 @@ describe('validateBootEnvironment — persistent mode', () => {
 // 22.18.0, 22.20.0) and each boot picked one. `undici@8.7` builds the global `CacheStorage`
 // on import and calls an internal webidl API that only exists from 22.18 on.
 //
-// `package.json` declares `engines.node: ">=22.19.0"` at the root AND in packages/api. Nothing
+// `package.json` declares `engines.node: ">=22.23.4"` at the root AND in packages/api. Nothing
 // checked it. A floor declared and not checked is a promise, not a guarantee, and the
 // way it fails is the worst possible one: a TypeError inside a dependency, with
 // no mention of the runtime version, in a process that sometimes comes up.
@@ -161,14 +161,14 @@ describe('validateBootEnvironment: Node version floor (#120)', () => {
       // Without this the operator gets "unsupported Node" and goes looking for where, on which
       // machine, against which floor. All three pieces of information must be in the message.
       expect(msg).toContain('22.12.0');
-      expect(msg).toContain('22.19.0');
+      expect(msg).toContain('22.23.4');
       expect(msg.toLowerCase()).toContain('node');
     }
   });
 
   it('test_accepts_node_at_the_exact_floor_and_above', () => {
-    expect(validateBootEnvironment(OK, { nodeVersion: 'v22.19.0' }).mode).toBe('persistent');
-    expect(validateBootEnvironment(OK, { nodeVersion: 'v22.22.2' }).mode).toBe('persistent');
+    expect(validateBootEnvironment(OK, { nodeVersion: 'v22.23.4' }).mode).toBe('persistent');
+    expect(validateBootEnvironment(OK, { nodeVersion: 'v22.24.0' }).mode).toBe('persistent');
     expect(validateBootEnvironment(OK, { nodeVersion: 'v24.0.0' }).mode).toBe('persistent');
   });
 
