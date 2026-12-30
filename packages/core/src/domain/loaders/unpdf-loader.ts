@@ -1,6 +1,6 @@
 import { extractText, extractTextItems as unpdfExtractTextItems } from 'unpdf';
 
-import { createOcrLoader } from './ocr-loader.js';
+import { pictureReader } from './picture-reader.js';
 import { MAX_SCAN_CHARS, openPdfPictures, type PdfPictures } from './pdf-images.js';
 import { type PdfTextItem, readingText, stripRunningHeaders } from './pdf-layout.js';
 import { gridToMarkdown, reconstructTables } from './pdf-tables.js';
@@ -35,14 +35,6 @@ export interface UnpdfLoaderOptions {
 async function defaultExtractTextItems(input: Uint8Array): Promise<PdfTextItem[][]> {
   const { items } = await unpdfExtractTextItems(input);
   return items;
-}
-
-/** Default recognize: OCR a single image buffer via the M0 loader, joining its text. */
-async function defaultRecognize(image: Buffer): Promise<string> {
-  const ocr = createOcrLoader();
-  let text = '';
-  for await (const chunk of ocr.load(image)) text += chunk.text;
-  return text;
 }
 
 /** A PDF whose pictures cannot be opened still gives its text. */
@@ -81,14 +73,13 @@ async function openOrWarn(
  */
 export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buffer> {
   const openPictures = options.openPictures ?? openPdfPictures;
-  const recognize = options.recognize ?? defaultRecognize;
   const textOnly = options.textOnly ?? false;
   const readScans = options.readScans ?? false;
   const maxImages = Math.max(0, options.maxImages ?? 50);
   const extractTextItems = options.extractTextItems ?? defaultExtractTextItems;
 
   /** The text of a picture. One that cannot be read gives none, and does not fail the document. */
-  async function wordsOf(image: Buffer, sourceUri: string): Promise<string> {
+  async function wordsOf(recognize: (image: Buffer) => Promise<string>, image: Buffer, sourceUri: string): Promise<string> {
     try {
       return (await recognize(image)).trim();
     } catch (err) {
@@ -109,6 +100,7 @@ export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buff
         });
       }
       const sourceUri = opts?.sourceUri ?? 'memory://buffer';
+      const recognize = options.recognize ?? pictureReader(sourceUri);
       // ROADMAP-v3 M1 — coordinate-aware path: positioned items → strip running
       // headers/footers (cross-page) → per-page multi-column reading order → text.
       // D3: a coordinate-extraction failure falls back to plain `extractText`
@@ -185,7 +177,7 @@ export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buff
         const chars = pc.tables.reduce((sum, table) => sum + table.text.length, text.length);
         for (const image of (await imagesOf(i + 1, chars)).slice(0, picturesLeft)) {
           picturesLeft--;
-          const words = await wordsOf(image, sourceUri);
+          const words = await wordsOf(recognize, image, sourceUri);
           if (words.length === 0) continue;
           yield { text: words, meta: { sourceUri, chunkIndex, pageNumber: i + 1, contentType: 'image' } };
           chunkIndex++;

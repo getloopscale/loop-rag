@@ -15,7 +15,7 @@
  */
 
 import { createRowWriter, type PlacedCell } from './named-rows.js';
-import { createOcrLoader } from './ocr-loader.js';
+import { pictureReader } from './picture-reader.js';
 import { gridOf, gridToMarkdown, isEmittableTable, placedRows, rowOfNames, textOf, withGaps } from './office-table.js';
 import type { OfficeNodeLike, TableGrid } from './office-table.js';
 import { LoaderError } from './types.js';
@@ -52,14 +52,6 @@ export interface OfficeLoaderOptions {
 async function defaultParse(input: Buffer, withPictures: boolean): Promise<OfficeAstLike> {
   const op = await import('officeparser');
   return await op.parseOffice(input, { extractAttachments: withPictures });
-}
-
-/** Default recognize: OCR a single image buffer via the M0 loader, joining its text. */
-async function defaultRecognize(image: Buffer): Promise<string> {
-  const ocr = createOcrLoader();
-  let text = '';
-  for await (const chunk of ocr.load(image)) text += chunk.text;
-  return text;
 }
 
 // Leaf node types whose `.text` is the content (do NOT recurse — would double-count).
@@ -164,7 +156,6 @@ function* asText(lines: Iterable<string>): Generator<WalkItem> {
 
 export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffer> {
   const parse = opts.parse ?? defaultParse;
-  const recognize = opts.recognize ?? defaultRecognize;
   const textOnly = opts.textOnly ?? false;
   const maxTables = Math.max(0, opts.maxTables ?? 100);
   const maxImages = Math.max(0, opts.maxImages ?? 50);
@@ -182,6 +173,7 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
         );
       }
       const sourceUri = loadOpts?.sourceUri ?? 'memory://buffer';
+      const recognize = opts.recognize ?? pictureReader(sourceUri);
       let chunkIndex = 0;
       let tablesEmitted = 0;
       let textBuffer: string[] = [];

@@ -10,7 +10,7 @@ import type PgBoss from 'pg-boss';
 
 import type { TransactionSql } from '../store/documents-store.js';
 
-import { sendIngestJob, type IngestJobData, type SendIngestJobOptions } from './ingest-jobs.js';
+import { laneFor, sendIngestJob, WAITING_FILE, type IngestJobData, type SendIngestJobOptions } from './ingest-jobs.js';
 import { JOB_NAMES } from './queue.js';
 
 /** How long after its last sign a worker counts as dead. */
@@ -28,6 +28,8 @@ const DEFAULT_INTERVAL_MS = 15_000;
 const uuidOrNull = (expression: string): string =>
   `CASE WHEN pg_input_is_valid(${expression}, 'uuid') THEN (${expression})::uuid END`;
 
+const INGEST_QUEUES = `'${JOB_NAMES.INGEST_DOCUMENT}', '${JOB_NAMES.INGEST_SCAN}'`;
+
 /** The releases before 0.0.0-rc.103 wrote the id in `metadata` alone (#343). */
 const JOB_IDS = [uuidOrNull('d.ingest_job_id'), uuidOrNull(`d.metadata->>'job_id'`)];
 
@@ -38,7 +40,7 @@ const JOB_IDS = [uuidOrNull('d.ingest_job_id'), uuidOrNull(`d.metadata->>'job_id
 export const HAS_LIVE_JOB_SQL = `(${JOB_IDS.map(
   (jobId) => `EXISTS (
     SELECT 1 FROM pgboss.job j
-     WHERE j.name = '${JOB_NAMES.INGEST_DOCUMENT}' AND j.id = ${jobId}
+     WHERE j.name IN (${INGEST_QUEUES}) AND j.id = ${jobId}
        AND (j.state < 'active' OR (j.state = 'active' AND now() <
              CASE WHEN d.ingest_lease_until IS NULL THEN j.started_on + j.expire_in
                   ELSE greatest(d.ingest_lease_until, j.started_on + interval '${String(LEASE_SECONDS)} seconds') END)))`,
@@ -78,7 +80,13 @@ async function sendAgain(
   options: Omit<SendIngestJobOptions, 'db'>,
 ): Promise<void> {
   const db: TransactionSql = { executeSql: (text, values) => client.query<Record<string, unknown>>(text, values) };
-  const jobId = await sendIngestJob(queue, workspaceId, documentId, { ...options, db });
+  // The file may have been read before the job stopped.
+  const { rows } = await client.query<{ metadata: Record<string, unknown> }>(
+    `SELECT jsonb_build_object('${WAITING_FILE}', metadata->'${WAITING_FILE}') AS metadata FROM documents WHERE workspace_id = $1 AND id = $2`,
+    [workspaceId, documentId],
+  );
+  const lane = laneFor(rows[0]?.metadata ?? {}, options.lane);
+  const jobId = await sendIngestJob(queue, workspaceId, documentId, { ...options, lane, db });
   await client.query(
     `UPDATE documents SET status = 'pending', failure = NULL, updated_at = now(), ingest_job_id = $3,
             metadata = CASE WHEN metadata ? 'raw_content' THEN jsonb_set(metadata, '{job_id}', to_jsonb($3::text)) ELSE metadata - 'job_id' END
@@ -103,7 +111,7 @@ async function inTransaction<T>(pool: Pick<Pool, 'connect'>, work: (client: Pool
 }
 
 /** Failures of this service that pass by themselves: its limit of calls, its open circuit, its deadline. */
-const PASSING_ERRORS = new Set(['TokenBucketTimeoutError', 'BreakerOpenError', 'IngestStageDeadlineError']);
+const PASSING_ERRORS = new Set(['TokenBucketTimeoutError', 'BreakerOpenError', 'IngestStageDeadlineError', 'OriginalStorageError']);
 /** PostgreSQL: the connection broke, the server is starting or stopping, or a transaction has to run again. */
 const PASSING_SQL_STATE = /^(08|40|53|57P0)/;
 
@@ -164,7 +172,7 @@ export function recoverStuckDocuments(
     const { rows } = await client.query<{ id: string; workspace_id: string; job: IngestJobData | null }>(
       `SELECT d.id, d.workspace_id,
               (SELECT j.data FROM pgboss.job j
-                WHERE j.name = '${JOB_NAMES.INGEST_DOCUMENT}' AND j.id IN (${JOB_IDS.join(', ')})
+                WHERE j.name IN (${INGEST_QUEUES}) AND j.id IN (${JOB_IDS.join(', ')})
                 ORDER BY j.created_on DESC LIMIT 1) AS job
          FROM documents d
         WHERE d.status IN ('pending', 'processing') AND d.deleted_at IS NULL

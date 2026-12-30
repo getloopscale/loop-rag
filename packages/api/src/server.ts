@@ -33,6 +33,7 @@ import type PgBoss from 'pg-boss';
 import { createApp } from './server/app.js';
 import { warnWithoutFfmpeg } from './server/ingest/video-frames.js';
 import { createServiceMetrics, metricsPortFrom, serveMetrics } from './server/metrics/service-metrics.js';
+import { createWaitingFiles, type WaitingFiles } from './server/ingest/waiting-files.js';
 import { originalStorageFrom } from './server/originals/original-storage.js';
 import { createOriginals, type Originals } from './server/originals/originals.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
@@ -194,7 +195,7 @@ async function bootServer(): Promise<void> {
   // v9-M1: the readiness verdict follows the BOOT DECISION, not pool presence — an
   // operator who sets both the URI and the opt-in gets a real Pool AND a 503, and that
   // precedence is deliberate (ADR 0008 D5).
-  const opts: { pool?: Pool; rawPool?: Pool; queue?: PgBoss; originals?: Originals; ephemeral: boolean } = {
+  const opts: { pool?: Pool; rawPool?: Pool; queue?: PgBoss; originals?: Originals; waitingFiles?: WaitingFiles; ephemeral: boolean } = {
     ephemeral: bootEnv.mode === 'ephemeral',
   };
   if (pool !== undefined) opts.pool = pool;
@@ -202,7 +203,10 @@ async function bootServer(): Promise<void> {
   if (rawPool !== undefined) opts.rawPool = rawPool;
   if (queue !== undefined) opts.queue = queue;
   const originalStorage = originalStorageFrom(process.env);
-  if (pool !== undefined && originalStorage !== undefined) opts.originals = createOriginals(pool, originalStorage);
+  if (pool !== undefined) {
+    if (originalStorage !== undefined) opts.originals = createOriginals(pool, originalStorage);
+    opts.waitingFiles = createWaitingFiles(pool, originalStorage);
+  }
   const metricsPort = metricsPortFrom(process.env);
   // The queue has no row of a workspace, so the unscoped handle reads it.
   const metrics = metricsPort === undefined ? undefined : createServiceMetrics({ pool: rawPool, warn });

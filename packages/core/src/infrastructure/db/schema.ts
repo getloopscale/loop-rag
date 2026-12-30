@@ -402,6 +402,29 @@ export const original_files = pgTable(
   }),
 );
 
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
+
+/**
+ * The bytes of the files that wait for the worker to read them, when no storage is set (#540). They go
+ * with the row of the file, once the text is stored.
+ */
+export const waiting_file_contents = pgTable(
+  'waiting_file_contents',
+  {
+    workspace_id: text('workspace_id').notNull(),
+    id: text('id').notNull(),
+    bytes: bytea('bytes').notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.workspace_id, table.id] }),
+    fileFk: foreignKey({
+      name: 'waiting_file_contents_file_fk',
+      columns: [table.workspace_id, table.id],
+      foreignColumns: [original_files.workspace_id, original_files.id],
+    }).onDelete('cascade'),
+  }),
+);
+
 /**
  * What each workspace stores, and its limits (#424). Triggers of the migration keep `documents` and
  * `stored_bytes` in step with every write, whoever makes it. A null limit stands for the one of the

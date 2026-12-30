@@ -14,7 +14,7 @@
 import type PgBoss from 'pg-boss';
 
 import { isForeignKeyViolation, isUniqueViolation } from '../persistence/pg-errors.js';
-import { sendIngestJob, type IngestLane } from '../queue/ingest-jobs.js';
+import { laneFor, sendIngestJob, type IngestLane } from '../queue/ingest-jobs.js';
 import { createJsonLogger } from '../shared/logger.js';
 import {
   CollectionNotFoundError,
@@ -69,7 +69,7 @@ export async function enqueueIngestJob(
   doc: Pick<Document, 'id' | 'version' | 'metadata'>,
   lane: IngestLane,
 ): Promise<void> {
-  const jobId = await sendIngestJob(queue, workspaceId, doc.id, { lane });
+  const jobId = await sendIngestJob(queue, workspaceId, doc.id, { lane: laneFor(doc.metadata, lane) });
   if (jobId !== null) {
     const observed = doc.metadata['job_id'];
     await repository.updateIfUnchanged(
@@ -167,7 +167,10 @@ export async function resolveIngest(
       workspaceId,
       input,
       queue === undefined ? undefined : (documentId, db) => 
-        sendIngestJob(queue, workspaceId, documentId, { db, lane: input.source_type === 'wiki' ? 'edit' : 'import' }),
+        sendIngestJob(queue, workspaceId, documentId, {
+          db,
+          lane: laneFor(input.metadata ?? {}, input.source_type === 'wiki' ? 'edit' : 'import'),
+        }),
     );
     if (deps.afterCreate !== undefined) await deps.afterCreate(created.id);
     return { kind: 'created', document: created };

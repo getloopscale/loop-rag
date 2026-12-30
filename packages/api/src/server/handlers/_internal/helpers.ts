@@ -16,7 +16,7 @@ import type { ZodType } from 'zod';
 import { isCancellable, type DocumentStatus } from '../../ingest/ingest-state-machine.js';
 import { enqueueIngestJob } from '../../ingest/resolve-ingest.js';
 import { getPrincipal } from '../../middleware/auth.js';
-import { JOB_NAMES } from '../../queue/queue.js';
+import { laneFor, queueNameOf, WAITING_FILE } from '../../queue/ingest-jobs.js';
 import { isInfraRetrieverError } from '../../shared/handler-errors.js';
 import type { DocumentsRepository } from '../../store/documents-store.js';
 
@@ -107,7 +107,7 @@ export async function tryCancelActiveJob(
   const jobId = typeof metadata['job_id'] === 'string' ? metadata['job_id'] : undefined;
   if (jobId === undefined) return;
   try {
-    await queue.cancel(JOB_NAMES.INGEST_DOCUMENT, jobId);
+    await queue.cancel(queueNameOf(laneFor(metadata, 'import')), jobId);
   } catch {
     // best-effort — the stale job fences itself out (worker #74); the fresh
     // job the caller enqueues owns the doc.
@@ -271,6 +271,7 @@ export function reingestMetadata(
   // (the /file path re-detects + re-sets after this; raw/url correctly leave it absent).
   delete next['ocr_gap'];
   delete next['page_starts'];
+  delete next[WAITING_FILE];
   return next;
 }
 

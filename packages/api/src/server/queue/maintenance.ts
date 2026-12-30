@@ -16,7 +16,7 @@ const MINUTE = 60 * 1000;
 
 export function startMaintenance(options: {
   readonly pool: Pool;
-  readonly originalStorage: OriginalStorage | undefined;
+  readonly originalStorage: OriginalStorage;
   /** Absent when this worker does not run the connectors. */
   readonly connectorQueue: Pick<PgBoss, 'send'> | undefined;
   readonly info: (message: string) => void;
@@ -41,12 +41,8 @@ export function startMaintenance(options: {
     start('questions', 60 * MINUTE, (stopped) => purgeAskedQuestions(pool, stopped), 'questions removed'),
     start('document texts', 60 * MINUTE, (stopped) => moveDocumentTexts(pool, stopped), 'documents moved out of metadata'),
     start('vector index', 10 * MINUTE, (stopped) => indexLargeWorkspaces(pool, { stopped }), 'passages added'),
+    start('original files', 10 * MINUTE, (stopped) => sweepOriginals(pool, originalStorage, stopped), 'left over files removed'),
   ];
-  if (originalStorage !== undefined) {
-    tasks.push(
-      start('original files', 10 * MINUTE, (stopped) => sweepOriginals(pool, originalStorage, stopped), 'left over files removed'),
-    );
-  }
   if (connectorQueue !== undefined) {
     tasks.push(start('connectors', MINUTE, (stopped) => sendDueSyncs(pool, connectorQueue, stopped), 'syncs sent'));
   }

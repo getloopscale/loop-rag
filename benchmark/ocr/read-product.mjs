@@ -5,9 +5,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { readWithTesseract } from '../../packages/core/src/domain/loaders/ocr-loader.ts';
 import { textOfLines } from '../../packages/core/src/domain/loaders/picture-text.ts';
 import { createEngine } from '../../packages/core/src/domain/loaders/ppocr-engine.ts';
+import { startTesseract } from '../../packages/core/src/domain/loaders/tesseract-engine.ts';
 
 const [name, folder, part, parts] = process.argv.slice(2);
 const [, finds, reads] = name.split('-');
@@ -15,8 +15,12 @@ const engine = name === 'product' ? undefined : await createEngine(process.env.L
 
 async function read(picture) {
   if (engine === undefined) {
-    const { text, confidence } = await readWithTesseract(picture);
-    return { text, confidence: confidence / 100 };
+    const tesseract = await startTesseract();
+    try {
+      return await tesseract.read(picture);
+    } finally {
+      await tesseract.stop();
+    }
   }
   const lines = await engine.read(picture);
   const letters = lines.reduce((sum, line) => sum + line.text.length, 0);

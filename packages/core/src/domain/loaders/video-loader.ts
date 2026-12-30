@@ -21,7 +21,7 @@ import { createFfmpegFrameSampler } from '../frame-sampling/index.js';
 import { createOpenAITranscriptionProvider, TranscriptionError } from '../transcription/index.js';
 import type { TranscriptSegment } from '../transcription/index.js';
 
-import { createOcrLoader } from './ocr-loader.js';
+import { pictureReader } from './picture-reader.js';
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
 
 export interface VideoLoaderOptions {
@@ -40,14 +40,6 @@ export interface VideoLoaderOptions {
   mimeType?: string;
 }
 
-/** Default recognize: run the M0 OCR loader over a single frame and join its text. */
-async function ocrFrame(frame: Buffer): Promise<string> {
-  const ocr = createOcrLoader();
-  let text = '';
-  for await (const chunk of ocr.load(frame)) text += chunk.text;
-  return text;
-}
-
 export function createVideoLoader(opts: VideoLoaderOptions = {}): Loader<Buffer> {
   const mode: VideoMode = opts.mode ?? 'audio_video';
   const transcribe =
@@ -58,7 +50,6 @@ export function createVideoLoader(opts: VideoLoaderOptions = {}): Loader<Buffer>
         ...(opts.mimeType !== undefined ? { mimeType: opts.mimeType } : {}),
       }).transcribe(input));
   const sample = opts.sample ?? ((input: Buffer) => createFfmpegFrameSampler().sample(input, { maxFrames: opts.maxFrames ?? 8 }));
-  const recognize = opts.recognize ?? ocrFrame;
 
   const wantAudio = mode === 'audio_only' || mode === 'audio_video';
   const wantVisual = mode === 'video_only' || mode === 'audio_video';
@@ -66,6 +57,7 @@ export function createVideoLoader(opts: VideoLoaderOptions = {}): Loader<Buffer>
   return {
     async *load(input: Buffer, loadOpts?: LoadOptions): AsyncIterable<LoadedChunk> {
       const sourceUri = loadOpts?.sourceUri ?? 'memory://buffer';
+      const recognize = opts.recognize ?? pictureReader(sourceUri);
       let emitted = 0;
       let chunkIndex = 0;
       // Before the transcript, which is a paid call: without ffmpeg the video fails, and the transcript

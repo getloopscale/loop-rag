@@ -103,6 +103,8 @@ export interface UpdateDocumentInput {
   readonly job_id?: string;
   /** Set when the write replaces the content: `version` goes up by one. */
   readonly bump_version?: boolean;
+  /** Of the text, when the write changes it. */
+  readonly size_bytes?: number;
   /** Who wrote the text of a new version. Recorded in the history of a wiki page. */
   readonly author?: Author;
   /** The file the text of a new version came from. A new text without it lets go of the file. */

@@ -309,13 +309,20 @@ export async function openPdfPictures(input: Buffer): Promise<PdfPictures> {
 
 /**
  * The scanned pages of a PDF: next to no text, and a picture over most of the page. `charsOf` gives
- * how much text a page has.
+ * how much text a page has. It stops at `most` pages.
  */
-export async function scannedPages(input: Buffer, charsOf: (page: number) => number): Promise<number[]> {
+export async function scannedPages(
+  input: Buffer,
+  charsOf: (page: number) => number,
+  most = Number.POSITIVE_INFINITY,
+): Promise<number[]> {
   const pages = Array.from({ length: await pdfPageCount(input) }, (_, n) => n + 1).filter((page) => charsOf(page) < MAX_SCAN_CHARS);
   if (pages.length === 0) return [];
   const pictures = await openPdfPictures(input);
   const scanned: number[] = [];
-  for (const page of pages) if (await pictures.isCovered(page)) scanned.push(page);
+  for (const page of pages) {
+    if (scanned.length >= most) break;
+    if (await pictures.isCovered(page)) scanned.push(page);
+  }
   return scanned;
 }
