@@ -8,7 +8,7 @@
  * body text). Borderless / merged-cell financial tables are the known ceiling — those
  * escalate to the opt-in docling tier-2 (measured via the M0 harness).
  */
-import type { PdfTextItem } from './pdf-layout.js';
+import { LEADER, type PdfTextItem } from './pdf-layout.js';
 
 const DEFAULT_MIN_ROWS = 3;
 const ROW_TOL_FACTOR = 0.6; // same-row if |Δy| ≤ ROW_TOL_FACTOR × median item height
@@ -39,6 +39,41 @@ export function gridToMarkdown(rows: readonly string[][]): string {
   return [line(rows[0]!), sep, ...rows.slice(1).map(line)].join('\n');
 }
 
+/** What a table has at one place: its text, and the items it is made of. Its place is that of the text. */
+interface Cell extends PdfTextItem {
+  readonly parts: readonly PdfTextItem[];
+}
+
+const CURRENCY = /^(?:[A-Z]{0,2}\$|[€£¥])$/u;
+const SIGN_AFTER = /^[%)]+$/u;
+
+/**
+ * The cells of a row. A blank item and a row of dots are not cells, and a sign that stands apart from its
+ * figure is a part of it. Counted, they would keep the first row of figures, `$ 1,204`, out of the table.
+ */
+function cellsOf(row: readonly PdfTextItem[]): Cell[] {
+  const cells: Cell[] = [];
+  let currency: PdfTextItem | undefined;
+  for (const item of row) {
+    const str = item.str.replace(LEADER, ' ').trim();
+    const last = cells.at(-1);
+    if (str === '') continue;
+    if (currency !== undefined && /^[(-]?[\d—–-]/u.test(str)) {
+      cells.push({ ...item, str: `${currency.str.trim()}${str}`, parts: [currency, item] });
+      currency = undefined;
+      continue;
+    }
+    if (currency !== undefined) cells.push({ ...currency, parts: [currency] });
+    currency = undefined;
+    if (CURRENCY.test(str)) currency = item;
+    else if (last !== undefined && SIGN_AFTER.test(str) && /\d$/u.test(last.str)) {
+      cells[cells.length - 1] = { ...last, str: last.str + str, width: item.x + item.width - last.x, parts: [...last.parts, item] };
+    } else cells.push({ ...item, str, parts: [item] });
+  }
+  if (currency !== undefined) cells.push({ ...currency, parts: [currency] });
+  return cells;
+}
+
 /** Cluster items into rows by y-alignment (top→bottom); each row sorted left→right. */
 export function groupIntoRows(items: readonly PdfTextItem[]): PdfTextItem[][] {
   if (items.length === 0) return [];
@@ -67,7 +102,7 @@ export function groupIntoRows(items: readonly PdfTextItem[]): PdfTextItem[][] {
 }
 
 /** True if every column's left edges are aligned within tolerance across the run. */
-function columnsAlign(run: readonly PdfTextItem[][]): boolean {
+function columnsAlign(run: readonly Cell[][]): boolean {
   if (run.length < 2) return true;
   const cols = run[0]!.length;
   for (let k = 0; k < cols; k++) {
@@ -83,7 +118,7 @@ function columnsAlign(run: readonly PdfTextItem[][]): boolean {
  * ≥2-column shape check — our upstream is raw positioned text, so we must discard the glyph column
  * ourselves (a bullet list `["•"," ","text"]` collapses to a single real column → not a table).
  */
-function realColumnIndices(run: readonly PdfTextItem[][]): number[] {
+function realColumnIndices(run: readonly Cell[][]): number[] {
   const cols = run[0]!.length;
   const real: number[] = [];
   for (let k = 0; k < cols; k++) {
@@ -108,7 +143,7 @@ function medianCellLen(cells: readonly string[]): number {
  * prose (e.g. "Risk | Mitigation") is content-indistinguishable from 2-column prose and is rejected;
  * such truly-ambiguous tables are the docling opt-in escalation's job (zero impact on the real corpus).
  */
-function isAllLongText(run: readonly PdfTextItem[][], realCols: readonly number[]): boolean {
+function isAllLongText(run: readonly Cell[][], realCols: readonly number[]): boolean {
   return realCols.every((k) => medianCellLen(run.map((r) => r[k]!.str)) >= LONG_TEXT_MEDIAN_CHARS);
 }
 
@@ -117,8 +152,79 @@ function isAllLongText(run: readonly PdfTextItem[][], realCols: readonly number[
  * constant carries no information (decoration / a marker glyph that escaped MARKER_RE) → reject.
  * Defense-in-depth backstop to Guard A.
  */
-function hasVaryingColumn(run: readonly PdfTextItem[][], realCols: readonly number[]): boolean {
+function hasVaryingColumn(run: readonly Cell[][], realCols: readonly number[]): boolean {
   return realCols.some((k) => new Set(run.map((r) => r[k]!.str.trim())).size >= 2);
+}
+
+/** The names of the columns are at most this many rows above the figures, and this many heights of a line. */
+const NAME_ROWS = 4;
+const NAME_GAP = 3;
+/** Names in two rows, `Fiscal` over `2004`, are read as one. */
+const NAME_LINES = 2;
+const NAME_CHARS = 40;
+
+const FIGURE = /^[($€£\s-]*\d[\d.,\s]*[)%]*$/u;
+const YEAR = /^(?:19|20)\d\d$/u;
+const isFigure = (text: string): boolean => FIGURE.test(text) && !YEAR.test(text.trim());
+
+/**
+ * The text of each column when every item of `row` is over a column of its own, and no text when one is
+ * not. A name is centered or ends where the figures end, so what counts is how much the two overlap.
+ */
+function namesOver(row: readonly Cell[], columns: readonly (readonly [left: number, right: number])[]): string[] | undefined {
+  const names = columns.map(() => '');
+  if (row.length < 2) return undefined;
+  for (const { x, width, str } of row) {
+    const shared = columns.map(([left, right]) => Math.min(right, x + width) - Math.max(left, x));
+    const most = Math.max(...shared);
+    const column = shared.indexOf(most);
+    if (most <= 0 || names[column] !== '' || str.length > NAME_CHARS || isFigure(str)) return undefined;
+    names[column] = str;
+  }
+  return names;
+}
+
+/**
+ * The names of the columns of a table that starts with figures. Nothing is over its labels, so that row
+ * has fewer cells and is not a part of the run. Without it, nobody can tell the year of a figure.
+ */
+function namesAbove(
+  above: readonly Cell[][],
+  run: readonly Cell[][],
+  realCols: readonly number[],
+): { names: string[]; items: PdfTextItem[] } | undefined {
+  if (!realCols.slice(1).some((k) => isFigure(run[0]![k]!.str))) return undefined;
+  const columns = realCols.map((k) => {
+    const items = run.flatMap((row) => row[k]!.parts);
+    return [Math.min(...items.map((item) => item.x)), Math.max(...items.map((item) => item.x + item.width))] as const;
+  });
+  const found: { names: string[]; row: Cell[] }[] = [];
+  let below = run[0]![0]!;
+  for (const row of above.slice(-NAME_ROWS).reverse()) {
+    if (row[0]!.y - below.y > NAME_GAP * below.height) break;
+    below = row[0]!;
+    const names = namesOver(row, columns);
+    if (names !== undefined) found.unshift({ names, row });
+    else if (found.length > 0 || row.length > 1) break;
+    if (found.length === NAME_LINES) break;
+  }
+  if (found.length === 0) return undefined;
+  return {
+    names: columns.map((_, k) => found.map(({ names }) => names[k]).filter((name) => name !== '').join(' ')),
+    items: found.flatMap(({ row }) => row.flatMap((cell) => cell.parts)),
+  };
+}
+
+/** Prose has lines of this many characters or more. Most of them fill the column, and some continue a sentence. */
+const PROSE_CHARS = 25;
+const FULL_LINE = 0.85;
+
+/** Text that runs beside a table is not a column of it. The labels of a table have different lengths. */
+function isProse(cells: readonly Cell[]): boolean {
+  const widest = Math.max(...cells.map((cell) => cell.width));
+  const full = cells.filter((cell) => cell.width >= FULL_LINE * widest).length;
+  const continues = cells.filter((cell) => /^\p{Ll}+[ ,]/u.test(cell.str)).length;
+  return medianCellLen(cells.map((cell) => cell.str)) >= PROSE_CHARS && full * 3 >= cells.length * 2 && continues * 3 >= cells.length;
 }
 
 /** Detect aligned grids among the items and return them as reconstructed tables. */
@@ -127,10 +233,11 @@ export function reconstructTables(
   opts?: { minRows?: number },
 ): ReconstructedTable[] {
   const minRows = opts?.minRows ?? DEFAULT_MIN_ROWS;
-  const rows = groupIntoRows(items);
+  const rows = groupIntoRows(items).map(cellsOf).filter((row) => row.length > 0);
   const tables: ReconstructedTable[] = [];
 
   let i = 0;
+  let free = 0; // the first row that no table has
   while (i < rows.length) {
     const cellCount = rows[i]!.length;
     if (cellCount < 2) {
@@ -146,7 +253,10 @@ export function reconstructTables(
     // Guard A (#91): strip marker/whitespace columns; a genuine table needs ≥ 2 DATA columns.
     // Guard B (#91): reject if EVERY surviving column is long-text prose (median ≥ threshold).
     // A rejected run pushes nothing → its items stay in the text stream (non-destructive, ADR-2).
-    const realCols = realColumnIndices(run);
+    const dataCols = realColumnIndices(run);
+    const prose = dataCols.filter((k) => isProse(run.map((r) => r[k]!)));
+    const realCols = dataCols.filter((k) => !prose.includes(k));
+    const taken = run.flatMap((r) => r.filter((_, k) => !prose.includes(k)).flatMap((cell) => cell.parts));
     if (
       run.length >= minRows &&
       realCols.length >= 2 &&
@@ -154,8 +264,14 @@ export function reconstructTables(
       hasVaryingColumn(run, realCols)
     ) {
       const grid = run.map((r) => realCols.map((k) => r[k]!.str));
-      tables.push({ rows: grid, items: run.flat() });
+      const named = namesAbove(rows.slice(free, i), run, realCols);
+      tables.push(
+        named === undefined
+          ? { rows: grid, items: taken }
+          : { rows: [named.names, ...grid], items: [...named.items, ...taken] },
+      );
       i = j;
+      free = j;
     } else {
       i += 1;
     }

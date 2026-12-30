@@ -33,14 +33,14 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
   it('bare value uses implicit $eq with parameterized key + value (EC-2)', () => {
     const b = freshBuilder();
     const r = composeFilter({ dept: 'sales' }, b);
-    expect(r.where).toBe('c.metadata->>$1::text = $2::text');
+    expect(r.where).toBe('(d.metadata || c.metadata)->>$1::text = $2::text');
     expect(b.getParams()).toEqual(['dept', 'sales']);
   });
 
   it('$eq is equivalent to bare value', () => {
     const b = freshBuilder();
     const r = composeFilter({ dept: { $eq: 'sales' } }, b);
-    expect(r.where).toBe('c.metadata->>$1::text = $2::text');
+    expect(r.where).toBe('(d.metadata || c.metadata)->>$1::text = $2::text');
     expect(b.getParams()).toEqual(['dept', 'sales']);
   });
 
@@ -118,7 +118,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     const b = freshBuilder();
     const r = composeFilter({ dept: { $ne: 'mkt' } }, b);
     expect(r.where).toBe(
-      '(c.metadata->>$1::text IS NULL OR NOT (c.metadata->>$1::text = $2::text))',
+      '((d.metadata || c.metadata)->>$1::text IS NULL OR NOT ((d.metadata || c.metadata)->>$1::text = $2::text))',
     );
     expect(b.getParams()).toEqual(['dept', 'mkt']);
   });
@@ -131,7 +131,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     const b = freshBuilder();
     const r = composeFilter({ score: { $gt: 0.5 } }, b);
     expect(r.where).toBe(
-      "(jsonb_typeof(c.metadata->$1::text) = 'number' AND (c.metadata->>$1::text)::numeric > $2::numeric)",
+      "(jsonb_typeof((d.metadata || c.metadata)->$1::text) = 'number' AND ((d.metadata || c.metadata)->>$1::text)::numeric > $2::numeric)",
     );
     expect(b.getParams()).toEqual(['score', 0.5]);
   });
@@ -141,7 +141,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     expect(composeFilter({ score: { $lt: 1 } }, freshBuilder()).where).toContain('<');
     expect(composeFilter({ score: { $lte: 1 } }, freshBuilder()).where).toContain('<=');
     expect(composeFilter({ score: { $gte: 1 } }, freshBuilder()).where).toContain(
-      "jsonb_typeof(c.metadata->$1::text) = 'number'",
+      "jsonb_typeof((d.metadata || c.metadata)->$1::text) = 'number'",
     );
   });
 
@@ -154,7 +154,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
   it('$in emits parameterized ANY array', () => {
     const b = freshBuilder();
     const r = composeFilter({ tier: { $in: ['gold', 'plat'] } }, b);
-    expect(r.where).toBe('c.metadata->>$1::text = ANY($2::text[])');
+    expect(r.where).toBe('(d.metadata || c.metadata)->>$1::text = ANY($2::text[])');
     expect(b.getParams()).toEqual(['tier', ['gold', 'plat']]);
   });
 
@@ -162,7 +162,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     const b = freshBuilder();
     const r = composeFilter({ tier: { $nin: ['gold'] } }, b);
     expect(r.where).toBe(
-      '(c.metadata->>$1::text IS NULL OR NOT (c.metadata->>$1::text = ANY($2::text[])))',
+      '((d.metadata || c.metadata)->>$1::text IS NULL OR NOT ((d.metadata || c.metadata)->>$1::text = ANY($2::text[])))',
     );
     expect(b.getParams()).toEqual(['tier', ['gold']]);
   });
@@ -193,7 +193,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     const b = freshBuilder();
     const r = composeFilter({ $and: [{ a: 1 }, { b: 2 }] }, b);
     expect(r.where).toBe(
-      '(c.metadata->>$1::text = $2::text AND c.metadata->>$3::text = $4::text)',
+      '((d.metadata || c.metadata)->>$1::text = $2::text AND (d.metadata || c.metadata)->>$3::text = $4::text)',
     );
     expect(b.getParams()).toEqual(['a', 1, 'b', 2]);
   });
@@ -202,7 +202,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     const b = freshBuilder();
     const r = composeFilter({ $or: [{ a: 1 }, { b: 2 }] }, b);
     expect(r.where).toBe(
-      '(c.metadata->>$1::text = $2::text OR c.metadata->>$3::text = $4::text)',
+      '((d.metadata || c.metadata)->>$1::text = $2::text OR (d.metadata || c.metadata)->>$3::text = $4::text)',
     );
     expect(b.getParams()).toEqual(['a', 1, 'b', 2]);
   });
@@ -214,7 +214,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
       b,
     );
     expect(r.where).toBe(
-      '(c.metadata->>$1::text = $2::text AND (c.metadata->>$3::text = $4::text OR c.metadata->>$5::text = $6::text))',
+      '((d.metadata || c.metadata)->>$1::text = $2::text AND ((d.metadata || c.metadata)->>$3::text = $4::text OR (d.metadata || c.metadata)->>$5::text = $6::text))',
     );
     expect(b.getParams()).toEqual(['a', 1, 'b', 2, 'c', 3]);
   });
@@ -225,14 +225,14 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     const b = freshBuilder();
     b.bind('preBoundVec'); // $1 — simulates vector-retriever's pgvectorToSql
     const r = composeFilter({ a: 1 }, b);
-    expect(r.where).toBe('c.metadata->>$2::text = $3::text');
+    expect(r.where).toBe('(d.metadata || c.metadata)->>$2::text = $3::text');
     expect(b.getParams()).toEqual(['preBoundVec', 'a', 1]);
   });
 
   it('EC-2: value with single-quote is parameterized (no SQL escape)', () => {
     const b = freshBuilder();
     const r = composeFilter({ dept: "'; DROP TABLE chunks --" }, b);
-    expect(r.where).toBe('c.metadata->>$1::text = $2::text');
+    expect(r.where).toBe('(d.metadata || c.metadata)->>$1::text = $2::text');
     expect(b.getParams()).toEqual(['dept', "'; DROP TABLE chunks --"]);
   });
 
@@ -241,7 +241,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     const b = freshBuilder();
     const r = composeFilter({ [malicious]: 'x' }, b);
     // The key NEVER appears in the SQL string — only as a parameter value.
-    expect(r.where).toBe('c.metadata->>$1::text = $2::text');
+    expect(r.where).toBe('(d.metadata || c.metadata)->>$1::text = $2::text');
     expect(b.getParams()[0]).toBe(malicious);
     expect(b.getParams()[1]).toBe('x');
   });
@@ -249,7 +249,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
   it("EC-2: key with O'Reilly-style quote compiles + parameterizes", () => {
     const b = freshBuilder();
     const r = composeFilter({ "O'Reilly": 'x' }, b);
-    expect(r.where).toBe('c.metadata->>$1::text = $2::text');
+    expect(r.where).toBe('(d.metadata || c.metadata)->>$1::text = $2::text');
     expect(b.getParams()).toEqual(["O'Reilly", 'x']);
   });
 
@@ -306,7 +306,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
       const b = freshBuilder();
       b.bind('vec'); // $1
       const r = composeFilter({ dept: 'sales' }, b);
-      expect(r.where).toBe('c.metadata->>$2::text = $3::text');
+      expect(r.where).toBe('(d.metadata || c.metadata)->>$2::text = $3::text');
       expect(b.getParams()).toEqual(['vec', 'dept', 'sales']);
     });
 
@@ -315,7 +315,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
       b.bind('vec'); // $1
       const r = composeFilter({ $and: [{ a: 1 }, { b: 2 }] }, b);
       expect(r.where).toBe(
-        '(c.metadata->>$2::text = $3::text AND c.metadata->>$4::text = $5::text)',
+        '((d.metadata || c.metadata)->>$2::text = $3::text AND (d.metadata || c.metadata)->>$4::text = $5::text)',
       );
       expect(b.getParams()).toEqual(['vec', 'a', 1, 'b', 2]);
     });

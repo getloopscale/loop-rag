@@ -274,3 +274,97 @@ describe('reconstructTables — FP corpus regression (real probe samples) [#91 T
     expect(tables[0]!.rows[0]).toEqual(['than four', 'SSN']); // only the 2 surviving data columns
   });
 });
+
+describe('the names of the columns above a table', () => {
+  /** Figures end at the same place, and a year is over them. The labels start at the left. */
+  const at = (str: string, right: number, y: number): PdfTextItem => ({
+    str, x: right - 5 * str.length, y, width: 5 * str.length, height: 10, hasEOL: false,
+  });
+  const label = (str: string, y: number): PdfTextItem => ({ str, x: 40, y, width: 5 * str.length, height: 10, hasEOL: false });
+  const figures = [
+    [label('Cost of sales', 640), at('1,204', 300, 640), at('1,117', 380, 640), at('990', 460, 640)],
+    [label('Gross profit', 625), at('804', 300, 625), at('717', 380, 625), at('690', 460, 625)],
+    [label('Net income', 610), at('204', 300, 610), at('117', 380, 610), at('90', 460, 610)],
+  ].flat();
+  const years = [at('2004', 300, 660), at('2003', 380, 660), at('2002', 460, 660)];
+
+  it('takes the row of years, which has no cell over the labels', () => {
+    const [table, ...others] = reconstructTables([...years, ...figures]);
+    expect(others).toEqual([]);
+    expect(table!.rows.slice(0, 2)).toEqual([
+      ['', '2004', '2003', '2002'],
+      ['Cost of sales', '1,204', '1,117', '990'],
+    ]);
+    expect(table!.items).toHaveLength(years.length + figures.length);
+  });
+
+  it('joins two rows of names, and passes over a line that is only a group of rows', () => {
+    const above = [at('Fiscal', 300, 672), at('Fiscal', 380, 672), at('Fiscal', 460, 672)];
+    const group = label('Continuing operations:', 650);
+    const [table] = reconstructTables([...above, ...years, group, ...figures]);
+    expect(table!.rows[0]).toEqual(['', 'Fiscal 2004', 'Fiscal 2003', 'Fiscal 2002']);
+    expect(table!.items).not.toContain(group);
+  });
+
+  it.each([
+    ['a row of figures', [at('77', 300, 660), at('66', 380, 660), at('55', 460, 660)]],
+    ['a sentence', [label('The table that follows has the results of the company in millions.', 660)]],
+    ['words over no column', [at('left', 120, 660), at('right', 700, 660)]],
+    ['a row too far above', years.map((item) => ({ ...item, y: 760 }))],
+  ])('does not take %s', (_what, above) => {
+    expect(reconstructTables([...above, ...figures])[0]!.rows[0]).toEqual(['Cost of sales', '1,204', '1,117', '990']);
+  });
+
+  it('keeps the first row of figures when a blank item starts it', () => {
+    const blank = { ...label('', 640), str: ' ' };
+    const [table] = reconstructTables([...years, blank, ...figures]);
+    expect(table!.rows.slice(0, 2)).toEqual([
+      ['', '2004', '2003', '2002'],
+      ['Cost of sales', '1,204', '1,117', '990'],
+    ]);
+  });
+
+  it('keeps a row whose currency and percent signs are items of their own', () => {
+    const signs = [at('$', 262, 640), at('$', 342, 640), at('$', 422, 640), at('%', 466, 610)];
+    const [table] = reconstructTables([...years, ...signs, ...figures]);
+    expect(table!.rows).toEqual([
+      ['', '2004', '2003', '2002'],
+      ['Cost of sales', '$1,204', '$1,117', '$990'],
+      ['Gross profit', '804', '717', '690'],
+      ['Net income', '204', '117', '90%'],
+    ]);
+    expect(table!.items).toEqual(expect.arrayContaining(signs));
+  });
+
+  it('takes a year that is centered over the sign and its figure', () => {
+    const centered = years.map((item) => ({ ...item, x: item.x - 25 }));
+    const signs = [at('$', 235, 640), at('$', 315, 640), at('$', 395, 640)];
+    expect(reconstructTables([...centered, ...signs, ...figures])[0]!.rows[0]).toEqual(['', '2004', '2003', '2002']);
+  });
+
+  it('leaves the text that runs beside a table in the text', () => {
+    const lines = ['the baselines were tuned for every data set', 'and the results of the paper do not hold on', 'any of them, which the figures show as well'];
+    const prose = lines.map((line, i) => label(line, 640 - 15 * i));
+    const beside = [
+      ['TopPopular', '0.54', '0.41'], ['UserKNN', '0.35', '0.22'], ['ItemKNN', '0.61', '0.48'],
+    ].flatMap(([name, ...rest], i) => [
+      { ...label(name!, 640 - 15 * i), x: 330 },
+      ...rest.map((figure, k) => at(figure, 460 + 60 * k, 640 - 15 * i)),
+    ]);
+    const [table] = reconstructTables([...prose, ...beside]);
+    expect(table!.rows[0]).toEqual(['TopPopular', '0.54', '0.41']);
+    expect(table!.items).toHaveLength(beside.length);
+  });
+
+  it('drops the dots that lead from a label to its figure', () => {
+    const dotted = figures.map((item) => (item.x === 40 ? { ...item, str: `${item.str} . . . . . . . . .` } : item));
+    expect(reconstructTables(dotted)[0]!.rows.map(([name]) => name)).toEqual(['Cost of sales', 'Gross profit', 'Net income']);
+  });
+
+  it('leaves a table that already has names as it is', () => {
+    const names = [label('Item', 655), at('First', 300, 655), at('Second', 380, 655), at('Third', 460, 655)];
+    expect(reconstructTables([...years.map((item) => ({ ...item, y: 675 })), ...names, ...figures])[0]!.rows[0]).toEqual([
+      'Item', 'First', 'Second', 'Third',
+    ]);
+  });
+});

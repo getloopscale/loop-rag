@@ -4,7 +4,7 @@
 #   OPENAI_API_KEY=... benchmark/run.sh <system> <questions> <dollars> <output folder> [rounds] [per kind]
 #
 # <questions> is tuning, held_out, proof, enterprise, or a set of external.py: wixqa, vidore and their -pilot,
-# or practice, practice-pilot, practice-check and practice-search (practice.py), to improve LoopRag with: their report has the stages of stages.py.
+# or one of the parts of practice.py, to improve LoopRag with: their report has the stages of stages.py.
 # Needs Docker and uv. The system reaches the models only through the proxy, which holds the key
 # and stops at the given number of dollars. JUDGE=yes judges the answers with RAGAS, NOISE_QUESTIONS
 # is how many of them get the noise sensitivity, and AGREEMENT=yes compares the judge with labels.

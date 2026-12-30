@@ -48,6 +48,8 @@ type AnyLoader = Loader<Buffer> | Loader<Buffer | string>;
  * request the cheap text-only path. Factories that don't support it ignore the arg. */
 interface LoaderFactoryOptions {
   textOnly?: boolean;
+  /** Of a PDF, with `textOnly`: read its scanned pages with OCR. */
+  readScans?: boolean;
 }
 type LoaderFactory = (opts?: LoaderFactoryOptions) => AnyLoader;
 
@@ -191,7 +193,7 @@ export interface LoadedChunkDto {
   text: string;
   contentType?: string;
   table?: { rows: string[][]; columns?: string[] };
-  /** Of a PDF. Absent for a picture in it, whose page is not known. */
+  /** Of a PDF. Absent when docling read it. */
   page?: number;
 }
 
@@ -215,7 +217,8 @@ export async function fileToChunks(
   filename: string,
   loaderMap: Record<string, LoaderFactory> = MIME_TO_LOADER,
   // ROADMAP-v2 M4 — the fast tier requests the text-only loader path (skip OCR/images/tables).
-  textOnly = false,
+  // `with scans` adds the OCR of the scanned pages of a PDF, and nothing else.
+  textOnly: boolean | 'with scans' = false,
   // ROADMAP-v3 M4 — optional docling hi_res backend for PDF (opt-in via LOOPRAG_DOCLING_URL).
   doclingConvert: DoclingConvert | undefined = defaultDoclingConvert(),
 ): Promise<LoadedChunkDto[]> {
@@ -226,7 +229,7 @@ export async function fileToChunks(
   try {
     // ROADMAP-v3 M4 — hi_res (non-textOnly) PDF routes to docling when configured; a docling
     // failure DEGRADES to the default extraction (fail-soft, D4) — never a lost document.
-    if (!textOnly && mime === 'application/pdf' && doclingConvert !== undefined) {
+    if (textOnly === false && mime === 'application/pdf' && doclingConvert !== undefined) {
       try {
         return await collectChunks(createDoclingLoader({ convert: doclingConvert }), buf);
       } catch (doclingErr) {
@@ -237,7 +240,8 @@ export async function fileToChunks(
         );
       }
     }
-    return await collectChunks(factory(textOnly ? { textOnly: true } : undefined), buf);
+    const options = textOnly === 'with scans' ? { textOnly: true, readScans: true } : { textOnly };
+    return await collectChunks(factory(textOnly === false ? undefined : options), buf);
   } catch (err) {
     if (err instanceof FileParseError) throw err;
     throw new FileParseError(

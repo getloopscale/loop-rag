@@ -1,6 +1,6 @@
 import json
 
-from looprag_benchmark.practice import DRAWN, SPARE, drawn, help_center, news, tables, tax
+from looprag_benchmark.practice import DRAWN, SPARE, drawn, help_center, news, reviewed, tables, tax
 
 
 def test_the_pilot_asks_other_questions_than_the_measurement():
@@ -17,6 +17,22 @@ def test_the_check_asks_nothing_that_was_asked_before_also_when_a_set_repeats_a_
     check = drawn(every, "practice-check")
     assert 0 < len(check) <= DRAWN
     assert not {one["text"] for one in check} & before
+
+
+def test_the_new_and_the_sealed_questions_were_asked_in_no_other_part():
+    every = [{"id": f"q{number}", "text": f"text {number % 600}"} for number in range(900)]
+    parts = [{one["text"] for one in drawn(every, part)}
+             for part in ("practice", "practice-pilot", "practice-check", "practice-new", "practice-sealed")]
+    new, sealed = parts[3:]
+    assert (len(new), len(sealed)) == (DRAWN, DRAWN)
+    assert not new & sealed
+    assert not (new | sealed) & set().union(*parts[:3])
+
+
+def test_a_review_changes_an_answer_or_takes_the_question_out():
+    questions = [{"id": name, "answer": "old"} for name in ("a", "b", "c")]
+    review = {"a": {"answer": "new", "reason": "sum"}, "b": {"removed": True, "reason": "two readings"}}
+    assert reviewed(questions, review) == [{"id": "a", "answer": "new"}, {"id": "c", "answer": "old"}]
 
 
 def test_a_question_of_the_news_names_each_article_once_and_one_without_an_answer_stays_out():

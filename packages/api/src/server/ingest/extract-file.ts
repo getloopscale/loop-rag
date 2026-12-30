@@ -1,7 +1,15 @@
 /** What an uploaded file becomes: its text, and the metadata the worker reads to index it. */
-import { pdfPageCount } from 'looprag-core/loaders';
+import { scannedPages } from 'looprag-core/loaders';
 
-import { fileToChunks, isHiResMime, joinChunks, mimeToContentType, type fileToText, type TextWithPages } from './file-to-text.js';
+import {
+  fileToChunks,
+  isHiResMime,
+  joinChunks,
+  mimeToContentType,
+  type fileToText,
+  type LoadedChunkDto,
+  type TextWithPages,
+} from './file-to-text.js';
 import { detectPdfOcrGap } from './ocr-gap.js';
 
 export interface FileToExtract {
@@ -27,12 +35,38 @@ export interface ExtractedFile {
   };
 }
 
-/** The PDF loader reads this many pictures of a document and no more. */
-const PICTURES_READ = 50;
+/** The scanned pages of a PDF. Empty for another file, and for a PDF whose pictures cannot be opened. */
+async function scansOf(bytes: Buffer, mime: string, name: string, chunks: readonly LoadedChunkDto[]): Promise<number[]> {
+  if (mime !== 'application/pdf') return [];
+  const chars = new Map<number | undefined, number>();
+  for (const { page, text, contentType } of chunks) {
+    if (contentType !== 'image') chars.set(page, (chars.get(page) ?? 0) + text.length);
+  }
+  try {
+    return await scannedPages(bytes, (page) => chars.get(page) ?? 0);
+  } catch (err) {
+    // eslint-disable-next-line no-console -- structured stderr signal; the text of the file stays
+    console.error(`[ingest] cannot look for scanned pages (${name}):`, err instanceof Error ? err.message : String(err));
+    return [];
+  }
+}
+
+/** Whether a scanned page gave no text. Docling does not say the page of a passage, so it cannot tell. */
+function missesScan(scans: readonly number[], chunks: readonly LoadedChunkDto[]): boolean {
+  if (chunks.length > 0 && chunks.every(({ page }) => page === undefined)) return false;
+  const read = new Set(chunks.filter(({ contentType }) => contentType === 'image').map(({ page }) => page));
+  return scans.some((page) => !read.has(page));
+}
+
+function warnOfGap(name: string): void {
+  // eslint-disable-next-line no-console -- structured stderr signal; the gap must not be silent
+  console.error(`[ingest] ocr_gap detected (${name}): a part of this PDF has no text that OCR could read`);
+}
 
 /**
- * The text of a file, by the light path. A PDF with next to no text is a scan, and its pages are read
- * with OCR (#471). `ocrGap` says that some of it could still not be read (#103).
+ * The text of a file, by the light path. The scanned pages of a PDF are read with OCR: all the file
+ * when it has next to no text (#471), or only those pages (#529). `ocrGap` says that some of it could
+ * still not be read (#103).
  *
  * Throws `FileParseError` when the file cannot be read.
  */
@@ -42,18 +76,19 @@ export async function readFileText(
   name: string,
   loaders?: Parameters<typeof fileToText>[3],
 ): Promise<TextWithPages & { readonly ocrGap: boolean }> {
-  const light = joinChunks(await fileToChunks(bytes, mime, name, loaders, true), '\n');
-  if (!(await detectPdfOcrGap({ mime, buf: bytes, text: light.text }))) return { ...light, ocrGap: false };
+  const lightChunks = await fileToChunks(bytes, mime, name, loaders, true);
+  const light = joinChunks(lightChunks, '\n');
+  const scans = await scansOf(bytes, mime, name, lightChunks);
+  const mostlyScanned = await detectPdfOcrGap({ mime, buf: bytes, text: light.text });
+  if (!mostlyScanned && scans.length === 0) return { ...light, ocrGap: false };
 
-  const chunks = await fileToChunks(bytes, mime, name);
-  // Docling answers with one document, and no part of it says that it came from a picture.
+  const chunks = mostlyScanned
+    ? await fileToChunks(bytes, mime, name)
+    : await fileToChunks(bytes, mime, name, loaders, 'with scans');
   const read = joinChunks(chunks, '\n\n');
   const nothingNew = read.text.trim().length <= light.text.trim().length;
-  const ocrGap = nothingNew || (await pdfPageCount(bytes)) > PICTURES_READ;
-  if (ocrGap) {
-    // eslint-disable-next-line no-console -- structured stderr signal; the gap must not be silent
-    console.error(`[ingest] ocr_gap detected (${name}): a part of this PDF has no text that OCR could read`);
-  }
+  const ocrGap = nothingNew || missesScan(scans, chunks);
+  if (ocrGap) warnOfGap(name);
   return { ...(nothingNew ? light : read), ocrGap };
 }
 
@@ -66,7 +101,12 @@ export async function extractFile({ bytes, mime, name, mode, videoLoaders }: Fil
     const chunks = await fileToChunks(bytes, mime, name);
     read = joinChunks(chunks, '\n');
     loadedChunks = JSON.stringify(chunks);
-    ocrGap = await detectPdfOcrGap({ mime, buf: bytes, text: read.text });
+    // A scan with few words is read when OCR found them.
+    const nothingRead = !chunks.some(({ contentType }) => contentType === 'image');
+    ocrGap =
+      (nothingRead && (await detectPdfOcrGap({ mime, buf: bytes, text: read.text }))) ||
+      missesScan(await scansOf(bytes, mime, name, chunks), chunks);
+    if (ocrGap) warnOfGap(name);
   } else {
     ({ ocrGap, ...read } = await readFileText(bytes, mime, name, videoLoaders));
   }

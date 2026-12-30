@@ -456,7 +456,7 @@ describe('createVectorRetriever — EC absorption (T2.1)', () => {
       filter: { dept: 'sales' },
     });
     await r.retrieve(params);
-    expect(capturedSql).toContain("metadata->>$2::text = $3::text");
+    expect(capturedSql).toContain("metadata)->>$2::text = $3::text");
     expect(capturedParams).toContain('dept');
     expect(capturedParams).toContain('sales');
   });

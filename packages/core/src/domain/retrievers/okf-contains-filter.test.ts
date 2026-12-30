@@ -13,12 +13,12 @@ describe('$contains operator (M24 — okf_tags jsonb array membership)', () => {
 
   it('composes jsonb array/key membership for a tags array field', () => {
     const { where } = composeFilter({ okf_tags: { $contains: 'revenue' } }, b());
-    expect(where).toContain('jsonb_exists(c.metadata->');
+    expect(where).toContain('jsonb_exists((d.metadata || c.metadata)->');
   });
 
   it('leaves scalar equality (okf_type) on the text-extract path', () => {
     const { where } = composeFilter({ okf_type: 'metric' }, b());
-    expect(where).toContain('c.metadata->>');
+    expect(where).toContain('(d.metadata || c.metadata)->>');
   });
 
   it('rejects a non-string $contains value with a typed error', () => {

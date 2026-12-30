@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.110] - 2026-12-30
+
+### Changed
+
+- LoopRag needs Node.js 22.23.4 or later. The versions before it have a flaw in their Brotli decoder that a crafted file can use to run code (CVE-2026-111497). The published image already has a fixed version. (#533)
+
+### Fixed
+
+- In `hi_res`, the pictures of a Word, PowerPoint or Excel file are read with OCR, in their place in the document. The README said so, but none was read. Up to 50 pictures of a file are read, with text or without. (#532)
+- In `hi_res`, a table of a PDF has the names of its columns, such as the years of a financial report. The row with them stayed out of the table, and so did a first row with the currency sign apart from the figure. Text that runs beside a table is no longer mixed into it. Ingest a PDF again to get the new tables. (#531)
+- A date in a spreadsheet is indexed as a date (`2025-03-14`) and a percentage as a percentage (`25%`). They were the numbers that the file stores, `45730` and `0.25`. Ingest a spreadsheet again to get the new text. (#533)
+- Every passage of a sheet has the name of the sheet, so two sheets with the same columns can be told apart. The notes of the speaker of a presentation, and the footnotes, endnotes, headers and footers of a Word file, are indexed, and so are comments, with their author. A hidden sheet or slide, which was already indexed, now says that it is hidden. (#534)
+- A passage that starts with a heading no longer gets the section before it as its own. (#534)
+- The scanned pages of a PDF that also has text are read with OCR, in their place, and `ocr_gap` says when one could not be read. They were left out and the document looked complete. Ingest such a PDF again to get them. (#529)
+- A PDF page scanned in black and white is read. Its picture was skipped, so OCR had nothing to read. A page scanned in strips, or turned by the PDF, is read as the reader sees it. (#536)
+- In `hi_res`, a picture of a PDF comes after the text of its page and has the number of the page, and a scan with few words no longer gets `ocr_gap` when OCR read it. (#529)
+- An empty cell of a spreadsheet no longer moves the values after it to the wrong columns. A row reads `Product: Pen | Price: 1.5`, with the name of each column, in every passage and in both tiers. In a table of a Word file, the `fast` tier marks an empty cell. Ingest a spreadsheet again to get the new text. (#527)
+- The rows of a spreadsheet after the 2,000th, the columns after the 100th and the tables of a file after the 100th are indexed as text. They were left out without a warning. (#528)
+- The text of a PDF keeps the label and the figures of a table row on one line, in both tiers. A table without borders had all its labels first and its figures later, so a question about a figure could be refused or answered wrong. Pages with two columns, and the headings over them, are read in the right order more often. Ingest a document again to get the new text. (#525)
+- A filter in `POST /v1/retrievals` also reads the metadata that a client sent with the document. It read the fields of the passages only, so a filter such as `{"office": "lisbon"}` found nothing, and `$ne` excluded nothing. A change of the metadata counts in the next search, without indexing the document again. (#522)
+
 ## [0.0.0-rc.109] - 2026-12-30
 
 ### Added

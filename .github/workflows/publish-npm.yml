@@ -61,7 +61,7 @@ jobs:
       # No `registry-url`: with it, setup-node writes an npmrc whose auth line reads
       # NODE_AUTH_TOKEN, and npm would look for a token before trying OIDC. No cache either, so
       # a release job restores nothing a pull request could have written. Node 22 because the
-      # root package.json requires >= 22.19.0 with engine-strict.
+      # root package.json requires >= 22.23.4 with engine-strict.
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:

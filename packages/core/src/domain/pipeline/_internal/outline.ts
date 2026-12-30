@@ -33,6 +33,11 @@ export function withOutline(fragments: readonly ChunkedFragment[], documentName?
   let fenced = false;
 
   return fragments.map((fragment, index) => {
+    // A passage that opens with a heading is not in the section before it.
+    const opening = fenced ? null : HEADING.exec(fragment.text.trimStart().split('\n', 1)[0]!);
+    if (opening !== null && opening[2] !== '') {
+      while (headings.length > 0 && headings.at(-1)!.level >= opening[1]!.length) headings.pop();
+    }
     const path = [
       ...(title === undefined || title === '' || (index === 0 && ownTitle !== undefined) ? [] : [title]),
       ...headings.map((heading) => heading.text).filter((text) => text !== title),

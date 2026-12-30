@@ -36,7 +36,8 @@ async function linkLanguageFiles(): Promise<string> {
 
 let languageFolder: Promise<string> | undefined;
 
-async function defaultRecognize(input: Buffer): Promise<string> {
+/** The text of a picture, and from 0 to 100 how sure the engine is of its words. */
+export async function readWithTesseract(input: Buffer): Promise<{ text: string; confidence: number }> {
   const { createWorker, OEM } = await import('tesseract.js');
   languageFolder ??= linkLanguageFiles();
   const langPath = await languageFolder;
@@ -62,14 +63,14 @@ async function defaultRecognize(input: Buffer): Promise<string> {
   ]);
   try {
     const { data } = await worker.recognize(input);
-    return data.text;
+    return { text: data.text, confidence: data.confidence };
   } finally {
     await worker.terminate();
   }
 }
 
 export function createOcrLoader(opts: OcrLoaderOptions = {}): Loader<Buffer> {
-  const recognize = opts.recognize ?? defaultRecognize;
+  const recognize = opts.recognize ?? (async (input) => (await readWithTesseract(input)).text);
   return {
     async *load(input: Buffer, loadOpts?: LoadOptions): AsyncIterable<LoadedChunk> {
       let text = '';
