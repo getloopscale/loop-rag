@@ -44,8 +44,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.31.0",
-    "looprag": "workspace:*",
     "jose": "^6.2.3",
+    "looprag": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -53,6 +53,6 @@
     "eslint": "^9.0.0",
     "typescript": "^5.4.0",
     "typescript-eslint": "^8.0.0",
-    "vitest": "^4.0.0"
+    "vitest": "^4.1.12"
   }
 }
