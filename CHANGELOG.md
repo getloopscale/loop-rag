@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.110] - 2026-12-30
+
 ### Changed
 
 - LoopRag needs Node.js 22.23.4 or later. The versions before it have a flaw in their Brotli decoder that a crafted file can use to run code (CVE-2026-111497). The published image already has a fixed version. (#533)
