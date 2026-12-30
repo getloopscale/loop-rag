@@ -58,6 +58,26 @@ describeIntegration('connection loss on an idle client (#202)', () => {
     }
   });
 
+  it('a client in use, between two queries, does not take the process down (#372)', async () => {
+    const warn = vi.fn<(msg: string) => void>();
+    const pool = resolvePool({ env: { LOOPRAG_PG_URI: requireDbUrl() }, warn });
+    if (pool === undefined) throw new Error('no pool');
+    try {
+      const client = await pool.connect();
+      const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      expect(pool.idleCount, 'precondition: the client is in use').toBe(0);
+
+      await terminate([rows[0]!.pid]);
+
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringMatching(/client error/)), { timeout: 10_000 });
+      await expect(client.query('SELECT 1')).rejects.toThrow();
+      client.release(true);
+      await expect(pool.query('SELECT 1')).resolves.toBeDefined();
+    } finally {
+      await pool.end();
+    }
+  });
+
   it('the pg-boss pool logs the error of a terminated connection and the process survives', async () => {
     const warn = vi.fn<(msg: string) => void>();
     const queue: PgBoss | undefined = resolveQueue({ env: { LOOPRAG_PG_URI: requireDbUrl() }, warn });

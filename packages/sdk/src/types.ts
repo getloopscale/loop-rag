@@ -8,6 +8,7 @@
  */
 import type { Citation } from 'looprag-contract/answer';
 import type { ScoredChunk } from 'looprag-contract/chunk';
+import type { DocumentStatus } from 'looprag-contract/document';
 import type { RetrievalResponse } from 'looprag-contract/retrieval';
 
 /**
@@ -22,6 +23,15 @@ export type ListQuery = {
   readonly limit?: number;
   readonly cursor?: string;
   readonly offset?: number;
+};
+
+/** `kind` is a page of the wiki or anything else. `updated_since` is an ISO time. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type ListDocumentsQuery = ListQuery & {
+  readonly collection_id?: string;
+  readonly kind?: 'page' | 'file';
+  readonly status?: DocumentStatus;
+  readonly updated_since?: string;
 };
 
 /** Retrieval strategy. v9-M2 (ADR 0009) removed 'graph' and 'global'. */

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The API and the worker say when they start that `ffmpeg` does not run there. Without it, a video can only be read with `video_mode=audio_only`. (#462)
 - A document that failed has `failure`, with a code and a message that say why, until it is indexed again. The `document.failed` webhook has it too. (#350)
 - `GET /v1/collections` returns `next_cursor` and takes `cursor`, like the documents. `offset` still works. (#352)
+- `GET /v1/documents` takes `kind` (`page` or `file`), `status` and `updated_since`, and `X-Total-Count` counts what they leave. The SDK has them too. (#374)
 
 ### Changed
 
@@ -34,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In the SDK, reading a list to its end returns every collection, and not only the first page. (#352)
 - `[[C]]`, `[[C++]]` and `[[C#]]` lead to three pages, a name such as `[[日本語]]` leads to its page, and `[[Plan#Rules]]` leads to `Plan`. (#355)
 - A heading is no longer a passage of its own. It goes with the text under it. A document indexed before keeps its passages until it is indexed again. (#360)
+- `pg_restore` no longer computes the words of every passage again, which took hours in a large base. A dump is larger for it. (#456)
+- The worker and the API go on when the database ends a connection that is in use between two queries. The process stopped. (#372)
 
 ## [0.0.0-rc.107] - 2026-12-29
 

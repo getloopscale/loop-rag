@@ -49,6 +49,7 @@ import {
   toDocumentPage,
   type CreateDocumentInput,
   type Document,
+  type DocumentFilters,
   type DocumentsRepository,
   type ExpectedDocumentState,
   type ListDocumentsOptions,
@@ -241,6 +242,16 @@ async function keepUnrecordedVersion(tx: Pick<NodePgDatabase, 'insert'>, page: D
     okf: page.metadata['okf'] ?? null,
     created_at: new Date(page.updated_at),
   });
+}
+
+function filtersOf(workspaceId: string, filters: DocumentFilters): SQL[] {
+  const conditions: SQL[] = [LIVE, eq(documents.workspace_id, workspaceId)];
+  if (filters.collection_id !== undefined) conditions.push(eq(documents.collection_id, filters.collection_id));
+  if (filters.kind === 'page') conditions.push(eq(documents.source_type, 'wiki'));
+  if (filters.kind === 'file') conditions.push(ne(documents.source_type, 'wiki'));
+  if (filters.status !== undefined) conditions.push(eq(documents.status, filters.status));
+  if (filters.updated_since !== undefined) conditions.push(sql`${documents.updated_at} >= ${filters.updated_since}::timestamptz`);
+  return conditions;
 }
 
 export function createPostgresDocumentsRepository(
@@ -439,8 +450,7 @@ export function createPostgresDocumentsRepository(
     async listPage(workspaceId, opts) {
       // In microseconds: a cursor cut to the milliseconds of a Date would skip or repeat rows.
       const createdAt = sql<string>`to_char(${documents.created_at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
-      const conditions: SQL[] = [LIVE, eq(documents.workspace_id, workspaceId)];
-      if (opts.collection_id !== undefined) conditions.push(eq(documents.collection_id, opts.collection_id));
+      const conditions = filtersOf(workspaceId, opts);
       if (opts.source_type !== undefined) conditions.push(eq(documents.source_type, opts.source_type));
       if (opts.name !== undefined) conditions.push(eq(documents.name, opts.name));
       if (opts.after !== undefined) {
@@ -465,17 +475,11 @@ export function createPostgresDocumentsRepository(
       );
     },
 
-    async count(workspaceId, opts) {
+    async count(workspaceId, filters = {}) {
       const [row] = await db
         .select({ n: count() })
         .from(documents)
-        .where(
-          and(
-            LIVE,
-            eq(documents.workspace_id, workspaceId),
-            opts?.collection_id === undefined ? undefined : eq(documents.collection_id, opts.collection_id),
-          ),
-        );
+        .where(and(...filtersOf(workspaceId, filters)));
       return row?.n ?? 0;
     },
 
