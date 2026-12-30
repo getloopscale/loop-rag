@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In `hi_res`, a table of a PDF has the names of its columns, such as the years of a financial report. The row with them stayed out of the table, and so did a first row with the currency sign apart from the figure. Text that runs beside a table is no longer mixed into it. Ingest a PDF again to get the new tables. (#531)
 - A date in a spreadsheet is indexed as a date (`2025-03-14`) and a percentage as a percentage (`25%`). They were the numbers that the file stores, `45730` and `0.25`. Ingest a spreadsheet again to get the new text. (#533)
 - Every passage of a sheet has the name of the sheet, so two sheets with the same columns can be told apart. The notes of the speaker of a presentation, and the footnotes, endnotes, headers and footers of a Word file, are indexed, and so are comments, with their author. A hidden sheet or slide, which was already indexed, now says that it is hidden. (#534)
 - A passage that starts with a heading no longer gets the section before it as its own. (#534)
