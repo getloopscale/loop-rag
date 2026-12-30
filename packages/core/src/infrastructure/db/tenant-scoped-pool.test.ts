@@ -26,14 +26,24 @@ function recordingPool(): { pool: Pool; sent: string[] } {
 const WORKSPACE = 'ws_a';
 
 describe('tenantScopedPool', () => {
-  it('runs a standalone statement in a transaction of its own that carries the workspace', async () => {
+  it('runs a standalone statement in a transaction of its own that carries the workspace and the readers', async () => {
+    const { pool, sent } = recordingPool();
+
+    await withWorkspaceScope(WORKSPACE, () => tenantScopedPool(pool).query('SELECT 1'), ['user:ana@example.com', 'anyone']);
+
+    expect(sent).toHaveLength(3);
+    expect(sent[0]).toBe(
+      "BEGIN; SELECT set_config('app.workspace_id', 'ws_a', true), set_config('app.readers', 'user:ana@example.com\nanyone', true)",
+    );
+    expect(sent.slice(1)).toEqual(['SELECT 1', 'COMMIT']);
+  });
+
+  it('sends no readers when the scope names nobody, so a connection used before keeps none', async () => {
     const { pool, sent } = recordingPool();
 
     await withWorkspaceScope(WORKSPACE, () => tenantScopedPool(pool).query('SELECT 1'));
 
-    expect(sent).toHaveLength(3);
-    expect(sent[0]).toMatch(/^BEGIN; SELECT set_config\('app\.workspace_id', 'ws_a', true\)$/);
-    expect(sent.slice(1)).toEqual(['SELECT 1', 'COMMIT']);
+    expect(sent[0]).toContain("set_config('app.readers', '', true)");
   });
 
   it.each([
@@ -56,7 +66,7 @@ describe('tenantScopedPool', () => {
     // would have been committed alone and the caller's atomicity lost without an error.
     expect(sent).toEqual([
       open,
-      'SELECT set_config($1, $2, true)',
+      'SELECT set_config($1, $2, true), set_config($3, $4, true)',
       'INSERT INTO t VALUES (1)',
       'INSERT INTO t VALUES (2)',
       '/* done */ COMMIT',

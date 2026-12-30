@@ -11,6 +11,16 @@ import { SalesforceApiError, type SalesforceClient, type SalesforceRecordRef } f
 
 const API_VERSION = 'v59.0';
 
+/**
+ * The client sends the secret of the OAuth application to this address, which comes from the caller. So it
+ * has to be of Salesforce.
+ */
+export function isSalesforceUrl(address: string): boolean {
+  if (!URL.canParse(address)) return false;
+  const { protocol, hostname, port, username, password } = new URL(address);
+  return protocol === 'https:' && hostname.endsWith('.salesforce.com') && port === '' && username === '' && password === '';
+}
+
 export interface SalesforceClientDeps {
   readonly refreshToken: string;
   readonly instanceUrl: string;
@@ -29,6 +39,9 @@ interface QueryResponse {
 }
 
 export function createSalesforceClient(deps: SalesforceClientDeps): SalesforceClient {
+  // Here too, for a connection made before the API checked it.
+  if (!isSalesforceUrl(deps.instanceUrl)) throw new SalesforceApiError('the instance_url is not an address of Salesforce', 0);
+  const instanceUrl = new URL(deps.instanceUrl).origin;
   const doFetch = deps.fetchImpl ?? fetch;
   let accessToken: string | undefined;
 
@@ -39,7 +52,7 @@ export function createSalesforceClient(deps: SalesforceClientDeps): SalesforceCl
       client_id: deps.clientId,
       client_secret: deps.clientSecret,
     });
-    const res = await doFetch(`${deps.instanceUrl}/services/oauth2/token`, {
+    const res = await doFetch(`${instanceUrl}/services/oauth2/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body,
@@ -67,7 +80,7 @@ export function createSalesforceClient(deps: SalesforceClientDeps): SalesforceCl
 
   async function getRecords(path: string): Promise<QueryResponse> {
     if (accessToken === undefined) await refresh();
-    const url = `${deps.instanceUrl}${path}`;
+    const url = `${instanceUrl}${path}`;
     let res = await doFetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
     if (res.status === 401) {
       // The access token expired mid-sync → re-refresh ONCE and retry.

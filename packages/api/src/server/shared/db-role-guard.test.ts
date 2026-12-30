@@ -34,6 +34,10 @@ describe('requestRoleRefusal', () => {
     expect(requestRoleRefusal({ ...contained, role: 'looprag', owner: true })).toContain('owns the tables');
   });
 
+  it('refuses the role of the worker, which reads every workspace', () => {
+    expect(requestRoleRefusal({ ...contained, role: 'rag_worker', workerMember: true })).toContain('rag_worker');
+  });
+
   it('accepts a request role that row level security binds', () => {
     expect(requestRoleRefusal(contained)).toBeUndefined();
   });

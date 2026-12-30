@@ -57,6 +57,11 @@ describe('withCrossWorkspaceScope', () => {
 describe('withWorkspaceScope', () => {
   it('still binds a real workspace, which is the supported path', async () => {
     const seen = await withWorkspaceScope('ws-a', async () => currentScope());
-    expect(seen).toEqual({ workspaceId: 'ws-a' });
+    expect(seen).toEqual({ workspaceId: 'ws-a', readers: [] });
+  });
+
+  it('does not hand the readers of a request to a scope inside it', async () => {
+    const seen = await withWorkspaceScope('ws-a', () => withWorkspaceScope('ws-a', async () => currentScope()), ['anyone']);
+    expect(seen).toEqual({ workspaceId: 'ws-a', readers: [] });
   });
 });

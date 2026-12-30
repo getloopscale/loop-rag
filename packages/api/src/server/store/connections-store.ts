@@ -13,6 +13,8 @@ import type { ConnectionStatus } from '../connectors/oauth-token-service.js';
 
 const ID_PREFIX = 'conn_';
 
+export type ReadableBy = 'workspace' | 'source';
+
 export interface Connection {
   readonly id: string;
   readonly workspace_id: string;
@@ -31,6 +33,12 @@ export interface Connection {
   readonly failure: ConnectionFailure | null;
   readonly item_count: number;
   readonly failed_item_count: number;
+  /** Who finds what it brings: everybody in the workspace, or only who can read it at the source (#380). */
+  readonly readable_by: ReadableBy;
+  /** When the source last told who reads what. */
+  readonly readers_confirmed_at: string | null;
+  /** The items that may have readers whom the source did not tell. */
+  readonly unknown_reader_count: number;
   /** The run that has the connection, and until when without a sign of life. */
   readonly sync_run_id: string | null;
   readonly sync_lease_until: string | null;
@@ -44,6 +52,8 @@ export interface CreateConnectionInput {
   readonly encrypted_credentials: string;
   readonly credentials_iv: string;
   readonly credentials_tag: string;
+  /** `workspace` when left out. */
+  readonly readable_by?: ReadableBy;
 }
 
 /** How a run ended. What is left out stays as it was. */
@@ -57,6 +67,7 @@ export interface SyncOutcome {
   readonly listed_at?: Date;
   readonly item_count: number;
   readonly failed_item_count: number;
+  readonly unknown_reader_count: number;
 }
 
 /** A run that gives no sign of life for this long is taken as dead, and another one can start. */
@@ -126,6 +137,9 @@ export function createInMemoryConnectionsRepository(): ConnectionsRepository {
         failure: null,
         item_count: 0,
         failed_item_count: 0,
+        readable_by: input.readable_by ?? 'workspace',
+        readers_confirmed_at: null,
+        unknown_reader_count: 0,
         sync_run_id: null,
         sync_lease_until: null,
         created_at: now,

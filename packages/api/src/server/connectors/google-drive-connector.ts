@@ -3,7 +3,7 @@
  * what the user of the connection has in My Drive and what was shared with them. The calls are behind
  * `DriveClient`.
  */
-import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag-core/connectors';
+import type { Connector, DiscoverResult, ItemReaders, SourceContent, SourceRef } from 'looprag-core/connectors';
 
 import { FileParseError } from '../ingest/file-to-text.js';
 
@@ -20,6 +20,20 @@ export interface DriveFile {
   /** In bytes. A file of Google itself has none. */
   readonly size?: number;
   readonly trashed?: boolean;
+  /** Only there when the user of the connection can share the file. */
+  readonly permissions?: readonly DrivePermission[];
+}
+
+export interface DrivePermission {
+  readonly type: string;
+  readonly emailAddress?: string;
+  readonly domain?: string;
+  /** Whether a search finds it, for `domain` and `anyone`. Without it, only who has the link gets there. */
+  readonly allowFileDiscovery?: boolean;
+  readonly expirationTime?: string;
+  readonly deleted?: boolean;
+  /** Set when it gives only a part, such as the published version. */
+  readonly view?: string;
 }
 
 /** A Drive change as returned by `changes.list` (a file mutated or removed). */
@@ -33,6 +47,8 @@ export interface DriveChange {
 export interface DriveClient {
   /** Every file, with those in the trash. */
   listFiles(): Promise<DriveFile[]>;
+  /** The address of the user of the connection. */
+  accountEmail(): Promise<string>;
   getStartPageToken(): Promise<string>;
   /** Every change since the token. */
   listChanges(pageToken: string): Promise<{ changes: DriveChange[]; newStartPageToken: string }>;
@@ -112,6 +128,25 @@ function toSource(file: DriveFile): SourceRef[] {
   ];
 }
 
+/**
+ * Who reads a file. The user of the connection does, or Drive would not list it. A group is unknown, because
+ * Drive does not say who is in one, and so is a file whose sharing Drive does not show. A file open to
+ * whoever has the link is not in the search of Drive, and is not in this one either.
+ */
+function readersOfFile({ permissions }: DriveFile, account: string, now: number): ItemReaders {
+  const readers = new Set([`user:${account.toLowerCase()}`]);
+  let hasGroup = false;
+  for (const { type, emailAddress, domain, allowFileDiscovery, expirationTime, deleted, view } of permissions ?? []) {
+    if (deleted === true || view !== undefined || (expirationTime !== undefined && Date.parse(expirationTime) <= now)) continue;
+    if (type === 'group') hasGroup = true;
+    else if (type === 'user' && emailAddress !== undefined) readers.add(`user:${emailAddress.toLowerCase()}`);
+    else if (type === 'domain' && domain !== undefined && allowFileDiscovery === true) readers.add(`domain:${domain.toLowerCase()}`);
+    else if (type === 'anyone' && allowFileDiscovery === true) readers.add('anyone');
+  }
+  const unknown = permissions === undefined ? 'not_shown' : hasGroup ? 'groups' : undefined;
+  return { readers: [...readers].sort(), ...(unknown === undefined ? {} : { unknown }) };
+}
+
 export function createGoogleDriveConnector(client: DriveClient): Connector {
   return {
     providerId: 'google-drive',
@@ -129,6 +164,13 @@ export function createGoogleDriveConnector(client: DriveClient): Connector {
         removed || file === undefined ? [gone(fileId)] : toSource(file),
       );
       return { sources: fromArray(sources), nextCursor: CURSOR + newStartPageToken };
+    },
+
+    // The whole list in every run: Drive does not say that a new sharing is in its feed of changes.
+    async listReaders() {
+      const [account, files] = await Promise.all([client.accountEmail(), client.listFiles()]);
+      const now = Date.now();
+      return new Map(files.filter((file) => file.trashed !== true).map((file) => [file.id, readersOfFile(file, account, now)]));
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {

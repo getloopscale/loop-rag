@@ -13,6 +13,7 @@
  * @see T1.2 (sha256_hash + idempotency_key columns + partial unique idxs)
  */
 import type { DocumentFailure, DocumentVerification } from 'looprag-contract/document';
+import type { ItemReaders } from 'looprag-core/connectors';
 import { createId } from '@paralleldrive/cuid2';
 
 import { assertTransition } from '../ingest/ingest-state-machine.js';
@@ -84,6 +85,8 @@ export interface CreateDocumentInput {
   readonly author?: Author;
   /** The uploaded file the text came from, as `Originals.keep` returned it. */
   readonly original_id?: string;
+  /** Only who can read it at the source finds it (#380). `external_id` is the one of the source. */
+  readonly restricted?: ItemReaders & { readonly connection_id: string; readonly external_id: string };
 }
 
 export interface UpdateDocumentInput {

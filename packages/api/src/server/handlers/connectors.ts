@@ -14,10 +14,11 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 
-import type { CredentialVault } from '../connectors/credential-vault.js';
+import { credentialBinding, type CredentialVault } from '../connectors/credential-vault.js';
 import { serializeGithubConfig } from '../connectors/github-connector.js';
 import type { OAuthCredential } from '../connectors/oauth-token-service.js';
 import { serializeS3Config } from '../connectors/s3-client.js';
+import { isSalesforceUrl } from '../connectors/salesforce-client.js';
 import { serializeSalesforceConfig } from '../connectors/salesforce-connector.js';
 import { assertPublicUrl, SsrfBlockedError } from '../connectors/ssrf-guard.js';
 import { serializeZendeskConfig } from '../connectors/zendesk-connector.js';
@@ -40,6 +41,8 @@ export interface ConnectorsRoutesDeps {
 
 interface ConnectBody {
   readonly collection_id?: unknown;
+  /** Google Drive only (#380). */
+  readonly readable_by?: unknown;
   readonly refresh_token?: unknown;
   /** M13: Notion's long-lived access token (Notion has no refresh_token). */
   readonly token?: unknown;
@@ -99,12 +102,24 @@ export function presentConnection(conn: Connection): Record<string, unknown> {
     failure: conn.failure,
     item_count: conn.item_count,
     failed_item_count: conn.failed_item_count,
+    readable_by: conn.readable_by,
+    readers_confirmed_at: conn.readers_confirmed_at,
+    unknown_reader_count: conn.unknown_reader_count,
     created_at: conn.created_at,
     updated_at: conn.updated_at,
   };
 }
 
 export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoutesDeps): void {
+  // Refused and not ignored: whoever asked would think that only some people find what it brings (#380).
+  app.post('/v1/connectors/:provider/connect', async (c, next) => {
+    const { readable_by: readableBy } = await readJsonBody<ConnectBody>(c);
+    if (c.req.param('provider') !== 'google-drive' && readableBy !== undefined && readableBy !== 'workspace') {
+      return c.json({ error: 'invalid_readable_by', detail: 'only google-drive can keep the readers of the source' }, 422);
+    }
+    return next();
+  });
+
   app.post('/v1/connectors/google-drive/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
     // Fail-closed (review M12-SEC-01): no vault key configured → refuse to accept
     // credentials rather than encrypt them under a predictable key.
@@ -121,6 +136,10 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
       return c.json({ error: 'invalid_refresh_token', detail: 'a Google OAuth refresh_token is required' }, 422);
     }
+    const { readable_by: readableBy = 'workspace' } = body;
+    if (readableBy !== 'workspace' && readableBy !== 'source') {
+      return c.json({ error: 'invalid_readable_by', detail: 'readable_by is workspace or source' }, 422);
+    }
     // Validate collection ownership (review M12-SEC-02): the collection must
     // belong to the caller's workspace (defense-in-depth against binding a
     // connector to a foreign collection id).
@@ -133,13 +152,14 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     // Store an initial credential with an expired access token so the FIRST sync
     // refreshes it (the connect flow only carries the long-lived refresh_token).
     const cred: OAuthCredential = { accessToken: '', refreshToken: body.refresh_token, expiresAt: 0 };
-    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    const enc = deps.vault.encrypt(JSON.stringify(cred), credentialBinding(readableBy));
     const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
       collection_id: body.collection_id,
       provider_id: 'google-drive',
       encrypted_credentials: enc.ciphertext,
       credentials_iv: enc.iv,
       credentials_tag: enc.tag,
+      readable_by: readableBy,
     });
     return c.json(presentConnection(conn), 201);
   });
@@ -290,8 +310,8 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
       return c.json({ error: 'invalid_refresh_token', detail: 'a Salesforce refresh_token is required' }, 422);
     }
-    if (typeof body.instance_url !== 'string' || body.instance_url === '') {
-      return c.json({ error: 'invalid_instance_url', detail: 'a Salesforce instance_url is required' }, 422);
+    if (typeof body.instance_url !== 'string' || !isSalesforceUrl(body.instance_url)) {
+      return c.json({ error: 'invalid_instance_url', detail: 'an https address that ends in .salesforce.com is required' }, 422);
     }
     // object + field names are interpolated into SOQL — restrict to the SOQL identifier charset
     // at the boundary (defense-in-depth vs injection, even though this is admin-only rag:write input).

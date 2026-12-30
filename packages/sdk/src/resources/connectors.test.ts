@@ -48,6 +48,15 @@ describe('Connectors resource (M21 T2.1)', () => {
     expect(last().url).toContain('/v1/connectors/conn_1/failed-items');
   });
 
+  it('readers asks who reads each item, and about one person', async () => {
+    const item = { external_id: 'a7', name: 'Plan', document_id: 'doc_1', readers: ['anyone'], unknown: null, can_read: true, refusal: null };
+    const { fetch, last } = recordingFetch({ items: [item], next_cursor: null });
+    const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
+    expect(await (await c.connectors.readers('conn_1', { email: 'ana@example.com', search: 'plan' })).toArray()).toEqual([item]);
+    expect(last().url).toContain('/v1/connectors/conn_1/readers?');
+    expect(new URL(last().url).searchParams.get('email')).toBe('ana@example.com');
+  });
+
   it('list returns a CursorPage over /v1/connectors', async () => {
     const { fetch, last } = recordingFetch({ items: [CONN] });
     const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });

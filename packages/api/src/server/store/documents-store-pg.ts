@@ -34,6 +34,7 @@ import {
   documents,
   original_files as originals,
   type DocumentRow,
+  documentReaders,
 } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
@@ -423,10 +424,17 @@ export function createPostgresDocumentsRepository(
             size_bytes: input.size_bytes ?? null,
             metadata: storedMetadata(metadata),
             ingest_job_id: jobIdOf(metadata),
+            source_connection_id: input.restricted?.connection_id ?? null,
           })
           .returning();
         if (row === undefined) {
           throw new Error('PostgresDocumentsRepository.create: INSERT returned no row');
+        }
+        if (input.restricted !== undefined) {
+          const { connection_id, external_id, readers, unknown } = input.restricted;
+          await tx.insert(documentReaders).values({
+            document_id: id, workspace_id: workspaceId, connection_id, external_id, readers: [...readers], unknown: unknown ?? null,
+          });
         }
         await writeText(tx, row, metadata, { author: input.author, original_id: input.original_id });
         return _mapRow(row, textOf(metadata));
@@ -694,9 +702,18 @@ export function createPostgresDocumentsRepository(
             version: sql`${documents.version} + 1`,
             updated_at: new Date(),
           })
-          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
+          .where(
+            and(
+              eq(documents.id, id),
+              eq(documents.workspace_id, workspaceId),
+              sql`${documents.source_connection_id} IS NOT DISTINCT FROM ${input.restricted?.connection_id ?? null}`,
+            ),
+          )
           .returning();
-        if (updated === undefined) return undefined;
+        if (updated === undefined) {
+          // Its text would go to the readers of the other one (#380).
+          throw new Error(`document ${id} has the external_id of an item, but it is not of the same connection`);
+        }
         await writeText(tx, updated, metadata, { previous: existing, author: input.author, original_id: input.original_id });
         return _mapRow(updated, textOf(metadata));
       });

@@ -1,6 +1,6 @@
 name: publish-npm
 
-# Publishes the three public MIT packages on npm: looprag-contract (the wire contract), looprag (the
+# Publishes the three public packages on npm: looprag-contract (the wire contract), looprag (the
 # SDK, packages/sdk) and looprag-mcp. The server (looprag-core, packages/core) and the API are
 # private and ship only as the container image; they never go to npm (#285).
 #
@@ -104,8 +104,7 @@ jobs:
       # becomes `latest`. A version already on npm is skipped, so a rerun after a partial
       # failure finishes the job.
       #
-      # No `--provenance`: npm generates provenance only for a public repository, and this one
-      # is private.
+      # No `--provenance`: with trusted publishing from a public repository npm adds it by itself.
       - name: Publish the packages
         env:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}

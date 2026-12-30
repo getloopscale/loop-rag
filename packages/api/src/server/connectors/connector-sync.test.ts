@@ -52,6 +52,7 @@ function fakeTokenService(): OAuthTokenService {
 function fakeDrive(over: Partial<DriveClient> = {}): DriveClient {
   return {
     listFiles: vi.fn(async () => [] as DriveFile[]),
+    accountEmail: vi.fn(async () => 'owner@example.com'),
     getStartPageToken: vi.fn(async () => 'cur-1'),
     listChanges: vi.fn(async () => ({ changes: [] as DriveChange[], newStartPageToken: 'cur-2' })),
     download: vi.fn(async (id: string) => Buffer.from(`content-of-${id}`)),
@@ -144,7 +145,7 @@ function fakeSalesforce(over: Partial<SalesforceClient> = {}): SalesforceClient 
 async function seedSalesforceConnection(
   connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>,
 ): Promise<string> {
-  const enc = vault.encrypt(JSON.stringify({ refreshToken: 'r', instanceUrl: 'https://x.my', object: 'Case', fields: ['Subject'] }));
+  const enc = vault.encrypt(JSON.stringify({ refreshToken: 'r', instanceUrl: 'https://x.my.salesforce.com', object: 'Case', fields: ['Subject'] }));
   const conn = await connectionsRepo.create(WS, {
     collection_id: COL,
     provider_id: 'salesforce',
@@ -283,7 +284,7 @@ describe('connector-sync (M12 T4.2)', () => {
     await syncConnection(d, WS, id);
     const video = { externalId: 'v', name: 'v.mp4', mimeType: 'video/mp4' };
     await d.items.save(id, video, null, new Date(0));
-    await connectionsRepo.finishSync(WS, id, (await connectionsRepo.claimForSync(WS, id))!, { status: 'active', failure: null, cursor: 'from-before', item_count: 3, failed_item_count: 0 });
+    await connectionsRepo.finishSync(WS, id, (await connectionsRepo.claimForSync(WS, id))!, { status: 'active', failure: null, cursor: 'from-before', item_count: 3, failed_item_count: 0, unknown_reader_count: 0 });
 
     const drive = fakeDrive({ listFiles: async () => [old[0]!, { ...old[1]!, trashed: true }] });
     const res = await syncConnection({ ...d, connectorFactory: () => createGoogleDriveConnector(drive) }, WS, id);

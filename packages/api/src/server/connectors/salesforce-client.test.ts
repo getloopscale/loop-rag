@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { createSalesforceClient } from './salesforce-client.js';
+import { createSalesforceClient, isSalesforceUrl } from './salesforce-client.js';
 import { SalesforceApiError } from './salesforce-connector.js';
 
 const CFG = { instanceUrl: 'https://x.my.salesforce.com', refreshToken: 'rt', clientId: 'cid', clientSecret: 'sec', object: 'Case', fields: ['Subject', 'Description'] };
@@ -15,6 +15,23 @@ function tokenResponse(): Response {
 function queryResponse(records: unknown[]): Response {
   return new Response(JSON.stringify({ records }), { status: 200, headers: { 'content-type': 'application/json' } });
 }
+
+describe('the address of a Salesforce connection', () => {
+  it.each([
+    'https://evil.example', 'http://x.my.salesforce.com', 'https://x.my.salesforce.com.evil.example', 'https://evilsalesforce.com',
+    'https://x.my.salesforce.com@evil.example', 'https://evil.example/?a=.salesforce.com', 'https://evil.example#.salesforce.com',
+    'https://x.my.salesforce.com:8443', 'http://169.254.169.254', 'not an address',
+  ])('sends no secret to %s', async (instanceUrl) => {
+    const fetchImpl = vi.fn(() => Promise.resolve(new Response('{}')));
+    expect(isSalesforceUrl(instanceUrl)).toBe(false);
+    expect(() => createSalesforceClient({ ...CFG, instanceUrl, fetchImpl })).toThrow(SalesforceApiError);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each(['https://x.my.salesforce.com', 'https://na1.salesforce.com/', 'https://x--test.sandbox.my.salesforce.com'])('takes %s', (instanceUrl) => {
+    expect(isSalesforceUrl(instanceUrl)).toBe(true);
+  });
+});
 
 describe('salesforce-client (M3 T1.2)', () => {
   it('test_client_refreshes_then_queries', async () => {

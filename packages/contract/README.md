@@ -18,4 +18,4 @@ Most applications want [`looprag`](https://www.npmjs.com/package/looprag), the t
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+The LoopScale Client License: free to use with a LoopScale service. See [LICENSE](LICENSE).

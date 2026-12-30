@@ -1,6 +1,7 @@
 import type { ConnectionFailure, ConnectionItemFailure } from 'looprag-contract/connector';
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -243,6 +244,8 @@ export const documents = pgTable(
     ingest_job_id: text('ingest_job_id'),
     /** The person who answers for the document (#373). Named by the caller, and not checked here. */
     owner_id: text('owner_id'),
+    /** The connection it goes away with, when only who reads it at the source can find it (#380). */
+    source_connection_id: text('source_connection_id').references((): AnyPgColumn => connections.id, { onDelete: 'cascade' }),
     /** Who said that the text is right, when, and until when. All three or none. A new text clears them. */
     verified_by: text('verified_by'),
     verified_at: timestamp('verified_at', { withTimezone: true }),
@@ -272,6 +275,9 @@ export const documents = pgTable(
     inIngestIdx: index('documents_in_ingest')
       .on(table.updated_at)
       .where(sql`status IN ('pending', 'processing') AND deleted_at IS NULL`),
+    sourceConnectionIdx: index('documents_source_connection')
+      .on(table.source_connection_id)
+      .where(sql`source_connection_id IS NOT NULL`),
     trashIdx: index('documents_trash')
       .on(table.workspace_id, table.deleted_at, table.id)
       .where(sql`deleted_at IS NOT NULL`),
@@ -1037,6 +1043,12 @@ export const connections = pgTable('connections', {
   failure: jsonb('failure').$type<ConnectionFailure>(),
   item_count: integer('item_count').notNull().default(0),
   failed_item_count: integer('failed_item_count').notNull().default(0),
+  /** Who finds what it brings (#380): everybody in the workspace, or only who can read it at the source. */
+  readable_by: text('readable_by').$type<'workspace' | 'source'>().notNull().default('workspace'),
+  /** When the source last told who reads each item. When that is old, `documents_out_of_reach` hides them all. */
+  readers_confirmed_at: timestamp('readers_confirmed_at', { withTimezone: true }),
+  /** The items of which the source did not tell every reader. */
+  unknown_reader_count: integer('unknown_reader_count').notNull().default(0),
   /** The run that has the connection now, and until when without a sign of life. */
   sync_run_id: text('sync_run_id'),
   sync_lease_until: timestamp('sync_lease_until', { withTimezone: true }),
@@ -1051,6 +1063,32 @@ export const connections = pgTable('connections', {
   }).onDelete('cascade'),
   workspaceIdUnique: unique('connections_workspace_id_id_unique').on(table.workspace_id, table.id),
   due: index('connections_due').on(table.next_sync_at),
+  readableBy: check('connections_readable_by', sql`${table.readable_by} IN ('workspace', 'source')`),
+}));
+
+/**
+ * Who can read, at the source, each document of a connection with `readable_by` = `source` (#380). A
+ * document that is not here is for the whole workspace. The policies of the tables that hold content read
+ * it through `documents_out_of_reach`. Only the worker writes it.
+ */
+export const documentReaders = pgTable('document_readers', {
+  document_id: text('document_id').primaryKey(),
+  workspace_id: text('workspace_id').notNull(),
+  connection_id: text('connection_id').notNull().references(() => connections.id, { onDelete: 'cascade' }),
+  /** The id of the item at the source. */
+  external_id: text('external_id').notNull(),
+  /** `user:ana@example.com`, `domain:example.com` or `anyone`. Empty is nobody. */
+  readers: text('readers').array().notNull(),
+  /** Why the list may miss somebody. Null when it is whole. */
+  unknown: text('unknown').$type<'groups' | 'not_shown'>(),
+}, (table) => ({
+  documentFk: foreignKey({
+    name: 'document_readers_document_fk',
+    columns: [table.workspace_id, table.document_id],
+    foreignColumns: [documents.workspace_id, documents.id],
+  }).onDelete('cascade'),
+  itemUnique: unique('document_readers_item_unique').on(table.connection_id, table.external_id),
+  workspaceIdx: index('document_readers_workspace').on(table.workspace_id),
 }));
 
 /** What each connection has read from its source, and what it could not read (#378, #379). */
