@@ -9,19 +9,16 @@ minimumReleaseAge: 10080
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
 
-# TWO HIGH CVEs stay OPEN on purpose, each one blocked by a control ABOVE (#184).
-# Recorded here, and not in `overrides`, because the reason is the policy, not the dependency.
+# What `pnpm audit` still reports on purpose. Measured on 2026-12-29.
 #
-#   brace-expansion  >=5.0.7 and >=5.0.8   blocked by `minimumReleaseAge`
-#     5.0.8 came out 6 days before this measurement, and the quarantine is 7. It exists precisely against
-#     a compromised publish; bypassing it with `minimumReleaseAgeExclude` to gain ONE day would trade
-#     a measured risk (the CVE, with no known exploitation on our path) for an unmeasured one.
-#     The override goes in by itself when the version matures: no need to remember.
+#   vite 8.0.16 (1 critical, 1 high, and lower ones)
+#     Only the tests bring it, through vitest, and nothing here starts its development server, which is
+#     what the advisories are about. `pnpm update` keeps 8.0.16. An override makes pnpm resolve
+#     everything again, and `trustPolicy: no-downgrade` then refuses `semver@6.3.1` of the eslint
+#     plugin. Turning that policy off for a tool of the tests is not worth it (#184).
 #
-#   sharp            >=0.35.0            blocked by `trustPolicy: no-downgrade`
-#     `ERR_PNPM_TRUST_DOWNGRADE  High-risk trust downgrade for "semver@6.3.1" (possible package
-#     takeover)`. Upgrading sharp drags in a `semver` that pnpm classifies as a takeover risk.
-#     Here the cure is worse than the disease, and forcing it would require turning the policy off for everyone.
+#   glob, minimatch (googleapis) and cron-parser (pg-boss), 4 moderate
+#     The fixes are in the next major version, which those packages do not accept yet. No pattern and no
+#     cron expression of a customer reaches them.
 #
-# `pnpm audit` should report exactly these: 4 HIGH (two brace-expansion 5.x advisories + two
-# sharp ones), 0 MODERATE, 0 CRITICAL. Anything beyond that is a regression, not inheritance.
+# In production, `pnpm audit --prod` has nothing high or critical. Anything beyond this list is new.
