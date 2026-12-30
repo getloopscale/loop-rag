@@ -23,6 +23,7 @@ const FoundDocumentSchema = z.object({
   name: z.string(),
   collection_id: z.string(),
   source_type: z.string(),
+  verification: z.enum(['unverified', 'verified', 'review_due']),
   passage: z.object({ id: z.string(), text: z.string() }).nullable().openapi({
     description: 'The best passage with the words. Null when the name of the document has them.',
   }),

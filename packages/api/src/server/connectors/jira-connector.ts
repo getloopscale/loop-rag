@@ -69,10 +69,7 @@ export function createJiraConnector(client: JiraClient, deps: JiraConnectorDeps 
             externalId: issue.id, // immutable id — stable across key renames
             name: issue.key,
             mimeType: 'text/plain',
-            ...(issue.updated !== '' ? { modifiedTime: issue.updated } : {}),
-            // KNOWN LIMITATION: JQL search never returns DELETED issues, so this connector
-            // cannot emit tombstones. A deleted issue lingers in the index. Deferred —
-            // deletion detection on the search axis needs a separate reconcile pass (backlog).
+            ...(issue.updated !== '' ? { modifiedTime: issue.updated, version: issue.updated } : {}),
             removed: false,
           });
           if (issue.updated !== '' && (newest === undefined || issue.updated > newest)) newest = issue.updated;
@@ -82,7 +79,7 @@ export function createJiraConnector(client: JiraClient, deps: JiraConnectorDeps 
       }
 
       const nextCursor = newest !== undefined ? JSON.stringify({ since: newest }) : (cursor ?? '');
-      return { sources: fromArray(sources), nextCursor };
+      return { sources: fromArray(sources), nextCursor, isComplete: () => since === undefined };
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {

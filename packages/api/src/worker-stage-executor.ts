@@ -36,6 +36,7 @@ import {
 import { withTimeout, type BreakerRegistry } from 'looprag-core/resilience';
 import type { Pool } from 'pg';
 
+import { NoTextError } from './server/ingest/ingest-failure.js';
 import type { IngestStage } from './server/ingest/ingest-state-machine.js';
 import { selectEmbedder } from './server/providers/embedder-selection.js';
 import type { DrainLogger } from './server/queue/graceful-drain.js';
@@ -193,6 +194,13 @@ async function findStoredVectors(
   return new Map(rows.map((row) => [embeddedText(row.text, row.section_title), JSON.parse(row.vector) as number[]]));
 }
 
+/** Where the pages start. The upload wrote it, so a value of another shape only means no pages. */
+function pagesOf(starts: unknown): { pages?: readonly (readonly [number, number | null])[] } {
+  return Array.isArray(starts) && starts.every((start) => Array.isArray(start) && typeof start[0] === 'number')
+    ? { pages: starts as [number, number | null][] }
+    : {};
+}
+
 export function buildDefaultStageExecutor(
   deps: BuildDefaultStageExecutorDeps,
 ): ExecuteStageFn {
@@ -282,7 +290,11 @@ export function buildDefaultStageExecutor(
         const marker = doc.source_type === 'wiki' && isFolderMarker(doc.name);
         const chunked: ChunkedDoc = marker
           ? { fragments: [], sourceUri: parsed.sourceUri }
-          : await chunkStage({ chunker }, parsed, doc.name);
+          : await chunkStage({ chunker }, parsed, doc.name, {
+              text: rawContent,
+              version: doc.version,
+              ...pagesOf(doc.metadata['page_starts']),
+            });
         // F-dom-pipe-NEW-1 absorbed (re-review HIGH): defense-in-depth
         // zero-fragment guard. The handler validates empty body.content
         // at the boundary (handlers/documents.ts), but the chunker
@@ -294,7 +306,7 @@ export function buildDefaultStageExecutor(
         // embeddings) that plan Risk 7 exists to eliminate. The catch
         // block in worker.ts transitions to 'failed' honestly.
         if (chunked.fragments.length === 0 && !marker) {
-          throw new Error(
+          throw new NoTextError(
             `[worker] parsing produced zero fragments for doc=${doc.id} ` +
               `(input may be empty or whitespace-only); refusing to ` +
               `transition to 'ready' with no content`,

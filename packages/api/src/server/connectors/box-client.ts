@@ -16,9 +16,11 @@ interface FolderItem {
   readonly type?: string;
   readonly id?: string;
   readonly name?: string;
+  readonly sha1?: string;
 }
 interface FolderItemsPage {
   readonly entries?: readonly FolderItem[];
+  readonly total_count?: number;
 }
 
 export interface BoxClientDeps {
@@ -34,7 +36,7 @@ export function createBoxClient(deps: BoxClientDeps): BoxClient {
   const authHeader = { Authorization: `Bearer ${deps.accessToken}` };
 
   async function itemsPage(folderId: string, offset: number): Promise<FolderItemsPage> {
-    const url = `${API_BASE}/folders/${folderId}/items?fields=id,name,type&limit=${pageLimit}&offset=${offset}`;
+    const url = `${API_BASE}/folders/${folderId}/items?fields=id,name,type,sha1&limit=${pageLimit}&offset=${offset}`;
     const res = await doFetch(url, { headers: authHeader });
     if (!res.ok) throw new BoxApiError(`box folder ${folderId} items failed: ${res.status}`, res.status);
     return (await res.json()) as FolderItemsPage;
@@ -56,13 +58,15 @@ export function createBoxClient(deps: BoxClientDeps): BoxClient {
         let offset = 0;
         for (;;) {
           const page = await itemsPage(folderId, offset);
-          const entries = page.entries ?? [];
+          const { entries } = page;
+          if (entries === undefined) throw new BoxApiError(`box folder ${folderId} came without its items`, 0);
           for (const e of entries) {
-            if (e.type === 'file' && e.id != null && e.name != null) files.push({ id: e.id, name: e.name });
+            if (e.type === 'file' && e.id != null && e.name != null) files.push({ id: e.id, name: e.name, ...(e.sha1 == null ? {} : { sha1: e.sha1 }) });
             else if (e.type === 'folder' && e.id != null) queue.push(e.id);
           }
           offset += entries.length;
-          if (entries.length < pageLimit) break; // a short page is the last page
+          // A short page is the last one, unless Box says that there is more.
+            if (entries.length === 0 || (entries.length < pageLimit && offset >= (page.total_count ?? 0))) break;
         }
       }
       return files;

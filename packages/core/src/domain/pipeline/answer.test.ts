@@ -145,6 +145,12 @@ describe('answerImpl (R1.5 T3.4)', () => {
     expect(r.answer).toBe('ok');
   });
 
+  it('says whether the answer cites a passage (#362)', async () => {
+    const ask = (text: string) => answerImpl(makeDeps(makeRetriever([makeChunk('1234567', 'fact')]), makeLlm(text)), 'q');
+    expect((await ask('It is so [1234567].')).has_sources).toBe(true);
+    expect((await ask('It is so.')).has_sources).toBe(false);
+  });
+
   it('answer_deterministic_with_stub_llm_provider_3_consecutive_runs', async () => {
     const chunk = makeChunk('1234567', 'fact');
     const deps = makeDeps(makeRetriever([chunk]), makeLlm('[1234567] fact'));

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 
 import { RetrievalRequestSchema } from '../../src/server/handlers/retrievals.js';
-import { AnswerRequestSchema } from '../../src/server/handlers/answers.js';
+import { AnswerRequestSchema } from '../../src/server/handlers/_internal/answer-request.js';
 
 /**
  * M10 (T4.1) — HTTP ↔ library retrieval knob-set parity (the M4 filter-parity
@@ -14,7 +14,7 @@ import { AnswerRequestSchema } from '../../src/server/handlers/answers.js';
  * are excluded from the tuning-knob set.
  */
 
-const INTERNAL_OR_STRUCTURAL = new Set(['query', 'workspaceId', 'collection', 'collection_id']);
+const INTERNAL_OR_STRUCTURAL = new Set(['query', 'workspaceId', 'collection', 'collection_id', 'collection_ids', 'previous_turns']);
 // HTTP-only post-retrieve knob (reranking is applied in the handler, not the
 // library retriever contract) — excluded from the retriever-tuning parity set.
 const HTTP_ONLY = new Set(['rerank_top_n']);

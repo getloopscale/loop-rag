@@ -70,6 +70,7 @@ export { ROUTES, EXEMPT_PATHS } from './routes.js';
 export type { RouteEntry } from './routes.js';
 
 export type {
+  ListDocumentsQuery,
   ListQuery,
   RetrievalStrategy,
   RetrievalParams,
@@ -96,11 +97,17 @@ export type {
   PageVersion,
   PageVersionsQuery,
   PageVersionList,
+  PageBacklinks,
   PageDiff,
+  PageHolder,
   DeleteOptions,
   TrashedItem,
   TrashList,
   TrashQuery,
   UsageCounts,
+  QuestionSettings,
+  QuestionsQuery,
+  RatedAnswer,
+  UnansweredQuestion,
   WorkspaceUsage,
 } from './types.js';

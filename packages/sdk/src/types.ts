@@ -6,23 +6,34 @@
  *
  * Reconciled against the handlers during /review (api-design findings B1/B2/H1-H4/M1).
  */
-import type { Citation } from 'looprag-contract/answer';
+import type { Citation, PreviousTurn } from 'looprag-contract/answer';
 import type { ScoredChunk } from 'looprag-contract/chunk';
+import type { DocumentStatus, VerificationState } from 'looprag-contract/document';
 import type { RetrievalResponse } from 'looprag-contract/retrieval';
 
 /**
  * Common pagination query for list endpoints.
  * MUST be a `type` (not `interface`): a type-alias object literal carries an
  * implicit index signature, making it assignable to the client's `QueryParams`.
- * Cursor endpoints (chunks, webhooks) use `cursor`; offset endpoints
- * (collections, documents, members, api-keys) use `offset` (the server ignores
- * `cursor` there — see `CursorPage` notes).
+ * `cursor` is the `next_cursor` of the page before. `offset` only counts without it, and only
+ * documents and collections have it.
  */
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
 export type ListQuery = {
   readonly limit?: number;
   readonly cursor?: string;
   readonly offset?: number;
+};
+
+/** `kind` is a page of the wiki or anything else. `updated_since` is an ISO time. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type ListDocumentsQuery = ListQuery & {
+  readonly collection_id?: string;
+  readonly kind?: 'page' | 'file';
+  readonly status?: DocumentStatus;
+  readonly updated_since?: string;
+  readonly owner_id?: string;
+  readonly verification?: VerificationState;
 };
 
 /** Retrieval strategy. v9-M2 (ADR 0009) removed 'graph' and 'global'. */
@@ -48,8 +59,12 @@ export interface RetrievalParams {
 /** `POST /v1/answers` and `/v1/answers/stream` request body (handler `AnswerRequestSchema`, strict). */
 export interface AnswerParams {
   readonly question: string;
-  /** Required by the API (`collection_id`, min length 1). */
-  readonly collection_id: string;
+  /** The collection to search. Without it and without `collection_ids`, every one of the workspace. */
+  readonly collection_id?: string;
+  /** Several collections, up to 100. Not together with `collection_id`. */
+  readonly collection_ids?: readonly string[];
+  /** The conversation so far, the oldest first. The answer says in `searched_question` what was searched. */
+  readonly previous_turns?: readonly PreviousTurn[];
   /** Retriever selection on the ask path (vector/keyword/hybrid). Default vector. */
   readonly strategy?: RetrievalStrategy;
   readonly top_k?: number;
@@ -117,6 +132,12 @@ export type AnswerDelta =
       readonly created_at: string;
       /** `no_evidence`: the documents have no answer. Absent when the server is older than this field. */
       readonly outcome?: 'answered' | 'no_evidence';
+      /** Whether the answer cites at least one passage. Absent when the server is older than this field. */
+      readonly has_sources?: boolean;
+      /** The question that was searched, when the request had `previous_turns`. */
+      readonly searched_question?: string;
+      /** The collections that were searched. */
+      readonly collection_ids?: readonly string[];
       /** M0 self-rag-self-check: present when the request set `self_check: true`. */
       readonly confidence?: 'high' | 'medium' | 'low';
     };
@@ -191,6 +212,8 @@ export interface PageVersionSummary {
   readonly name: string;
   /** `null` for a version saved before the history existed. */
   readonly author: PageAuthor | null;
+  /** Why the server wrote it: a page it links to has a new name. Then `author` gave that name. */
+  readonly reason?: { readonly kind: 'page_renamed'; readonly page_id: string; readonly from: string; readonly to: string } | null;
   readonly created_at: string;
 }
 export interface PageVersion extends PageVersionSummary {
@@ -208,6 +231,19 @@ export interface PageVersionList {
   readonly items: readonly PageVersionSummary[];
   /** The `before` of the next call, or `null` at the end of the history. */
   readonly next_before: number | null;
+}
+export interface PageHolder {
+  readonly id: string;
+  readonly name: string;
+  /** The sentence around each place, as the page writes it. */
+  readonly sentences: readonly string[];
+}
+export interface PageBacklinks {
+  /** The first 200 by name. */
+  readonly items: readonly PageHolder[];
+  readonly total: number;
+  /** Up to 50 pages that have the name in their text without a link. */
+  readonly mentions: readonly PageHolder[];
 }
 /** The changed lines. Each starts with "-" (removed), "+" (added) or a space (the same). */
 export interface PageDiff {
@@ -234,6 +270,40 @@ export interface UsageCounts<T = number> {
   readonly stored_bytes: T;
   /** Since the start of the month, in UTC. */
   readonly questions_per_month: T;
+}
+
+/** For how many days the questions are kept, up to 365. 0, the default, keeps none. */
+export interface QuestionSettings {
+  readonly retention_days: number;
+}
+
+/** `since` is an ISO time, the last 30 days when absent. `limit` goes up to 200, and is 50 when absent. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type QuestionsQuery = {
+  readonly since?: string;
+  readonly limit?: number;
+};
+
+/** A question that the documents did not answer. Those with the same words are one. */
+export interface UnansweredQuestion {
+  readonly question: string;
+  readonly times_asked: number;
+  /** How many different people asked it. */
+  readonly people: number;
+  readonly first_asked_at: string;
+  readonly last_asked_at: string;
+  readonly collection_ids: string[];
+}
+
+export interface RatedAnswer {
+  readonly answer_id: string;
+  readonly question: string;
+  readonly answer: string;
+  readonly helpful: boolean;
+  /** The documents that the answer cites. */
+  readonly document_ids: string[];
+  readonly asked_at: string;
+  readonly rated_at: string;
 }
 
 export interface WorkspaceUsage {

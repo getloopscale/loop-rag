@@ -7,7 +7,7 @@
  * full sweep — list every text/markdown blob across the configured repos (Git Trees,
  * recursive); the M11 sha-dedup makes unchanged files cheap no-ops (S3 ADR-2), so no
  * delta cursor is needed (`nextCursor:''`). The `owner/repo:path` is the stable
- * `external_id`. Deletions are a documented follow-up (as with S3).
+ * `external_id`.
  */
 import { basename } from 'node:path';
 
@@ -19,10 +19,16 @@ import { extractConnectorSource } from './_connector-extract.js';
 import { SourceUnavailableError } from './connector-sync.js';
 import { mimeFromName } from './mime-from-name.js';
 
+/** A file of the default branch. `sha` is the one of its content. */
+export interface GithubFile {
+  readonly path: string;
+  readonly sha: string;
+}
+
 /** Narrow port over the GitHub REST API (the DIP boundary; raw-fetch impl in `github-client.ts`). */
 export interface GithubClient {
   /** Every blob path in a repo's default branch (recursive tree). `repo` = "owner/name". */
-  listPaths(repo: string): Promise<string[]>;
+  listPaths(repo: string): Promise<GithubFile[]>;
   /** Download one file's bytes from a repo. */
   download(repo: string, path: string): Promise<Buffer>;
 }
@@ -83,15 +89,14 @@ export function createGithubConnector(client: GithubClient, repos: readonly stri
     async discover(): Promise<DiscoverResult> {
       const sources: SourceRef[] = [];
       for (const repo of repos) {
-        const paths = await client.listPaths(repo);
-        for (const path of paths) {
+        for (const { path, sha } of await client.listPaths(repo)) {
           const mimeType = mimeFromName(path);
           if (mimeType === undefined) continue; // unsupported type — skip
-          sources.push({ externalId: `${repo}:${path}`, name: basename(path), mimeType, removed: false });
+          sources.push({ externalId: `${repo}:${path}`, name: basename(path), mimeType, ...(sha === '' ? {} : { version: sha }), removed: false });
         }
       }
       // Full sweep — no delta cursor; the sha-dedup makes unchanged files cheap no-ops (S3 model).
-      return { sources: fromArray(sources), nextCursor: '' };
+      return { sources: fromArray(sources), nextCursor: '', isComplete: () => true };
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {

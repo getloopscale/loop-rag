@@ -12,16 +12,20 @@
  * @see schema collections.id → documents.collection_id FK cascade (R0.2)
  * @see T1.2 (sha256_hash + idempotency_key columns + partial unique idxs)
  */
+import type { DocumentFailure, DocumentVerification } from 'looprag-contract/document';
 import { createId } from '@paralleldrive/cuid2';
 
 import { assertTransition } from '../ingest/ingest-state-machine.js';
 import type { DocumentStatus } from '../ingest/ingest-state-machine.js';
 
 import { replaceCallerMetadata, withoutText } from './document-metadata.js';
+import { nextVerification, toVerification, type NewVerification, type VerificationState } from './document-verification.js';
+import { encodeListCursor, type ListCursor } from './list-cursor.js';
 import {
   continuesEdit,
   type Author,
   type EditRun,
+  type VersionReason,
   type PageVersion,
   type PageVersionsReader,
 } from './page-versions.js';
@@ -50,6 +54,11 @@ export interface Document {
   /** Monotonic revision counter; 1 on create, +1 each time the content is replaced. */
   readonly version: number;
   readonly metadata: Readonly<Record<string, unknown>>;
+  /** Why it failed. Null in any other status, and for one that failed before the reason was kept. */
+  readonly failure?: DocumentFailure | null;
+  /** The person who answers for it, as the caller named them. */
+  readonly owner_id?: string | null;
+  readonly verification?: DocumentVerification;
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -80,6 +89,8 @@ export interface CreateDocumentInput {
 export interface UpdateDocumentInput {
   readonly name?: string;
   readonly status?: DocumentStatus;
+  /** Given with the status `failed`. Any other status clears it. */
+  readonly failure?: DocumentFailure;
   readonly source_uri?: string | null;
   /** Replaces the whole object, server state included. For the ingest paths. */
   readonly metadata?: Record<string, unknown>;
@@ -93,6 +104,11 @@ export interface UpdateDocumentInput {
   readonly author?: Author;
   /** The file the text of a new version came from. A new text without it lets go of the file. */
   readonly original_id?: string;
+  readonly owner_id?: string | null;
+  /** Null takes the verification away. A write of another text does too, unless it has a `reason`. */
+  readonly verification?: NewVerification | null;
+  /** Why the server writes this version by itself. */
+  readonly reason?: VersionReason;
   /** Keeps the version before and the new one apart from the saves around them, as a restore needs. */
   readonly separate_version?: boolean;
 }
@@ -104,6 +120,8 @@ export interface TransactionSql {
 
 /** Sends the job of a document that is being created, and returns the id of the job. */
 export type EnqueueNewDocument = (documentId: string, db?: TransactionSql) => Promise<string | null>;
+
+export type EnqueueAfterUpdate = (db?: TransactionSql) => Promise<unknown>;
 
 /** The collection does not exist in the workspace of the caller. */
 export class CollectionNotFoundError extends Error {
@@ -129,20 +147,48 @@ export interface ListDocumentsOptions {
   readonly collection_id?: string;
 }
 
-/** Where a page of a list starts: right after this document, in order of creation. */
-export interface DocumentCursor {
-  /** ISO time as the store keeps it. PostgreSQL has microseconds, which a Date would lose. */
-  readonly created_at: string;
-  readonly id: string;
+/** Which documents a list has, and its total counts. */
+export interface DocumentFilters extends ListDocumentsOptions {
+  /** A page of the wiki, or anything else. */
+  readonly kind?: 'page' | 'file' | undefined;
+  readonly status?: Document['status'] | undefined;
+  /** ISO time. The documents changed at that moment or after it. */
+  readonly updated_since?: string | undefined;
+  readonly owner_id?: string | undefined;
+  readonly verification?: VerificationState | undefined;
 }
 
-export interface DocumentPageOptions extends ListDocumentsOptions {
+export interface DocumentPageOptions extends DocumentFilters {
   readonly source_type?: Document['source_type'];
   readonly name?: string;
   readonly limit: number;
   /** Ignored when `after` is given. */
   readonly offset?: number;
-  readonly after?: DocumentCursor;
+  readonly after?: ListCursor;
+}
+
+/** Naming an owner or verifying a document says something about it, and does not change it. */
+export const changesDocument = (input: UpdateDocumentInput): boolean =>
+  Object.keys(input).some((field) => field !== 'owner_id' && field !== 'verification');
+
+/** Whether a write gives the document another text. Its name and its tags are not the text. */
+export const changesText = (existing: Pick<Document, 'metadata'>, next: Readonly<Record<string, unknown>>): boolean =>
+  existing.metadata['raw_content'] !== next['raw_content'];
+
+/** A verification whose date passed since the document was stored is due for review. */
+function atThisMoment(document: Document): Document {
+  return { ...document, verification: toVerification(nextVerification(document.verification, undefined, false)) };
+}
+
+function isInFilters(document: Document, filters: DocumentFilters): boolean {
+  return (
+    (filters.collection_id === undefined || document.collection_id === filters.collection_id) &&
+    (filters.kind === undefined || (document.source_type === 'wiki') === (filters.kind === 'page')) &&
+    (filters.status === undefined || document.status === filters.status) &&
+    (filters.owner_id === undefined || document.owner_id === filters.owner_id) &&
+    (filters.verification === undefined || atThisMoment(document).verification?.state === filters.verification) &&
+    (filters.updated_since === undefined || Date.parse(document.updated_at) >= Date.parse(filters.updated_since))
+  );
 }
 
 export interface DocumentPage {
@@ -150,26 +196,6 @@ export interface DocumentPage {
   readonly items: Document[];
   /** Null when there is nothing after this page. */
   readonly next_cursor: string | null;
-}
-
-const CURSOR_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/;
-
-export function encodeDocumentCursor(cursor: DocumentCursor): string {
-  return Buffer.from(JSON.stringify([cursor.created_at, cursor.id])).toString('base64url');
-}
-
-/** Undefined when the text is not a cursor this server made. */
-export function decodeDocumentCursor(encoded: string): DocumentCursor | undefined {
-  try {
-    const value: unknown = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
-    if (!Array.isArray(value) || value.length !== 2) return undefined;
-    const [createdAt, id] = value as unknown[];
-    if (typeof createdAt !== 'string' || typeof id !== 'string') return undefined;
-    if (!CURSOR_TIME.test(createdAt) || Number.isNaN(Date.parse(createdAt))) return undefined;
-    return { created_at: createdAt, id };
-  } catch {
-    return undefined;
-  }
 }
 
 /** A page out of `rows`, which hold one row more than the page when something follows it. */
@@ -183,7 +209,7 @@ export function toDocumentPage(
     items: page.map(({ document }) => ({ ...document, metadata: withoutText(document.metadata) })),
     next_cursor:
       rows.length > limit && last !== undefined
-        ? encodeDocumentCursor({ created_at: last.created_at, id: last.document.id })
+        ? encodeListCursor({ created_at: last.created_at, id: last.document.id })
         : null,
   };
 }
@@ -233,7 +259,7 @@ export interface DocumentsRepository {
   list(workspaceId: string, opts?: ListDocumentsOptions): Promise<Document[]>;
   /** One page in order of creation, without the text. */
   listPage(workspaceId: string, opts: DocumentPageOptions): Promise<DocumentPage>;
-  count(workspaceId: string, opts?: ListDocumentsOptions): Promise<number>;
+  count(workspaceId: string, filters?: DocumentFilters): Promise<number>;
   update(
     workspaceId: string,
     id: string,
@@ -251,6 +277,8 @@ export interface DocumentsRepository {
     id: string,
     input: UpdateDocumentInput,
     expected: ExpectedDocumentState,
+    /** Sends the jobs that go with the write, in its transaction. */
+    enqueue?: EnqueueAfterUpdate,
   ): Promise<UpdateIfUnchangedOutcome>;
   delete(workspaceId: string, id: string): Promise<boolean>;
   /**
@@ -338,14 +366,20 @@ function rejectIfIllegalTransition(
 
 /** Apply partial update to an existing document (CC extraction — T0.1/T1.3). */
 function applyUpdate(existing: Document, input: UpdateDocumentInput): Document {
+  const metadata = nextMetadata(existing.metadata, input);
   return {
     ...existing,
     name: input.name ?? existing.name,
     status: input.status ?? existing.status,
+    failure: nextFailure(existing, input),
     source_uri: input.source_uri === undefined ? existing.source_uri : input.source_uri,
-    metadata: nextMetadata(existing.metadata, input),
+    metadata,
+    owner_id: input.owner_id === undefined ? (existing.owner_id ?? null) : input.owner_id,
+    verification: toVerification(
+      nextVerification(existing.verification, input.verification, input.reason === undefined && changesText(existing, metadata)),
+    ),
     version: input.bump_version === true ? existing.version + 1 : existing.version,
-    updated_at: new Date().toISOString(),
+    updated_at: changesDocument(input) ? new Date().toISOString() : existing.updated_at,
   };
 }
 
@@ -366,12 +400,13 @@ function findByPredicate(
 
 type StoredVersion = PageVersion & EditRun;
 
-const versionOf = (doc: Document, author: Author | null, editing_since: Date | null): StoredVersion => {
+const versionOf = (doc: Document, author: Author | null, editing_since: Date | null, reason: VersionReason | null): StoredVersion => {
   const okf = doc.metadata['okf'];
   return {
     version: doc.version,
     name: doc.name,
     author,
+    reason,
     editing_since,
     created_at: doc.updated_at,
     content: typeof doc.metadata['raw_content'] === 'string' ? doc.metadata['raw_content'] : '',
@@ -384,20 +419,20 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
   /** By document, the oldest first. */
   const versions = new Map<string, StoredVersion[]>();
 
-  const recordVersion = (doc: Document, author: Author | null, separate: boolean): void => {
+  const recordVersion = (doc: Document, author: Author | null, separate: boolean, reason: VersionReason | null = null): void => {
     if (doc.source_type !== 'wiki') return;
     const earlier = versions.get(doc.id) ?? [];
     const previous = earlier[earlier.length - 1];
     const now = new Date(doc.updated_at);
     const continued = !separate && previous !== undefined && continuesEdit(previous, author, now);
     const since = separate || previous === undefined ? null : continued ? previous.editing_since : now;
-    versions.set(doc.id, [...(continued ? earlier.slice(0, -1) : earlier), versionOf(doc, author, since)]);
+    versions.set(doc.id, [...(continued ? earlier.slice(0, -1) : earlier), versionOf(doc, author, since, reason)]);
   };
 
   /** Return the row only when it belongs to the caller's workspace. */
   const owned = (workspaceId: string, id: string): Document | undefined => {
     const d = store.get(id);
-    return d !== undefined && d.workspace_id === workspaceId ? d : undefined;
+    return d !== undefined && d.workspace_id === workspaceId ? atThisMoment(d) : undefined;
   };
 
   return {
@@ -418,6 +453,8 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
         external_id: input.external_id ?? null,
         version: 1,
         metadata: { ...input.metadata, ...(jobId === null ? {} : { job_id: jobId }) },
+        owner_id: null,
+        verification: toVerification(nextVerification(undefined, undefined, false)),
         created_at: now,
         updated_at: now,
       };
@@ -448,7 +485,7 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
         .filter(
           (d) =>
             d.workspace_id === workspaceId &&
-            (opts.collection_id === undefined || d.collection_id === opts.collection_id) &&
+            isInFilters(d, opts) &&
             (opts.source_type === undefined || d.source_type === opts.source_type) &&
             (opts.name === undefined || d.name === opts.name),
         )
@@ -461,16 +498,12 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
       const start = after === undefined ? (opts.offset ?? 0) : 0;
       const rows = matching
         .slice(start, start + opts.limit + 1)
-        .map((document) => ({ document, created_at: document.created_at }));
+        .map((document) => ({ document: atThisMoment(document), created_at: document.created_at }));
       return Promise.resolve(toDocumentPage(rows, opts.limit));
     },
-    count(workspaceId, opts) {
+    count(workspaceId, filters = {}) {
       return Promise.resolve(
-        Array.from(store.values()).filter(
-          (d) =>
-            d.workspace_id === workspaceId &&
-            (opts?.collection_id === undefined || d.collection_id === opts.collection_id),
-        ).length,
+        Array.from(store.values()).filter((d) => d.workspace_id === workspaceId && isInFilters(d, filters)).length,
       );
     },
     update(workspaceId, id, input) {
@@ -484,14 +517,14 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
       if (rej !== undefined) return rej;
       const updated = applyUpdate(existing, input);
       store.set(id, updated);
-      if (input.bump_version === true) recordVersion(updated, input.author ?? null, input.separate_version === true);
+      if (input.bump_version === true) recordVersion(updated, input.author ?? null, input.separate_version === true, input.reason ?? null);
       return Promise.resolve(updated);
     },
-    updateIfUnchanged(workspaceId, id, input, expected) {
+    async updateIfUnchanged(workspaceId, id, input, expected, enqueue) {
       const existing = owned(workspaceId, id);
-      if (existing === undefined) return Promise.resolve({ outcome: 'not_found' });
+      if (existing === undefined) return { outcome: 'not_found' };
       if (!isExpectedState(existing, expected)) {
-        return Promise.resolve({ outcome: 'conflict' });
+        return { outcome: 'conflict' };
       }
       // #74: transition validation (parity with PG) AFTER the CAS predicate — an
       // illegal reset (e.g. deleting→pending) rejects rather than silently writing.
@@ -499,8 +532,9 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
       if (rej !== undefined) return rej;
       const updated = applyUpdate(existing, input);
       store.set(id, updated);
-      if (input.bump_version === true) recordVersion(updated, input.author ?? null, input.separate_version === true);
-      return Promise.resolve({ outcome: 'updated', document: updated });
+      if (input.bump_version === true) recordVersion(updated, input.author ?? null, input.separate_version === true, input.reason ?? null);
+      await enqueue?.();
+      return { outcome: 'updated', document: updated };
     },
     delete(workspaceId, id) {
       if (owned(workspaceId, id) === undefined) return Promise.resolve(false);
@@ -561,6 +595,9 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
         source_uri: input.source_uri ?? null,
         sha256_hash: input.sha256_hash,
         metadata: input.metadata ?? existing.metadata,
+        verification: toVerification(
+          nextVerification(existing.verification, undefined, changesText(existing, input.metadata ?? existing.metadata)),
+        ),
         status: 'pending',
         version: existing.version + 1,
         updated_at: new Date().toISOString(),
@@ -576,7 +613,7 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
         rows
           .reverse()
           .slice(0, limit)
-          .map(({ version, name, author, created_at }) => ({ version, name, author, created_at })),
+          .map(({ version, name, author, reason, created_at }) => ({ version, name, author, reason, created_at })),
       );
     },
     getVersion(workspaceId, documentId, version) {
@@ -584,4 +621,10 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
       return Promise.resolve(versions.get(documentId)?.find((v) => v.version === version));
     },
   };
+}
+
+/** The reason a document has after a write: only a write of the status changes it. */
+export function nextFailure(existing: Document, input: UpdateDocumentInput): DocumentFailure | null {
+  if (input.status === undefined) return existing.failure ?? null;
+  return input.status === 'failed' ? (input.failure ?? null) : null;
 }

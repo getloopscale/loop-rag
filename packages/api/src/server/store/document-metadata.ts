@@ -16,6 +16,7 @@ const RESERVED_METADATA_KEYS = [
   'loaded_chunks',
   'job_id',
   'ocr_gap',
+  'page_starts',
 ] as const;
 
 /** The reserved keys that hold the text of the document. A list leaves them out. */

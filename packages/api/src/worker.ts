@@ -48,11 +48,13 @@ import type PgBoss from 'pg-boss';
 
 import { parseBatchSize } from './env-flags.js';
 import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
+import { toDocumentFailure } from './server/ingest/ingest-failure.js';
 import {
   isTerminal,
   nextStage,
   type IngestStage,
 } from './server/ingest/ingest-state-machine.js';
+import { warnWithoutFfmpeg } from './server/ingest/video-frames.js';
 import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
 import { originalStorageFrom } from './server/originals/original-storage.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
@@ -67,12 +69,14 @@ import {
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
 import { createServiceMetrics, metricsPortFrom, serveMetrics } from './server/metrics/service-metrics.js';
 import { startMaintenance } from './server/queue/maintenance.js';
+import { relinkPages, type WikiRelinkJob } from './server/queue/wiki-relink.js';
 import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
 import type { CollectionsRepository } from './server/store/collections-store.js';
 import type { Document, DocumentsRepository } from './server/store/documents-store.js';
+import { createWikiPagesReader } from './server/store/wiki-pages.js';
 // r5 L2: types now live in worker-types.ts (breaks the worker<->stage-executor
 // type cycle). Re-exported here so existing `from './worker.js'` importers
 // (tests, integration) keep resolving unchanged.
@@ -104,23 +108,6 @@ export interface IngestJobPayload {
   readonly data: IngestJobData;
 }
 
-export interface WebhookDeliveryWriter {
-  /**
-   * F-xval-1 fix: persist a webhook_deliveries row per document status
-   * transition. Real HTTP delivery is deferred to R4.1.6; this slice
-   * seeds the table so the downstream slice has data to consume.
-   */
-  recordStatusTransition(args: {
-    doc_id: string;
-    // r4-api-workspace-isolation — the owning workspace, threaded so webhook
-    // emission only reaches same-workspace endpoints.
-    workspace_id: string;
-    from: string;
-    to: string;
-    at: Date;
-  }): Promise<void>;
-}
-
 // F-wire-5 absorbed: parameter type for createIngestJobHandler — consumed
 // only in this file. The exported factory IS the public contract; this
 // shape descriptor doesn't need a separate import surface.
@@ -135,12 +122,6 @@ interface IngestJobDeps {
    */
   readonly executeStage: ExecuteStageFn;
   readonly logger: DrainLogger;
-  /**
-   * F-xval-1 fix: writes webhook_deliveries rows on each status
-   * transition (pending→processing, processing→ready, processing→failed,
-   * etc.). Optional — when undefined, the worker just doesn't emit.
-   */
-  readonly webhookWriter?: WebhookDeliveryWriter;
   /**
    * M9 caching layer — when present, the worker bumps the document's
    * collection `cache_epoch` on ingest COMPLETION (the authoritative
@@ -285,15 +266,6 @@ export function createIngestJobHandler(
         // stamp closes the enqueue-window and makes the fence below reliable.
         // Only the job id is written: `initial` may already be older than the row (#342).
         await deps.docsRepo.update(workspaceId, docId, { status: 'processing', job_id: job.id });
-        if (deps.webhookWriter !== undefined) {
-          await deps.webhookWriter.recordStatusTransition({
-            doc_id: docId,
-            workspace_id: workspaceId,
-            from: 'pending',
-            to: 'processing',
-            at: new Date(),
-          });
-        }
       }
 
       let ctx: PipelineCtx = {};
@@ -358,15 +330,6 @@ export function createIngestJobHandler(
         { status: 'processing', jobId: job.id },
       );
       if (finalOutcome.outcome !== 'updated') return; // superseded / deleted — the fresh job owns it
-      if (deps.webhookWriter !== undefined) {
-        await deps.webhookWriter.recordStatusTransition({
-          doc_id: docId,
-            workspace_id: workspaceId,
-          from: 'processing',
-          to: 'ready',
-          at: new Date(),
-        });
-      }
 
       // Issue #86 — emit per-tier ingest metering at the authoritative completion
       // point (one row per successfully-ingested document). Fail-soft: a metering
@@ -426,16 +389,7 @@ export function createIngestJobHandler(
           deps.logger.info({ err: String(err), docId, retry: job.data.retry ?? 0 }, 'ingest failed for now; trying again later');
           return;
         }
-        if (owned) await deps.docsRepo.update(workspaceId, docId, { status: 'failed' });
-        if (owned && deps.webhookWriter !== undefined) {
-          await deps.webhookWriter.recordStatusTransition({
-            doc_id: docId,
-            workspace_id: workspaceId,
-            from: 'processing',
-            to: 'failed',
-            at: new Date(),
-          });
-        }
+        if (owned) await deps.docsRepo.update(workspaceId, docId, { status: 'failed', failure: toDocumentFailure(err) });
       } catch (transitionErr) {
         deps.logger.error(
           { err: transitionErr, docId },
@@ -453,6 +407,14 @@ export function createIngestJobHandler(
     }
   };
 }
+
+interface ConnectorSyncJob {
+  readonly connection_id: string;
+  readonly workspace_id: string;
+  readonly only_failed?: boolean;
+}
+
+const CONNECTOR_SYNCS_AT_ONCE = 4;
 
 interface SetupWorkerDeps {
   readonly pool: Pool;
@@ -480,7 +442,9 @@ interface SetupWorkerDeps {
   readonly setupDrain?: (opts: SetupGracefulDrainOptions) => void;
   /** M12 connector-foundation: optional per-connection sync handler. Registered
    * only when the connector env (vault key + Google OAuth app secret) is present. */
-  readonly connectorSync?: (payload: { connection_id: string; workspace_id: string }) => Promise<void>;
+  readonly connectorSync?: (payload: ConnectorSyncJob) => Promise<void>;
+  /** Writes again the links to a wiki page that has a new name (#356). */
+  readonly wikiRelink?: (job: WikiRelinkJob) => Promise<unknown>;
   /**
    * #243: registers the webhook delivery consumer and starts the orphan reconciler, returning
    * the reconciler's handle. Tenant-spanning work, so it lives here and not in the API, which
@@ -555,14 +519,20 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   // M12 connector-foundation: register the connector-sync handler when wired.
   if (deps.connectorSync !== undefined) {
     const connectorSync = deps.connectorSync;
-    await deps.queue.work<{ connection_id: string; workspace_id: string }>(
-      JOB_NAMES.CONNECTOR_SYNC,
-      async (jobs) => {
+    // Several at once: a large source takes long, and the others would wait for it.
+    for (let loop = 0; loop < CONNECTOR_SYNCS_AT_ONCE; loop += 1) {
+      await deps.queue.work<ConnectorSyncJob>(JOB_NAMES.CONNECTOR_SYNC, async (jobs) => {
         for (const job of jobs) {
           await connectorSync(job.data);
         }
-      },
-    );
+      });
+    }
+  }
+  const { wikiRelink } = deps;
+  if (wikiRelink !== undefined) {
+    await deps.queue.work<WikiRelinkJob>(JOB_NAMES.WIKI_RELINK, async (jobs) => {
+      for (const job of jobs) await wikiRelink(job.data);
+    });
   }
   // F-pipe-11 absorbed: `async () => { await ... }` reads as "drain step"
   // unambiguously; the previous `.then(() => undefined)` was a TS type-narrow
@@ -934,6 +904,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     }
   }
 
+  // A connector can bring a video too.
+  void warnWithoutFfmpeg(warn);
+
   // T4.1: LOOPRAG_ALLOW_PLACEHOLDER_WORKER env gate REMOVED. With real
   // executeStage wired below (T3.1 + lib stage closures from T1.1-T1.4),
   // the gate's safety function is fulfilled by the implementation.
@@ -1030,13 +1003,13 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   const bxClientId = deps.env['BOX_OAUTH_CLIENT_ID'];
   const bxClientSecret = deps.env['BOX_OAUTH_CLIENT_SECRET'];
   let connectorSync:
-    | ((payload: { connection_id: string; workspace_id: string }) => Promise<void>)
+    | ((payload: ConnectorSyncJob) => Promise<void>)
     | undefined;
   // M16: the connector-sync consumer always wires (the `web` provider needs no
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { createZendeskClient }, { createZendeskConnector, parseZendeskConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { createZendeskClient }, { createZendeskConnector, parseZendeskConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresConnectionItems }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -1075,6 +1048,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/zendesk-connector.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
+        import('./server/store/connection-items.js'),
         import('./server/store/webhook-endpoints-store-pg.js'),
         import('./server/webhooks/webhook-enqueuer.js'),
         import('@paralleldrive/cuid2'),
@@ -1199,9 +1173,13 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     });
     connectorSync = (payload): Promise<void> =>
       syncConnection(
-        { connectionsRepo, documentsRepo: docsRepo, queue, vault, tokenService: tokenServiceFor, emitVersionCreated, connectorFactory },
+        {
+          connectionsRepo, items: createPostgresConnectionItems(pool, payload.workspace_id), documentsRepo: docsRepo, queue, vault,
+          tokenService: tokenServiceFor, emitVersionCreated, connectorFactory,
+        },
         payload.workspace_id,
         payload.connection_id,
+        { onlyFailed: payload.only_failed === true },
       ).then(() => undefined);
   }
 
@@ -1226,6 +1204,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     concurrency: parseIngestConcurrency(deps.env['LOOPRAG_INGEST_CONCURRENCY']),
     logger,
     ...(connectorSync !== undefined ? { connectorSync } : {}),
+    wikiRelink: (job) => relinkPages({ pages: createWikiPagesReader(pool), repository: docsRepo, queue }, job),
     startWebhooks: () => startWebhookBackgroundWork({ pool, queue, env: deps.env, logger: webhookLogger }),
     startIngestRecovery: () =>
       startIngestRecovery({
@@ -1238,6 +1217,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       startMaintenance({
         pool,
         originalStorage: originalStorageFrom(deps.env),
+        connectorQueue: connectorSync === undefined ? undefined : queue,
         info: (message) => log.info(`[worker] ${message}`),
         warn: (message) => log.warn(`[worker] ${message}`),
       }),

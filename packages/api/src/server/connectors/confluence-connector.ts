@@ -72,11 +72,7 @@ export function createConfluenceConnector(client: ConfluenceClient, deps: Conflu
             externalId: p.id,
             name: p.title,
             mimeType: 'text/html',
-            ...(p.lastModified !== '' ? { modifiedTime: p.lastModified } : {}),
-            // KNOWN LIMITATION: CQL search never returns DELETED pages, so this connector
-            // cannot emit tombstones (unlike the Drive/MS-365 delta axis). A page deleted at
-            // the origin lingers in the index. Deferred — deletion detection on the search
-            // axis needs a separate reconcile pass (backlog).
+            ...(p.lastModified !== '' ? { modifiedTime: p.lastModified, version: p.lastModified } : {}),
             removed: false,
           });
           if (p.lastModified !== '' && (newest === undefined || p.lastModified > newest)) newest = p.lastModified;
@@ -86,7 +82,7 @@ export function createConfluenceConnector(client: ConfluenceClient, deps: Conflu
       }
 
       const nextCursor = newest !== undefined ? JSON.stringify({ since: newest }) : (cursor ?? '');
-      return { sources: fromArray(sources), nextCursor };
+      return { sources: fromArray(sources), nextCursor, isComplete: () => since === undefined };
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {

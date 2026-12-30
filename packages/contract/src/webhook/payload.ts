@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { DocumentFailureSchema } from '../document/document-failure.js';
 import { DocumentStatusSchema } from '../document/document-status.js';
 
 /**
@@ -45,6 +46,9 @@ const DocumentLifecycleDataSchema = z
     occurred_at: z.string().datetime(),
   })
   .strict();
+
+/** `failure` is absent for a document that failed before the server kept the reason. */
+const DocumentFailedDataSchema = DocumentLifecycleDataSchema.extend({ failure: DocumentFailureSchema.optional() }).strict();
 
 const DocumentVersionCreatedDataSchema = z
   .object({
@@ -101,7 +105,7 @@ export const WebhookPayloadSchema = z.discriminatedUnion('event_type', [
     .object({
       event_id: z.string(),
       event_type: z.literal('document.failed'),
-      data: DocumentLifecycleDataSchema,
+      data: DocumentFailedDataSchema,
     })
     .strict(),
   z

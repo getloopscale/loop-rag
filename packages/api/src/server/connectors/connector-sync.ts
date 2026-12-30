@@ -1,30 +1,26 @@
 /**
- * M12 connector-foundation (T4.2) — the connector sync service.
+ * One run of a connection: it lists the source, brings what is new or changed, and removes what is gone.
  *
- * A sync run: resolve a fresh access token (refresh before expiry) → build the
- * Google Drive connector → discover sources (full first, incremental after) →
- * for each source map it to a stable `external_id` (the Drive fileId) and ingest
- * via the SHARED `resolveIngest` (M11: unchanged = no-op, changed = version
- * bump), or delete the document when the source was removed → advance the cursor
- * ONLY on success. Single-flight per connection (status guard) so a concurrent
- * job cannot double-ingest.
- *
- * Failure handling (Unbreakable Rule 8): a revoked refresh_token flips the
- * connection status (fail-closed, no retry loop); a Drive 429/5xx leaves the
- * prior cursor so the next run retries the delta.
- *
- * @see .claude/knowledge-base/discoveries/blueprints/connector-foundation-blueprint.md D3
+ * - One run at a time for each connection. A run that dies lets go of it after `SYNC_LEASE_MS`.
+ * - An item that cannot be read does not stop the run. It is kept with the reason, and tried again (#379).
+ * - A refused access, a rate limit or a source that is down does stop it. The cursor stays where it was.
+ * - An item is only removed when the source says so, or when a complete listing no longer has it and the
+ *   source confirms (#378).
  */
-import type { Connector } from 'looprag-core/connectors';
+import type { ConnectionFailure, ConnectionItemFailure } from 'looprag-contract/connector';
+import type { Connector, SourceRef } from 'looprag-core/connectors';
 import type PgBoss from 'pg-boss';
 
 import {
   resolveIngest,
   type DocumentVersionCreatedEmitter,
 } from '../ingest/resolve-ingest.js';
+import { FileParseError } from '../ingest/file-to-text.js';
+import { isPassingFailure } from '../queue/ingest-recovery.js';
 import { createJsonLogger } from '../shared/logger.js';
 import { sha256 } from '../shared/sha256-hash.js';
-import type { ConnectionsRepository } from '../store/connections-store.js';
+import type { ConnectionItems, StoredItem } from '../store/connection-items.js';
+import { SYNC_LEASE_MS, type Connection, type ConnectionsRepository } from '../store/connections-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 
 import type { CredentialVault } from './credential-vault.js';
@@ -36,13 +32,7 @@ import {
 
 const syncLog = createJsonLogger();
 
-/**
- * M15 — a source that existed at discovery time but is gone at fetch time (e.g. an
- * S3 object deleted between the `ListObjectsV2` page and the `GetObject`). A
- * connector's `fetch` throws this to signal "skip THIS source, keep syncing the
- * rest" — a generic per-source resilience signal (any connector may use it),
- * distinct from a real failure which fails the whole run fail-closed.
- */
+/** This item cannot be read, and the others still can. The cause tells why; without one it is gone. */
 export class SourceUnavailableError extends Error {
   readonly externalId: string;
   constructor(externalId: string, cause?: unknown) {
@@ -54,6 +44,8 @@ export class SourceUnavailableError extends Error {
 }
 
 export interface ConnectorSyncDeps {
+  /** What the connection has read before. */
+  readonly items: ConnectionItems;
   readonly connectionsRepo: ConnectionsRepository;
   readonly documentsRepo: DocumentsRepository;
   readonly queue?: PgBoss | undefined;
@@ -84,163 +76,327 @@ export interface ConnectorSyncDeps {
   readonly connectorFactory: (providerId: string, credentialMaterial: string) => Connector;
 }
 
+export interface SyncOptions {
+  /** Reads again only the items that failed. */
+  readonly onlyFailed?: boolean;
+}
+
 export interface SyncResult {
   readonly skipped?: boolean;
   readonly ingested: number;
   readonly deleted: number;
   readonly bumped: number;
-  /** M15: per-source skips (a vanished / oversized / unparseable object). */
-  readonly skippedSources: number;
+  /** Items that could not be brought in this run. */
+  readonly failed: number;
   readonly status: string;
 }
 
-/**
- * Run one sync for a connection. Returns a summary; never throws for expected
- * provider failures (they flip the connection status instead).
- */
+/** A source without a feed of removals is listed whole this often. */
+const COMPLETE_LISTING_EVERY_MS = 24 * 60 * 60 * 1000;
+/** So many items in a row that the source refuses or does not answer: the problem is the source. */
+const FAILURES_IN_A_ROW = 5;
+const PAGE = 200;
+
+const CONNECTION_FAILURES = {
+  access_refused: 'The source refused the access, or is no longer there. Check the connection if this goes on.',
+  rate_limited: 'The source asked to wait. The next run goes on from here.',
+  source_unavailable: 'The source did not answer. The next run goes on from here.',
+  internal_error: 'The run stopped with an error. The log of the worker has the reason.',
+} as const satisfies Record<ConnectionFailure['code'], string>;
+
+const READ_FAILURES = {
+  not_found: 'The source no longer has this item, or no longer shares it.',
+  access_refused: 'The source refused the access to this item.',
+  unreadable: 'The file is damaged, protected or of a kind that has no text.',
+  too_large: 'The file is larger than the limit.',
+  source_unavailable: 'The source did not give this item. The next run tries again.',
+  internal_error: 'This item could not be read. The log of the worker has the reason.',
+} as const satisfies Record<ConnectionItemFailure['code'], string>;
+
+const TOO_LARGE_ERRORS = new Set(['S3ObjectTooLargeError', 'PageTooLargeError', 'DriveFileTooLargeError']);
+
+/** What happened, by the error of the provider. The text of the error stays in the log: it can have a credential. */
+function classify(error: unknown): ConnectionItemFailure['code'] | 'login_refused' | 'rate_limited' {
+  if (error instanceof SourceUnavailableError) return error.cause === undefined ? 'not_found' : classify(error.cause);
+  if (error instanceof FileParseError) return 'unreadable';
+  if (!(error instanceof Error)) return 'internal_error';
+  if (TOO_LARGE_ERRORS.has(error.name)) return 'too_large';
+  if (error.name === 'S3ObjectNotFoundError') return 'not_found';
+  const { status, code, fatal, skippable } = error as { status?: unknown; code?: unknown; fatal?: unknown; skippable?: unknown };
+  if (code === 'UNSUPPORTED_ENCODING') return 'unreadable';
+  if (status === 401 || fatal === true) return 'login_refused';
+  if (status === 429) return 'rate_limited';
+  if (status === 404 || status === 410 || skippable === true) return 'not_found';
+  if (status === 403) return 'access_refused';
+  if ((typeof status === 'number' && status >= 500) || isPassingFailure(error)) return 'source_unavailable';
+  return 'internal_error';
+}
+
+function toConnectionFailure(error: unknown): ConnectionFailure {
+  const found = classify(error);
+  const code =
+    found === 'login_refused' || found === 'access_refused' || found === 'not_found'
+      ? 'access_refused'
+      : found === 'rate_limited' || found === 'source_unavailable'
+        ? found
+        : 'internal_error';
+  return { code, message: CONNECTION_FAILURES[code] };
+}
+
+/** Another run took the connection, so this one must not write anything else. */
+class SyncLostError extends Error {
+  override readonly name = 'SyncLostError';
+}
+
+/** The credential as the connector takes it: a plain configuration, a key, or an access token still valid. */
+async function openCredential(deps: ConnectorSyncDeps, conn: Connection): Promise<string> {
+  if (conn.credentials_iv === '' && conn.credentials_tag === '') return conn.encrypted_credentials;
+  if (deps.vault === undefined) {
+    throw new Error(`connection ${conn.id} has an encrypted credential but no vault is configured`);
+  }
+  const decrypted = deps.vault.decrypt({
+    ciphertext: conn.encrypted_credentials,
+    iv: conn.credentials_iv,
+    tag: conn.credentials_tag,
+  });
+  const oauthService = deps.tokenService(conn.provider_id);
+  if (oauthService === undefined) return decrypted;
+  const resolved = await oauthService.resolveAccessToken(JSON.parse(decrypted) as OAuthCredential);
+  if (resolved.updated !== undefined) {
+    const enc = deps.vault.encrypt(JSON.stringify(resolved.updated));
+    await deps.connectionsRepo.updateCredential(conn.workspace_id, conn.id, {
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+  }
+  return resolved.accessToken;
+}
+
+/** Runs a connection once. It throws when the run stops, and the connection then says why. */
 export async function syncConnection(
   deps: ConnectorSyncDeps,
   workspaceId: string,
   connectionId: string,
+  options: SyncOptions = {},
 ): Promise<SyncResult> {
+  const nothing = { ingested: 0, deleted: 0, bumped: 0, failed: 0 };
   const conn = await deps.connectionsRepo.get(workspaceId, connectionId);
-  if (conn === undefined) {
-    return { ingested: 0, deleted: 0, bumped: 0, skippedSources: 0, status: 'not_found' };
-  }
-  // Single-flight + fail-closed skip (review M12-PIPE-06 + HIGH-1): an ATOMIC
-  // compare-and-set claims the connection only when its status is claimable
-  // (active/error). A concurrent job (status already 'syncing') OR a fail-closed
-  // connection (revoked/expired — EC-1: do NOT re-attempt every trigger) fails
-  // the CAS and is skipped. No TOCTOU between the read and the claim.
-  const claimed = await deps.connectionsRepo.claimForSync(workspaceId, connectionId);
-  if (!claimed) {
-    return { skipped: true, ingested: 0, deleted: 0, bumped: 0, skippedSources: 0, status: conn.status };
-  }
+  if (conn === undefined) return { ...nothing, status: 'not_found' };
+  const runId = await deps.connectionsRepo.claimForSync(workspaceId, connectionId);
+  if (runId === null) return { ...nothing, skipped: true, status: conn.status };
 
-  // Resolve the credential MATERIAL for the connector:
-  //  - CREDENTIAL-LESS (M16 ADR-1): empty iv/tag ⇒ the blob is a PLAINTEXT config
-  //    (a `web` crawl config — non-secret); skip the vault decrypt AND the token
-  //    step entirely (the vault is optional for a no-credential provider).
-  //  - api-key (M15): decrypt, no token step (tokenService → undefined).
-  //  - OAuth: decrypt, refresh the access token before expiry (persist a rotation).
-  let credentialMaterial: string;
+  const lease = { lost: false };
+  const heartbeat = setInterval(() => {
+    deps.connectionsRepo.renewSync(workspaceId, connectionId, runId).then(
+      (renewed) => (lease.lost = !renewed),
+      // The database did not answer. The lease is longer than this, so the next beat tries again.
+      () => undefined,
+    );
+  }, SYNC_LEASE_MS / 5);
+  heartbeat.unref();
+
+  const run = createRun(deps, conn, lease);
+  const finish = async (outcome: Omit<Parameters<ConnectionsRepository['finishSync']>[3], 'item_count' | 'failed_item_count'>): Promise<void> =>
+    deps.connectionsRepo.finishSync(workspaceId, connectionId, runId, { ...outcome, ...(await deps.items.count(connectionId)) });
   try {
-    if (conn.credentials_iv === '' && conn.credentials_tag === '') {
-      // No encryption ⇒ the stored blob IS the material (plaintext config). No vault.
-      credentialMaterial = conn.encrypted_credentials;
+    const connector = deps.connectorFactory(conn.provider_id, await openCredential(deps, conn));
+    if (options.onlyFailed === true) {
+      await run.readFailedAgain(connector);
+      // The source was not listed, so why the last listing stopped is still true.
+      await finish({ status: conn.failure === null ? 'active' : 'error', failure: conn.failure });
     } else {
-    if (deps.vault === undefined) {
-      // A credential-bearing connection needs a vault — fail-closed on a misconfigured deploy.
-      throw new Error(`connection ${connectionId} has an encrypted credential but no vault is configured`);
-    }
-    const decrypted = deps.vault.decrypt({
-      ciphertext: conn.encrypted_credentials,
-      iv: conn.credentials_iv,
-      tag: conn.credentials_tag,
-    });
-    const oauthService = deps.tokenService(conn.provider_id);
-    if (oauthService === undefined) {
-      // Non-OAuth (api-key): the credential IS the material the connector needs.
-      credentialMaterial = decrypted;
-    } else {
-      const cred = JSON.parse(decrypted) as OAuthCredential;
-      const resolved = await oauthService.resolveAccessToken(cred);
-      credentialMaterial = resolved.accessToken;
-      if (resolved.updated !== undefined) {
-        const enc = deps.vault.encrypt(JSON.stringify(resolved.updated));
-        await deps.connectionsRepo.updateCredential(workspaceId, connectionId, {
-          encrypted_credentials: enc.ciphertext,
-          credentials_iv: enc.iv,
-          credentials_tag: enc.tag,
-        });
-      }
-    }
+      const { nextCursor, wasComplete } = await run.readSource(connector);
+      await finish({
+        status: 'active', failure: null, cursor: nextCursor, synced: true,
+        ...(wasComplete ? { listed_at: run.start } : {}),
+      });
     }
   } catch (err) {
+    if (err instanceof SyncLostError) return { ...run.totals, skipped: true, status: 'syncing' };
     if (err instanceof OAuthRevokedError) {
-      await deps.connectionsRepo.updateStatus(workspaceId, connectionId, err.nextStatus);
-      return { ingested: 0, deleted: 0, bumped: 0, skippedSources: 0, status: err.nextStatus };
+      await finish({ status: err.nextStatus, failure: { code: 'access_refused', message: CONNECTION_FAILURES.access_refused } });
+      return { ...run.totals, status: err.nextStatus };
     }
-    await deps.connectionsRepo.updateStatus(workspaceId, connectionId, 'error');
+    const failure = toConnectionFailure(err);
+    await finish({ status: 'error', failure });
+    syncLog.warn(
+      { connection_id: connectionId, workspace_id: workspaceId, provider_id: conn.provider_id, code: failure.code, ...run.totals },
+      'connector.sync.stopped',
+    );
     throw err;
+  } finally {
+    clearInterval(heartbeat);
+  }
+  syncLog.info(
+    { connection_id: connectionId, workspace_id: workspaceId, provider_id: conn.provider_id, ...run.totals },
+    'connector.sync.completed',
+  );
+  return { ...run.totals, status: 'active' };
+}
+
+interface Run {
+  readonly start: Date;
+  readonly totals: { ingested: number; deleted: number; bumped: number; failed: number };
+  readSource(connector: Connector): Promise<{ readonly nextCursor: string; readonly wasComplete: boolean }>;
+  readFailedAgain(connector: Connector): Promise<void>;
+}
+
+function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly lost: boolean }): Run {
+  const { items } = deps;
+  const start = new Date();
+  const totals = { ingested: 0, deleted: 0, bumped: 0, failed: 0 };
+  let failuresInARow = 0;
+  /** A part of the source did not answer, so what is missing from the listing can be there. */
+  let sourceFaltered = false;
+
+  async function keepFailure(item: SourceRef, failure: ConnectionItemFailure, error: unknown): Promise<void> {
+    totals.failed += 1;
+    await items.save(conn.id, item, failure, start);
+    syncLog.info(
+      {
+        connection_id: conn.id, workspace_id: conn.workspace_id, external_id: item.externalId, step: failure.step, code: failure.code,
+        error_name: error instanceof Error ? error.name : typeof error,
+      },
+      'connector.sync.item_failed',
+    );
   }
 
-  let ingested = 0;
-  let deleted = 0;
-  let bumped = 0;
-  let skippedSources = 0;
-  try {
-    // Build the connector INSIDE the try: for a non-OAuth provider the factory parses
-    // the raw credential and can throw on a corrupt stored blob — that must flip the
-    // status to 'error', never leave the connection wedged in 'syncing' (the claim
-    // already set 'syncing'; an uncaught throw here would freeze it there forever).
-    const connector = deps.connectorFactory(conn.provider_id, credentialMaterial);
-    const { sources, nextCursor } = await connector.discover(conn.cursor ?? undefined);
-    // Process one source at a time (bounds memory — EC-2).
-    for await (const src of sources) {
-      if (src.removed === true) {
-        const existing = await deps.documentsRepo.checkExternalId(workspaceId, conn.collection_id, src.externalId);
-        if (existing !== undefined) {
-          await deps.documentsRepo.delete(workspaceId, existing.id);
-          deleted += 1;
-        }
-        continue;
-      }
-      let content;
-      try {
-        content = await connector.fetch(src);
-      } catch (err) {
-        // M15: a source that vanished between discovery and fetch is skipped (the
-        // sweep continues); any other error propagates and fails the run fail-closed.
-        if (err instanceof SourceUnavailableError) {
-          skippedSources += 1;
-          syncLog.info(
-            { connection_id: connectionId, workspace_id: workspaceId, external_id: src.externalId },
-            'connector.sync.source_skipped',
-          );
-          continue;
-        }
-        throw err;
-      }
-      const outcome = await resolveIngest(
-        {
-          repository: deps.documentsRepo,
-          queue: deps.queue,
-          emitVersionCreated: deps.emitVersionCreated,
-        },
-        workspaceId,
+  async function bring(connector: Connector, item: SourceRef): Promise<void> {
+    if (lease.lost) throw new SyncLostError();
+    let content;
+    try {
+      if (item.error !== undefined) throw item.error;
+      content = await connector.fetch(item);
+      failuresInARow = 0;
+    } catch (err) {
+      const code = classify(err);
+      if (code === 'login_refused' || code === 'rate_limited') throw err;
+      await keepFailure(item, { step: 'read', code, message: READ_FAILURES[code] }, err);
+      if (code === 'source_unavailable') sourceFaltered = true;
+      // A listing that brings errors is still a source that answers.
+      if (item.error !== undefined) return;
+      failuresInARow = code === 'source_unavailable' || code === 'access_refused' ? failuresInARow + 1 : 0;
+      if (failuresInARow === FAILURES_IN_A_ROW) throw err;
+      return;
+    }
+    let outcome;
+    try {
+      outcome = await resolveIngest(
+        { repository: deps.documentsRepo, queue: deps.queue, emitVersionCreated: deps.emitVersionCreated },
+        conn.workspace_id,
         {
           collection_id: conn.collection_id,
-          name: src.name,
+          name: item.name,
           source_type: 'raw',
           source_uri: null,
           sha256_hash: sha256(content.text),
-          external_id: src.externalId,
-          // M4 — connector ingest is text; default to the cheap `fast` tier.
-          // #104 — thread the connector's image-only-PDF signal into the document metadata.
+          external_id: item.externalId,
+          // Connector content is text already, so the cheap tier is enough.
           metadata: {
             raw_content: content.text,
             connector: conn.provider_id,
             ingest_mode: 'fast',
             ...(content.ocr_gap === true ? { ocr_gap: true } : {}),
+            ...(content.page_starts === undefined ? {} : { page_starts: content.page_starts }),
           },
         },
       );
-      if (outcome.kind === 'version_bumped') bumped += 1;
-      if (outcome.kind === 'created' || outcome.kind === 'version_bumped') ingested += 1;
+    } catch (err) {
+      // The database or the queue does not answer, and it would not for the next item either.
+      if (isPassingFailure(err)) throw err;
+      return keepFailure(item, { step: 'save', code: 'internal_error', message: 'This item could not be saved. The log of the worker has the reason.' }, err);
     }
-    // Advance the cursor + mark active ONLY on a fully successful run.
-    await deps.connectionsRepo.updateCursor(workspaceId, connectionId, nextCursor);
-    await deps.connectionsRepo.updateStatus(workspaceId, connectionId, 'active');
-  } catch (err) {
-    // A Drive failure (429/5xx) leaves the prior cursor for the next run.
-    await deps.connectionsRepo.updateStatus(workspaceId, connectionId, 'error');
-    throw err;
+    if (outcome.kind === 'collection_not_found') throw new Error(`collection ${conn.collection_id} does not exist`);
+    if (outcome.kind === 'deleting_conflict') {
+      return keepFailure(item, { step: 'save', code: 'internal_error', message: 'The document was being removed. The next run tries again.' }, outcome.kind);
+    }
+    if (outcome.kind === 'version_bumped') totals.bumped += 1;
+    if (outcome.kind !== 'cached') totals.ingested += 1;
+    // The same text as another item has no document of its own. Without a version it is read again, and gets
+    // one when the other item leaves the source.
+    const { externalId, name, mimeType } = item;
+    await items.save(conn.id, outcome.document.external_id === externalId ? item : { externalId, name, mimeType }, null, start);
   }
 
-  syncLog.info(
-    { connection_id: connectionId, workspace_id: workspaceId, provider_id: conn.provider_id, ingested, deleted, bumped, skipped_sources: skippedSources },
-    'connector.sync.completed',
-  );
-  return { ingested, deleted, bumped, skippedSources, status: 'active' };
+  async function remove(externalId: string): Promise<void> {
+    if (lease.lost) throw new SyncLostError();
+    if (!(await items.isInAnother(conn.id, externalId))) {
+      const document = await deps.documentsRepo.checkExternalId(conn.workspace_id, conn.collection_id, externalId);
+      if (document !== undefined) {
+        await deps.documentsRepo.delete(conn.workspace_id, document.id);
+        totals.deleted += 1;
+      }
+    }
+    await items.forget(conn.id, externalId);
+  }
+
+  /**
+   * A listing can miss an item that changed place while it was read, so one that is missing is asked for by
+   * itself. If the source still gives it, it only leaves when the next complete listing misses it too.
+   */
+  async function isGone(connector: Connector, item: StoredItem, seenAt: Date): Promise<boolean> {
+    try {
+      await connector.fetch(item);
+      return !sourceFaltered && conn.last_listed_at !== null && seenAt < new Date(conn.last_listed_at);
+    } catch (err) {
+      const code = classify(err);
+      if (code === 'login_refused' || code === 'rate_limited') throw err;
+      return code === 'not_found';
+    }
+  }
+
+  async function removeMissing(connector: Connector): Promise<void> {
+    let after: string | undefined;
+    for (;;) {
+      const page = await items.missing(conn.id, start, PAGE, after);
+      for (const item of page) if (await isGone(connector, item, item.seenAt)) await remove(item.externalId);
+      if (page.length < PAGE) return;
+      after = page.at(-1)?.externalId;
+    }
+  }
+
+  async function readFailedAgain(connector: Connector): Promise<void> {
+    let after: string | undefined;
+    for (;;) {
+      const page = await items.failed(conn.id, PAGE, after);
+      for (const item of page) await bring(connector, item);
+      if (page.length < PAGE) return;
+      after = page.at(-1)?.externalId;
+    }
+  }
+
+  /** What failed before and may pass now. The listing of a run by changes does not have it again. */
+  async function retryEarlierFailures(connector: Connector): Promise<void> {
+    let after: string | undefined;
+    for (;;) {
+      const page = await items.failed(conn.id, PAGE, after);
+      for (const item of page) {
+        if (item.failure.code === 'unreadable' || item.failure.code === 'too_large' || item.seenAt >= start) continue;
+        await bring(connector, item);
+      }
+      if (page.length < PAGE) return;
+      after = page.at(-1)?.externalId;
+    }
+  }
+
+  return {
+    start,
+    totals,
+    readFailedAgain,
+    async readSource(connector) {
+      const listedAt = conn.last_listed_at === null ? 0 : Date.parse(conn.last_listed_at);
+      const listAll = connector.reportsRemovals !== true && start.getTime() - listedAt >= COMPLETE_LISTING_EVERY_MS;
+      const { sources, nextCursor, isComplete } = await connector.discover(listAll ? undefined : (conn.cursor ?? undefined));
+      // One at a time, which bounds the memory.
+      for await (const item of sources) {
+        if (item.removed === true) await remove(item.externalId);
+        else if (item.error !== undefined || !(await items.isUnchanged(conn.id, item, start))) await bring(connector, item);
+      }
+      const wasComplete = isComplete?.() === true;
+      if (wasComplete) await removeMissing(connector);
+      else await retryEarlierFailures(connector);
+      return { nextCursor, wasComplete };
+    },
+  };
 }

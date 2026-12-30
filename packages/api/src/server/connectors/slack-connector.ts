@@ -118,6 +118,7 @@ export function createSlackConnector(client: SlackClient, deps: SlackConnectorDe
     async discover(cursor?: string): Promise<DiscoverResult> {
       const cursorMap = parseCursor(cursor);
       const nextMap: Record<string, string> = { ...cursorMap };
+      let skippedChannel = false;
       const sources: SourceRef[] = [];
 
       // Enumerate all channels the bot can read (paginated), keeping members only.
@@ -156,7 +157,6 @@ export function createSlackConnector(client: SlackClient, deps: SlackConnectorDe
                 externalId,
                 name: `#${channel.name}`,
                 mimeType: 'text/plain',
-                modifiedTime: msg.ts,
                 removed: false,
               });
               if (newest === undefined || msg.ts > newest) newest = msg.ts;
@@ -170,6 +170,7 @@ export function createSlackConnector(client: SlackClient, deps: SlackConnectorDe
           // error propagates and fails the whole run fail-closed.
           if (err instanceof SlackApiError && err.skippable) {
             warn({ channel: channel.id, reason: err.slackError });
+            skippedChannel = true;
             continue;
           }
           throw err;
@@ -178,7 +179,11 @@ export function createSlackConnector(client: SlackClient, deps: SlackConnectorDe
         if (newest !== undefined) nextMap[channel.id] = newest;
       }
 
-      return { sources: fromArray(sources), nextCursor: JSON.stringify(nextMap) };
+      return {
+        sources: fromArray(sources),
+        nextCursor: JSON.stringify(nextMap),
+        isComplete: () => (cursor ?? '') === '' && !skippedChannel,
+      };
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {

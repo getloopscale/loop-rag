@@ -6,7 +6,7 @@
  * (Basic auth). `discover` full-sweeps the Help Center article ids (paginated walk); the M11
  * sha-dedup makes unchanged articles cheap no-ops (S3 model), so no delta cursor (`nextCursor:''`).
  * `fetch` gets one article and composes its title + HTML body → text (via `fileToText`). The
- * `article:{id}` is the stable `external_id`. Deletions are a documented follow-up (as S3).
+ * `article:{id}` is the stable `external_id`.
  */
 import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag-core/connectors';
 
@@ -20,10 +20,17 @@ export interface ZendeskArticle {
   readonly bodyHtml: string;
 }
 
+export interface ZendeskArticleRef {
+  readonly id: string;
+  readonly title: string;
+  /** Empty when Zendesk does not tell. */
+  readonly updatedAt: string;
+}
+
 /** Narrow port over the Zendesk REST API (the DIP boundary; raw-fetch impl in `zendesk-client.ts`). */
 export interface ZendeskClient {
-  /** Every Help Center article id (paginated walk). */
-  listArticleIds(): Promise<string[]>;
+  /** Every Help Center article, without its text (paginated walk). */
+  listArticles(): Promise<ZendeskArticleRef[]>;
   /** One article's title + HTML body. */
   getArticle(id: string): Promise<ZendeskArticle>;
 }
@@ -78,9 +85,15 @@ export function createZendeskConnector(client: ZendeskClient): Connector {
     providerId: 'zendesk',
 
     async discover(): Promise<DiscoverResult> {
-      const ids = await client.listArticleIds();
-      const sources: SourceRef[] = ids.map((id) => ({ externalId: `${ID_PREFIX}${id}`, name: id, mimeType: 'text/html', removed: false }));
-      return { sources: fromArray(sources), nextCursor: '' };
+      const articles = await client.listArticles();
+      const sources: SourceRef[] = articles.map(({ id, title, updatedAt }) => ({
+        externalId: `${ID_PREFIX}${id}`,
+        name: title,
+        mimeType: 'text/html',
+        ...(updatedAt === '' ? {} : { version: updatedAt }),
+        removed: false,
+      }));
+      return { sources: fromArray(sources), nextCursor: '', isComplete: () => true };
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {

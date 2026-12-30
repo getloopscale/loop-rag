@@ -22,6 +22,10 @@ const summarySchema = z.object({
   version: z.number(),
   name: z.string(),
   author: authorSchema,
+  reason: z
+    .object({ kind: z.literal('page_renamed'), page_id: z.string(), from: z.string(), to: z.string() })
+    .nullable()
+    .openapi({ description: 'Why the server wrote the version: a page it links to has a new name. Null when a person or a program wrote it.' }),
   created_at: z.string(),
 });
 const json = <T extends z.ZodType>(description: string, schema: T) => ({
@@ -95,6 +99,7 @@ const currentVersion = (page: Document): PageVersion => {
     version: page.version,
     name: page.name,
     author: null,
+    reason: null,
     created_at: page.updated_at,
     content: typeof content === 'string' ? content : '',
     okf: okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : null,
@@ -128,7 +133,7 @@ export function registerWikiVersionsRoutes(app: OpenAPIHono, deps: WikiVersionsD
     const stored = await deps.versions.listVersions(page.workspace_id, page.id, { before, limit: limit + 1 });
     const found: PageVersionSummary[] =
       before === undefined && stored[0]?.version !== page.version
-        ? [(({ version, name, author, created_at }) => ({ version, name, author, created_at }))(currentVersion(page)), ...stored]
+        ? [(({ version, name, author, reason, created_at }) => ({ version, name, author, reason, created_at }))(currentVersion(page)), ...stored]
         : stored;
     const items = found.slice(0, limit);
     return c.json({ items, next_before: found.length > limit ? (items[items.length - 1]?.version ?? null) : null }, 200);
@@ -139,8 +144,8 @@ export function registerWikiVersionsRoutes(app: OpenAPIHono, deps: WikiVersionsD
     if (page === undefined) return pageNotFound(c);
     const found = await findVersion(page, parseVersion(c.req.param('version')));
     if (found === undefined) return versionNotFound(c);
-    const { version, name, author, created_at, content, okf } = found;
-    return c.json({ version, name, author, created_at, content, okf }, 200);
+    const { version, name, author, reason, created_at, content, okf } = found;
+    return c.json({ version, name, author, reason, created_at, content, okf }, 200);
   });
 
   app.get('/v1/wiki/pages/:id/diff', requireScopeOnPrincipal('rag:read'), async (c) => {

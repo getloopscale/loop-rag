@@ -12,7 +12,7 @@
  */
 
 
-import type { Answer, AnswerOutcome, Confidence } from 'looprag-contract/answer';
+import type { Answer, AnswerOutcome, Confidence, PreviousTurn } from 'looprag-contract/answer';
 import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { RetrieveParams } from 'looprag-contract/retrieval';
 import type { Pool } from 'pg';
@@ -104,7 +104,8 @@ export interface QueryOptions {
    * existing caller. Reuses the retrieve-params strategy type (no new import). */
   strategy?: RetrieveParams['strategy'];
   filter?: RetrieveParams['filter'];
-  collection?: string;
+  /** One collection, or several. Absent: every one of the workspace. */
+  collection?: RetrieveParams['collection'];
   /** issue #61 — tenant isolation 2nd layer; threaded to the retriever's chunk SELECT.
    * Set by the API layer from the resolved Principal (never the client body). */
   workspaceId?: string;
@@ -121,6 +122,8 @@ export interface QueryOptions {
 /** Options for `pipeline.answer`. Extends QueryOptions and adds LLM-side
  * controls. */
 export interface AnswerOptions extends QueryOptions {
+  /** What was asked and answered before, the oldest first. The question is then searched as one that stands on its own. */
+  previous_turns?: readonly PreviousTurn[];
   /** How to run the searches that the model asks for. Default: like the search of the question. */
   further_strategy?: RetrieveParams['strategy'];
   model?: string;
@@ -147,7 +150,7 @@ export interface AnswerOptions extends QueryOptions {
 export type AnswerDelta =
   | { type: 'delta'; text: string }
   | { type: 'citations'; citations: Answer['citations']; retrieved_chunks: ScoredChunk[] }
-  | { type: 'done'; id: string; trace_id: string; created_at: string; outcome: AnswerOutcome; confidence?: Confidence };
+  | { type: 'done'; id: string; trace_id: string; created_at: string; outcome: AnswerOutcome; has_sources: boolean; searched_question?: string; confidence?: Confidence };
 
 export interface Pipeline {
   ingest(input: IngestInput): Promise<IngestResult>;

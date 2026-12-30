@@ -12,7 +12,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import type { AuthVerifier, Principal, WorkspaceRole } from '../auth/auth-verifier.js';
 import { DEFAULT_OWNER_USER_ID, DEFAULT_WORKSPACE_ID, roleSatisfies } from '../auth/auth-verifier.js';
 import { BearerAuthVerifier, readApiKey } from '../auth/bearer-verifier.js';
-import { RAG_DATA_SCOPES, scopeSatisfies } from '../auth/scope-hierarchy.js';
+import { ACT_FOR_USER_SCOPE, RAG_DATA_SCOPES, scopeSatisfies } from '../auth/scope-hierarchy.js';
 import { createJsonLogger, type Logger } from '../shared/logger.js';
 
 const BEARER_RE = /^bearer\s+(.+)$/i;
@@ -100,6 +100,18 @@ export function requireRole(min: WorkspaceRole): MiddlewareHandler {
     await next();
   };
   return Object.assign(guard, { [ROLE_GUARD_MARKER]: min });
+}
+
+/**
+ * For what only the people in charge may see, on routes that the console calls too. The credential of
+ * the platform has no role: it speaks for the person of each request, and the platform checks the role
+ * of that person before it calls.
+ */
+export function requireAdminOrPlatform(): MiddlewareHandler {
+  const byRole = requireRole('admin');
+  const guard: MiddlewareHandler = async (c, next): Promise<void | Response> =>
+    getPrincipal(c).scopes.includes(ACT_FOR_USER_SCOPE) ? next() : byRole(c, next);
+  return Object.assign(guard, { [ROLE_GUARD_MARKER]: 'admin' });
 }
 
 /**

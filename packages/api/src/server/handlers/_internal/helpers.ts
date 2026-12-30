@@ -270,6 +270,7 @@ export function reingestMetadata(
   // #104 — `ocr_gap` is a server-authoritative ingest signal; a re-ingest re-derives it
   // (the /file path re-detects + re-sets after this; raw/url correctly leave it absent).
   delete next['ocr_gap'];
+  delete next['page_starts'];
   return next;
 }
 

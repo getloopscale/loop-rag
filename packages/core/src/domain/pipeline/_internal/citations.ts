@@ -41,7 +41,8 @@ export function shortIdFor(chunkId: string): string {
   return chunkId.slice(-7);
 }
 
-const CITATION_PATTERN = /\[([a-z0-9_]{7,8})\]/gi;
+/** `[abc1234]`, and also the passages that a model writes together: `[abc1234, def5678]`. */
+const CITATION_PATTERN = /\[([a-z0-9_]{7,8}(?:\s*[,;]\s*[a-z0-9_]{7,8})*)\]/gi;
 
 export function formatChunksForPrompt(chunks: ScoredChunk[]): FormattedChunks {
   const shortIdMap = new Map<string, ScoredChunk>();
@@ -62,6 +63,23 @@ export function formatChunksForPrompt(chunks: ScoredChunk[]): FormattedChunks {
   return { text: lines.join('\n\n'), shortIdMap };
 }
 
+/** Where the passage is in its document. A passage indexed by an earlier release does not have it. */
+function placeOf({
+  spanStart: start,
+  spanEnd: end,
+  documentVersion: version,
+  pageNumber: page,
+  lastPage,
+}: ScoredChunk['metadata']): Partial<Citation> {
+  if (typeof start !== 'number' || typeof end !== 'number' || typeof version !== 'number') return {};
+  return {
+    version,
+    span: { start, end },
+    ...(typeof page === 'number' ? { page } : {}),
+    ...(typeof lastPage === 'number' ? { last_page: lastPage } : {}),
+  };
+}
+
 export function extractCitations(
   text: string,
   shortIdMap: Map<string, ScoredChunk>,
@@ -69,18 +87,15 @@ export function extractCitations(
   if (!text) return [];
   const seen = new Set<string>();
   const citations: Citation[] = [];
-  for (const match of text.matchAll(CITATION_PATTERN)) {
-    const shortId = match[1]!.toLowerCase();
+  for (const marker of [...text.matchAll(CITATION_PATTERN)].flatMap((match) => match[1]!.split(/\s*[,;]\s*/))) {
+    const shortId = marker.toLowerCase();
     if (seen.has(shortId)) continue;
     seen.add(shortId);
     // shortIdMap keys are stored as-emitted (preserve their case).
     // We do a case-insensitive lookup by checking both as-is and lowercase.
-    const chunk = shortIdMap.get(shortId) ?? shortIdMap.get(match[1]!);
+    const chunk = shortIdMap.get(shortId) ?? shortIdMap.get(marker);
     if (!chunk) continue; // ignore hallucinated markers
-    citations.push({
-      document_id: chunk.document_id,
-      chunk_id: chunk.id,
-    });
+    citations.push({ document_id: chunk.document_id, chunk_id: chunk.id, quote: chunk.text, ...placeOf(chunk.metadata) });
   }
   return citations;
 }

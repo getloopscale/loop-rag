@@ -31,6 +31,7 @@ import { Pool, type PoolConfig } from 'pg';
 import type PgBoss from 'pg-boss';
 
 import { createApp } from './server/app.js';
+import { warnWithoutFfmpeg } from './server/ingest/video-frames.js';
 import { createServiceMetrics, metricsPortFrom, serveMetrics } from './server/metrics/service-metrics.js';
 import { originalStorageFrom } from './server/originals/original-storage.js';
 import { createOriginals, type Originals } from './server/originals/originals.js';
@@ -117,6 +118,11 @@ export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
   pool.on('error', (err) => {
     deps.warn(`[looprag-api] idle client error: ${redactUri(String(err))}`);
   });
+  // The pool listens to a client only while it is idle. One in use between two queries, as in a
+  // transaction, has no listener of its own (#372). Its next query fails, and who took it handles that.
+  pool.on('connect', (client) => {
+    client.on('error', (err) => deps.warn(`[looprag-api] client error: ${redactUri(String(err))}`));
+  });
   if (deps.asynchronousCommit === true) {
     // The queries of a client run in order, so this one is before any other.
     pool.on('connect', (client) => {
@@ -181,6 +187,7 @@ async function bootServer(): Promise<void> {
       throw err;
     }
   }
+  void warnWithoutFfmpeg(warn);
   const pool = rawPool === undefined ? undefined : tenantScopedPool(rawPool);
   const queue = resolveQueue({ env: process.env, warn });
 

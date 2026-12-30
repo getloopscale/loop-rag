@@ -24,7 +24,7 @@ const CITATIONS_DELTA: AnswerDelta = {
   citations: [{ document_id: 'doc_0xxxxxxxxxxxxxxxxxxxxxxx', chunk_id: 'chk_0xxxxxxxxxxxxxxxxxxxxxxx' }],
   retrieved_chunks: [],
 };
-const DONE_DELTA: AnswerDelta = { type: 'done', outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+const DONE_DELTA: AnswerDelta = { type: 'done', outcome: 'answered' as const, has_sources: true, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
 
 /** Stub pipeline whose answerStream yields the given deltas (then optionally throws). */
 function streamingPipeline(deltas: AnswerDelta[], throwAfter?: Error): Pipeline {
@@ -72,7 +72,7 @@ function fakeWriter(): {
   };
 }
 
-const REQ: AnswerStreamRequest = { question: 'q', top_k: 5, collection_id: 'col_x' };
+const REQ: AnswerStreamRequest = { question: 'q', top_k: 5, collection: 'col_x' };
 
 describe('POST /v1/answers/stream (r4-api-answers-streaming T1.1)', () => {
   let collectionsRepo: ReturnType<typeof createInMemoryCollectionsRepository>;

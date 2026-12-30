@@ -40,7 +40,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 import { and, count, desc, eq, isNull, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/node-postgres';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { collections } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
@@ -51,6 +51,7 @@ import type {
   ListCollectionsOptions,
   UpdateCollectionInput,
 } from './collections-store.js';
+import { encodeListCursor } from './list-cursor.js';
 
 const ID_PREFIX = 'col_';
 
@@ -82,8 +83,22 @@ export function _mapRow(row: CollectionRow): Collection {
   };
 }
 
+/** A cursor cut to the milliseconds of a Date would skip or repeat rows. */
+const MICROSECONDS = sql<string>`to_char(${collections.created_at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
 /** Not in the trash (#345). `delete` leaves it out, to remove a collection from there too. */
 const LIVE = isNull(collections.deleted_at);
+
+/**
+ * Makes the cached answers of a collection unreachable. Every store calls it in the transaction that
+ * changes a passage or a document, so an answer never outlives the text it came from.
+ */
+export async function bumpCacheEpoch(db: Pick<NodePgDatabase, 'update'>, workspaceId: string, id: string): Promise<void> {
+  await db
+    .update(collections)
+    .set({ cache_epoch: sql`${collections.cache_epoch} + 1` })
+    .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)));
+}
 
 export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepository {
   const db = drizzle(pool);
@@ -143,6 +158,33 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
           ? await (offset > 0 ? base.offset(offset) : base)
           : await base.limit(opts.limit).offset(offset);
       return rows.map(_mapRow);
+    },
+
+    async listPage(workspaceId, { limit, offset = 0, after }) {
+      const rows = await db
+        .select({ row: collections, created_at: MICROSECONDS })
+        .from(collections)
+        .where(
+          and(
+            eq(collections.workspace_id, workspaceId),
+            LIVE,
+            after === undefined
+              ? undefined
+              : sql`(${collections.created_at}, ${collections.id}) < (${after.created_at}::timestamptz, ${after.id})`,
+          ),
+        )
+        .orderBy(desc(collections.created_at), desc(collections.id))
+        .limit(limit + 1)
+        .offset(after === undefined ? offset : 0);
+      const page = rows.slice(0, limit);
+      const last = page[page.length - 1];
+      return {
+        items: page.map(({ row }) => _mapRow(row)),
+        next_cursor:
+          last !== undefined && rows.length > limit
+            ? encodeListCursor({ created_at: last.created_at, id: last.row.id })
+            : null,
+      };
     },
 
     async count(workspaceId: string): Promise<number> {
@@ -208,10 +250,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
     async bumpCacheEpoch(workspaceId: string, id: string): Promise<void> {
       // DB-side atomic increment (race-safe — two concurrent bumps both land,
       // no read-modify-write in app code). EC: scoped to the owning workspace.
-      await db
-        .update(collections)
-        .set({ cache_epoch: sql`${collections.cache_epoch} + 1` })
-        .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)));
+      await bumpCacheEpoch(db, workspaceId, id);
     },
   };
 }

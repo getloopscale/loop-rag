@@ -73,12 +73,21 @@ export const ROUTES: readonly RouteEntry[] = [
   { method: 'get', path: '/v1/wiki/pages/{id}/versions', handler: 'wiki.versions' },
   { method: 'get', path: '/v1/wiki/pages/{id}/versions/{version}', handler: 'wiki.version' },
   { method: 'get', path: '/v1/wiki/pages/{id}/diff', handler: 'wiki.diff' },
+  { method: 'get', path: '/v1/wiki/pages/{id}/backlinks', handler: 'wiki.backlinks' },
+  { method: 'put', path: '/v1/documents/{id}/verification', handler: 'documents.verify' },
+  { method: 'delete', path: '/v1/documents/{id}/verification', handler: 'documents.unverify' },
   { method: 'post', path: '/v1/wiki/pages/{id}/restore', handler: 'wiki.restore' },
   // trash (3)
   { method: 'get', path: '/v1/trash', handler: 'trash.list' },
   { method: 'post', path: '/v1/trash/{id}/restore', handler: 'trash.restore' },
   { method: 'delete', path: '/v1/trash/{id}', handler: 'trash.del' },
   { method: 'get', path: '/v1/usage', handler: 'usage.retrieve' },
+  // the questions that a workspace keeps (5)
+  { method: 'get', path: '/v1/questions/unanswered', handler: 'questions.unanswered' },
+  { method: 'get', path: '/v1/questions/rated', handler: 'questions.rated' },
+  { method: 'get', path: '/v1/questions/settings', handler: 'questions.settings' },
+  { method: 'put', path: '/v1/questions/settings', handler: 'questions.updateSettings' },
+  { method: 'post', path: '/v1/answers/{id}/feedback', handler: 'answers.rate' },
 ];
 
 /**

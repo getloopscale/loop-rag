@@ -12,6 +12,7 @@
 #              runs, in up to three jobs: looprag-api's static checks, looprag-api's suite, and
 #              the other packages together
 #   isolation  the image, the worker and PostgreSQL on their own, through one whole journey
+#   integration  the suites of looprag-api and looprag-core on a real PostgreSQL
 #
 # Until 2026-12-15 every package had two jobs and looprag-api's suite three shards, next to four
 # jobs for the checks and the gate. Each job is billed as whole minutes and spends about 40 s on
@@ -19,7 +20,7 @@
 # 297 minutes for 159 minutes of work.
 #
 # What stays on develop: ci.yml over every package plus the dependency-integrity and packaging
-# smoke jobs (the publish gate), integration.yml (pgvector), security-sast.yml (semgrep, gitleaks)
+# smoke jobs (the publish gate), security-sast.yml (semgrep, gitleaks)
 # and the Trivy scan. Nothing left the pipeline; it runs where its cost is paid once.
 #
 # `PR gate` is the single check to read: it fails when any job failed or was cancelled.
@@ -184,9 +185,18 @@ jobs:
       - name: Build, start and walk through the product
         run: dev/isolation/run.sh
 
+  # The job without a provider key. The others of that workflow run only at night or by hand.
+  integration:
+    name: integration
+    needs: checks
+    if: ${{ !cancelled() && needs.checks.outputs.any == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/integration.yml
+
   gate:
     name: PR gate
-    needs: [checks, package, isolation]
+    needs: [checks, package, isolation, integration]
     if: ${{ always() }}
     # One vCPU at a third of the price: this job only reads the results of the others.
     runs-on: ubuntu-slim

@@ -54,13 +54,9 @@ describe('CollectionSchema', () => {
       id: makeId('col'),
       name: 'support-docs',
       description: 'Customer support knowledge base',
-      is_default: false,
-      context_aware: true,
-      metadata_schema: null,
-      limits: {},
-      limit_exceeded_at: null,
+      workspace_id: 'default',
+      metadata: {},
       created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
     };
     expect(CollectionSchema.safeParse(collection).success).toBe(true);
   });
@@ -70,13 +66,9 @@ describe('CollectionSchema', () => {
       id: makeId('doc'),
       name: 'x',
       description: null,
-      is_default: false,
-      context_aware: false,
-      metadata_schema: null,
-      limits: {},
-      limit_exceeded_at: null,
+      workspace_id: 'default',
+      metadata: {},
       created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
     };
     expect(CollectionSchema.safeParse(bad).success).toBe(false);
   });

@@ -1,3 +1,4 @@
+import type { ConnectionFailure, ConnectionItemFailure } from 'looprag-contract/connector';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -206,6 +207,8 @@ export const documents = pgTable(
     chunk_count: integer('chunk_count'),
     metadata: jsonb('metadata').notNull().default(sql`'{}'::jsonb`),
     errors: text('errors').array().notNull().default(sql`ARRAY[]::text[]`),
+    /** Why the document failed, as `DocumentFailure`. Null in any other status (#350). */
+    failure: jsonb('failure'),
     /**
      * R4.1.3 T1.2: SHA256 content-hash for idempotency dedupe per ADR D4.
      * Partial unique on (collection_id, sha256_hash) enables EC-2 race recovery
@@ -238,12 +241,19 @@ export const documents = pgTable(
     version: integer('version').notNull().default(1),
     /** The ingest job that owns the row. Null after a new text, until its job is enqueued (#343). */
     ingest_job_id: text('ingest_job_id'),
+    /** The person who answers for the document (#373). Named by the caller, and not checked here. */
+    owner_id: text('owner_id'),
+    /** Who said that the text is right, when, and until when. All three or none. A new text clears them. */
+    verified_by: text('verified_by'),
+    verified_at: timestamp('verified_at', { withTimezone: true }),
+    verified_until: timestamp('verified_until', { withTimezone: true }),
     /** In the trash since then (#345). Equal to that of its collection when both went together. */
     deleted_at: timestamp('deleted_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
+    verificationIsWhole: check('documents_verification_is_whole', sql`num_nulls(${table.verified_by}, ${table.verified_at}, ${table.verified_until}) IN (0, 3)`),
     /** The key `document_contents` points at, so that a text stays in the workspace of its document. */
     workspaceIdUnique: unique('documents_workspace_id_id_unique').on(table.workspace_id, table.id),
     /**
@@ -328,6 +338,8 @@ export const document_contents = pgTable(
     okf: jsonb('okf'),
     author_kind: text('author_kind'),
     author_id: text('author_id'),
+    /** Why the server wrote this version (`VersionReason`). Null when a person or a program did. */
+    reason: jsonb('reason'),
     /** When the run of close saves that wrote this version began. Null when no save may absorb it. */
     editing_since: timestamp('editing_since', { withTimezone: true }),
     /**
@@ -803,8 +815,12 @@ export const webhook_endpoints = pgTable('webhook_endpoints', {
   secret: text('secret').notNull(),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [
+  /** Every change of a document looks for them (#350). */
+  index('webhook_endpoints_active').on(table.workspace_id).where(sql`${table.active}`),
+]);
 
+/** A trigger on `documents` writes the events of a document here, in the transaction of the change (#350). */
 export const webhook_deliveries = pgTable('webhook_deliveries', {
   id: text('id').primaryKey(),
   endpoint_id: text('endpoint_id')
@@ -1011,6 +1027,19 @@ export const connections = pgTable('connections', {
   credentials_iv: text('credentials_iv').notNull(),
   credentials_tag: text('credentials_tag').notNull(),
   cursor: text('cursor'),
+  sync_interval_minutes: integer('sync_interval_minutes').notNull().default(60),
+  next_sync_at: timestamp('next_sync_at', { withTimezone: true }).notNull().defaultNow(),
+  /** The end of the last run that went through everything. */
+  last_synced_at: timestamp('last_synced_at', { withTimezone: true }),
+  /** The start of the last run that listed the whole source. What it did not list was removed there. */
+  last_listed_at: timestamp('last_listed_at', { withTimezone: true }),
+  /** Why the last run stopped. Null when it ended well. */
+  failure: jsonb('failure').$type<ConnectionFailure>(),
+  item_count: integer('item_count').notNull().default(0),
+  failed_item_count: integer('failed_item_count').notNull().default(0),
+  /** The run that has the connection now, and until when without a sign of life. */
+  sync_run_id: text('sync_run_id'),
+  sync_lease_until: timestamp('sync_lease_until', { withTimezone: true }),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
@@ -1020,6 +1049,31 @@ export const connections = pgTable('connections', {
     columns: [table.workspace_id, table.collection_id],
     foreignColumns: [collections.workspace_id, collections.id],
   }).onDelete('cascade'),
+  workspaceIdUnique: unique('connections_workspace_id_id_unique').on(table.workspace_id, table.id),
+  due: index('connections_due').on(table.next_sync_at),
+}));
+
+/** What each connection has read from its source, and what it could not read (#378, #379). */
+export const connectionItems = pgTable('connection_items', {
+  connection_id: text('connection_id').notNull(),
+  workspace_id: text('workspace_id').notNull(),
+  external_id: text('external_id').notNull(),
+  name: text('name').notNull(),
+  mime_type: text('mime_type').notNull(),
+  /** Changes with the content at the source. Null when the provider does not tell. */
+  source_version: text('source_version'),
+  failure: jsonb('failure').$type<ConnectionItemFailure>(),
+  /** The start of the last run that found it at the source. */
+  seen_at: timestamp('seen_at', { withTimezone: true }).notNull(),
+}, (table) => ({
+  pk: primaryKey({ name: 'connection_items_pkey', columns: [table.connection_id, table.external_id] }),
+  connectionFk: foreignKey({
+    name: 'connection_items_connection_fk',
+    columns: [table.workspace_id, table.connection_id],
+    foreignColumns: [connections.workspace_id, connections.id],
+  }).onDelete('cascade'),
+  failed: index('connection_items_failed').on(table.connection_id, table.external_id).where(sql`${table.failure} IS NOT NULL`),
+  externalId: index('connection_items_external_id').on(table.workspace_id, table.external_id),
 }));
 
 /**
@@ -1056,3 +1110,31 @@ export type CollectionQuotaRow = typeof collection_quotas.$inferSelect;
 export type QueryEventRow = typeof query_events.$inferSelect;
 export type GraphEntityRow = typeof graph_entities.$inferSelect;
 export type GraphEdgeRow = typeof graph_edges.$inferSelect;
+
+/** For how many days a workspace keeps its questions. A workspace without a row keeps none (#377). */
+export const questionSettings = pgTable('question_settings', {
+  workspace_id: text('workspace_id').primaryKey().references(() => workspaces.id, { onDelete: 'cascade' }),
+  retention_days: integer('retention_days').notNull(),
+});
+
+/** The questions that got no answer, and the answers that a reader rated (#377). */
+export const askedQuestions = pgTable('asked_questions', {
+  /** The id of the answer. */
+  id: text('id').primaryKey(),
+  workspace_id: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  question: text('question').notNull(),
+  /** The words alone, so that the same question is counted once. */
+  question_key: text('question_key').notNull(),
+  asked_by: text('asked_by'),
+  collection_ids: text('collection_ids').array().notNull(),
+  outcome: text('outcome').notNull(),
+  answer: text('answer').notNull(),
+  document_ids: text('document_ids').array().notNull(),
+  helpful: boolean('helpful'),
+  rated_at: timestamp('rated_at', { withTimezone: true }),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  unanswered: index('asked_questions_unanswered').on(table.workspace_id, table.created_at).where(sql`${table.outcome} = 'no_evidence'`),
+  rated: index('asked_questions_rated').on(table.workspace_id, table.rated_at).where(sql`${table.rated_at} IS NOT NULL`),
+  created: index('asked_questions_created').on(table.created_at),
+}));

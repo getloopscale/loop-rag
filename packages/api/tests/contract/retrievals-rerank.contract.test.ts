@@ -130,4 +130,11 @@ describe('rerank on /v1/retrievals (r4-api-reranking T1.3)', () => {
     const body = (await res.json()) as RetrievalResponse;
     expect(body.results).toHaveLength(3);
   });
+
+  it('refuses to rerank when the server has no reranker, and not otherwise', async () => {
+    const refused = await post(makeApp(), { rerank: true });
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ error: 'reranker_not_configured' });
+    expect((await post(makeApp(), {})).status).toBe(200);
+  });
 });

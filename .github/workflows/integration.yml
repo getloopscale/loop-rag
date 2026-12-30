@@ -43,6 +43,8 @@ on:
       - '**/*.md'
       - 'docs/**'
       - 'knowledge-base/**'
+  # pr.yml runs the `integration` job for a pull request.
+  workflow_call:
   # Nightly 03:00 UTC: the suite with a real provider runs once a day against develop, not per commit.
   schedule:
     - cron: '0 3 * * *'
@@ -50,6 +52,10 @@ on:
   # for the nightly run. looprag had NO `workflow_dispatch` on its test gates.
   workflow_dispatch:
     inputs:
+      live_tests_only:
+        description: Only the suites with a real provider, without the quality and the upgrade checks
+        type: boolean
+        default: false
       ingest_load:
         description: Also run the load check of the queue of documents (about 25 minutes)
         type: boolean
@@ -66,22 +72,10 @@ on:
 permissions:
   contents: read
 
-# One run per ref — a new push cancels the in-flight run (single-trunk develop).
+# A new push to a branch cancels the run in progress. A pull request and the push of its merge have
+# different events, so neither cancels the other.
 concurrency:
-  # Keyed by BRANCH, not by `github.ref` (the same fix loopmem made in its #129).
-  # A push to `develop` and the PR of that same commit carry DIFFERENT `github.ref` values
-  # (`refs/heads/develop` vs `refs/pull/N/merge`), so they fell into different groups and BOTH ran:
-  # twice the work for the same commit.
-  #
-  # Why it hurts so much here: each repo has its OWN runner process, but all five run on the
-  # SAME 2 vCPU / 2 GB host. The contention is for CPU and RAM, not for a queue slot: measured on
-  # 2026-07-27, the runners of looprag, loopmem, loop-console and loopdb show `busy=true`
-  # simultaneously. A duplicated run does not only delay this repo: it steals CPU from the other four.
-  #
-  # Measured on 2026-07-27: 12 SHAs with a duplicated run (`push` + `pull_request` pair) in the last 60 runs.
-  # `head.ref` (PR) and `ref_name` (push) both resolve to `develop`, so the PR now cancels the push:
-  # one run per commit, and it is the PR's (which tests the merge commit).
-  group: integration-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: integration-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -170,23 +164,14 @@ jobs:
       - name: Apply schema (tracked migrate command)
         run: pnpm --filter looprag-api run migrate
 
-      # SCOPE: honestly limited, and the limitation is MEASURED, not assumed.
-      #
-      # This step runs ONLY `looprag-api`. The `looprag` (core) package also declares
-      # `test:integration` and carries 50 files / 317 tests that NO workflow runs: the same
-      # class of defect loopmem documented in its own `ci.yml` ("39 files / 302 tests
-      # passed locally and were never executed by CI").
-      #
-      # WHY IT IS NOT FIXED HERE: on 2026-07-28 the core suite was exercised against a
-      # local Postgres and the result was INCONCLUSIVE (20 files failed with
-      # `password authentication failed`, that is, the experiment's credential, not a defect in the
-      # code). Promoting an unverified suite to a BLOCKING per-commit gate is exactly how
-      # a chronically red gate is made, which is a gate nobody reads.
-      #
-      # It comes in through the `integration-live` job below, which runs nightly: if it is broken,
-      # that shows up every day without blocking any PR, and then it becomes work with evidence.
+      # Both suites, on every pull request that changes a package (pr.yml calls this workflow) and on every
+      # push to develop. Until 2026-12-30 the suite of core ran only at night, and #401 broke it with every
+      # check green (#406). The tests that need a provider key still run only in `integration-live`.
       - name: Run integration suite (real Postgres)
         run: pnpm --filter looprag-api test:integration
+      - name: Run the integration suite of core (real Postgres, no provider key)
+        if: ${{ !cancelled() }}
+        run: pnpm --filter looprag-core test:integration
 
   # EXPENSIVE JOB: schedule 03:00 UTC + workflow_dispatch. NEVER per commit.
   #
@@ -294,13 +279,14 @@ jobs:
       # It still runs when the key check fails: most of the core suite needs no provider.
       - name: Run every integration suite (real Postgres + real provider)
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
-        run: pnpm -r test:integration
+        # Without `--no-bail`, a failure in core hides the result of the API.
+        run: pnpm -r --no-bail test:integration
 
   # The journey of the pull request tier (pr.yml, `isolation`), with the real model provider. The
   # network has a way out here, because the provider is outside.
   isolation-live:
     name: isolation-live (LoopRag alone, real provider)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.live_tests_only)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -319,7 +305,7 @@ jobs:
   # drop is seen before the merge. It costs about 0.10 dollars, and stops at 0.40.
   quality:
     name: quality (hard questions, real provider)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.live_tests_only)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -356,7 +342,7 @@ jobs:
   # The last release and this version in turns on one database, so that an upgrade can be undone.
   rollback:
     name: rollback (the last release on the upgraded database)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.live_tests_only)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

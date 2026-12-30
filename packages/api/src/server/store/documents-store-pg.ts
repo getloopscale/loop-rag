@@ -40,22 +40,29 @@ import type { Pool } from 'pg';
 import { assertTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
 import { HAS_LIVE_JOB_SQL } from '../queue/ingest-recovery.js';
 
+import { bumpCacheEpoch } from './collections-store-pg.js';
 import { storedMetadata, TEXT_METADATA_KEYS } from './document-metadata.js';
+import { nextVerification, toVerification } from './document-verification.js';
 import {
+  changesDocument,
+  changesText,
   CollectionNotFoundError,
   isExpectedState,
   nextMetadata,
   toDocumentPage,
   type CreateDocumentInput,
   type Document,
+  type DocumentFilters,
   type DocumentsRepository,
+  type EnqueueAfterUpdate,
   type ExpectedDocumentState,
   type ListDocumentsOptions,
   type TransactionSql,
   type UpdateDocumentInput,
   type UpdateIfUnchangedOutcome,
+  nextFailure,
 } from './documents-store.js';
-import { continuesEdit, type Author } from './page-versions.js';
+import { continuesEdit, type Author, type VersionReason } from './page-versions.js';
 import { type Limits, limitsFromEnv, withinLimits } from './workspace-usage.js';
 
 const ID_PREFIX = 'doc_';
@@ -93,6 +100,9 @@ export function _mapRow(row: DocumentRow, text?: DocumentText | null): Document 
     external_id: row.external_id,
     version: row.version,
     metadata,
+    failure: row.failure as Document['failure'] & (object | null),
+    owner_id: row.owner_id,
+    verification: toVerification(row),
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
   };
@@ -131,6 +141,7 @@ interface TextWrite {
   readonly previous?: Document;
   readonly author?: Author | undefined;
   readonly separate_version?: boolean | undefined;
+  readonly reason?: VersionReason | undefined;
   readonly original_id?: string | undefined;
 }
 
@@ -167,7 +178,7 @@ async function writeText(
   tx: Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>,
   row: DocumentRow,
   metadata: Readonly<Record<string, unknown>>,
-  { previous, author, separate_version: separate = false, original_id: originalId }: TextWrite,
+  { previous, author, separate_version: separate = false, reason, original_id: originalId }: TextWrite,
 ): Promise<void> {
   if (row.source_type !== 'wiki' && previous?.version !== row.version) await replaceOriginal(tx, row, originalId);
   const ofDocument = and(eq(contents.workspace_id, row.workspace_id), eq(contents.document_id, row.id));
@@ -212,6 +223,7 @@ async function writeText(
     okf: metadata['okf'] ?? null,
     author_kind: author?.kind ?? null,
     author_id: author?.id ?? null,
+    reason: reason ?? null,
     editing_since: editingSince,
   };
   await tx
@@ -238,6 +250,20 @@ async function keepUnrecordedVersion(tx: Pick<NodePgDatabase, 'insert'>, page: D
     okf: page.metadata['okf'] ?? null,
     created_at: new Date(page.updated_at),
   });
+}
+
+function filtersOf(workspaceId: string, filters: DocumentFilters): SQL[] {
+  const conditions: SQL[] = [LIVE, eq(documents.workspace_id, workspaceId)];
+  if (filters.collection_id !== undefined) conditions.push(eq(documents.collection_id, filters.collection_id));
+  if (filters.kind === 'page') conditions.push(eq(documents.source_type, 'wiki'));
+  if (filters.kind === 'file') conditions.push(ne(documents.source_type, 'wiki'));
+  if (filters.status !== undefined) conditions.push(eq(documents.status, filters.status));
+  if (filters.owner_id !== undefined) conditions.push(eq(documents.owner_id, filters.owner_id));
+  if (filters.verification === 'unverified') conditions.push(isNull(documents.verified_until));
+  if (filters.verification === 'verified') conditions.push(sql`${documents.verified_until} > now()`);
+  if (filters.verification === 'review_due') conditions.push(sql`${documents.verified_until} <= now()`);
+  if (filters.updated_since !== undefined) conditions.push(sql`${documents.updated_at} >= ${filters.updated_since}::timestamptz`);
+  return conditions;
 }
 
 export function createPostgresDocumentsRepository(
@@ -309,11 +335,14 @@ export function createPostgresDocumentsRepository(
       .set({
         name: input.name ?? existing.name,
         status: input.status ?? existing.status,
+        failure: nextFailure(existing, input),
         source_uri: input.source_uri === undefined ? existing.source_uri : input.source_uri,
         metadata: storedMetadata(metadata),
         ingest_job_id: jobIdOf(metadata),
         version: input.bump_version === true ? existing.version + 1 : existing.version,
-        updated_at: new Date(),
+        ...(input.owner_id === undefined ? {} : { owner_id: input.owner_id }),
+        ...nextVerification(existing.verification, input.verification, input.reason === undefined && changesText(existing, metadata)),
+        updated_at: changesDocument(input) ? new Date() : sql`${documents.updated_at}`,
       })
       .where(and(eq(documents.id, existing.id), eq(documents.workspace_id, existing.workspace_id)))
       .returning();
@@ -325,6 +354,7 @@ export function createPostgresDocumentsRepository(
         previous: existing,
         author: input.author,
         separate_version: input.separate_version,
+        reason: input.reason,
         original_id: input.original_id,
       });
     }
@@ -435,8 +465,7 @@ export function createPostgresDocumentsRepository(
     async listPage(workspaceId, opts) {
       // In microseconds: a cursor cut to the milliseconds of a Date would skip or repeat rows.
       const createdAt = sql<string>`to_char(${documents.created_at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
-      const conditions: SQL[] = [LIVE, eq(documents.workspace_id, workspaceId)];
-      if (opts.collection_id !== undefined) conditions.push(eq(documents.collection_id, opts.collection_id));
+      const conditions = filtersOf(workspaceId, opts);
       if (opts.source_type !== undefined) conditions.push(eq(documents.source_type, opts.source_type));
       if (opts.name !== undefined) conditions.push(eq(documents.name, opts.name));
       if (opts.after !== undefined) {
@@ -461,17 +490,11 @@ export function createPostgresDocumentsRepository(
       );
     },
 
-    async count(workspaceId, opts) {
+    async count(workspaceId, filters = {}) {
       const [row] = await db
         .select({ n: count() })
         .from(documents)
-        .where(
-          and(
-            LIVE,
-            eq(documents.workspace_id, workspaceId),
-            opts?.collection_id === undefined ? undefined : eq(documents.collection_id, opts.collection_id),
-          ),
-        );
+        .where(and(...filtersOf(workspaceId, filters)));
       return row?.n ?? 0;
     },
 
@@ -500,6 +523,7 @@ export function createPostgresDocumentsRepository(
       id: string,
       input: UpdateDocumentInput,
       expected: ExpectedDocumentState,
+      enqueue?: EnqueueAfterUpdate,
     ): Promise<UpdateIfUnchangedOutcome> {
       // Optimistic compare-and-set (issue #71): the SAME SELECT FOR UPDATE that
       // serializes `update` also serializes two racing re-ingests here — the
@@ -507,7 +531,10 @@ export function createPostgresDocumentsRepository(
       // state and returns `conflict` instead of clobbering. The write
       // never spans the multi-second URL fetch: the caller fetches FIRST, then
       // calls this with the state it observed pre-fetch.
-      const write = async (tx: Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>): Promise<UpdateIfUnchangedOutcome> => {
+      const write = async (
+        tx: Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>,
+        transactionSql?: TransactionSql,
+      ): Promise<UpdateIfUnchangedOutcome> => {
         const locked = await lockOne(tx, workspaceId, id);
         if (locked === undefined) return { outcome: 'not_found' };
         if (!isExpectedState(locked.document, expected)) return { outcome: 'conflict' };
@@ -517,18 +544,25 @@ export function createPostgresDocumentsRepository(
         }
 
         const updated = await applyUpdate(tx, locked, input);
+        if (updated !== undefined) await enqueue?.(transactionSql);
         return updated === undefined ? { outcome: 'conflict' } : { outcome: 'updated', document: updated };
       };
       // Only a new text can store more. The changes of status are many, and are not checked.
-      return input.bump_version === true ? inTransaction(workspaceId, write) : db.transaction(write);
+      return input.bump_version === true || enqueue !== undefined
+        ? inTransaction(workspaceId, write)
+        : db.transaction((tx) => write(tx));
     },
 
     async delete(workspaceId: string, id: string): Promise<boolean> {
-      const deleted = await db
-        .delete(documents)
-        .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
-        .returning({ id: documents.id });
-      return deleted.length > 0;
+      return db.transaction(async (tx) => {
+        const [deleted] = await tx
+          .delete(documents)
+          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
+          .returning({ collection_id: documents.collection_id });
+        if (deleted === undefined) return false;
+        await bumpCacheEpoch(tx, workspaceId, deleted.collection_id);
+        return true;
+      });
     },
 
     async deleteAtomic(
@@ -656,6 +690,7 @@ export function createPostgresDocumentsRepository(
             metadata: storedMetadata(metadata),
             ingest_job_id: jobIdOf(metadata),
             status: 'pending',
+            ...nextVerification(existing.verification, undefined, changesText(existing, metadata)),
             version: sql`${documents.version} + 1`,
             updated_at: new Date(),
           })

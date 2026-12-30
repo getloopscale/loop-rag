@@ -26,9 +26,11 @@ describe('startWorkerHeartbeat', () => {
     // A new one each time: a write of the test before can still fail, because its folder is gone.
     warn = vi.fn();
   });
-  afterEach(() => {
+  afterEach(async () => {
     heartbeat?.stop();
-    rmSync(directory, { recursive: true, force: true });
+    // A beat that had already started can write the file while the folder is removed, and `maxRetries`
+    // of `rmSync` does not try again on Node 22.
+    await vi.waitFor(() => rmSync(directory, { recursive: true, force: true }));
   });
 
   it('keeps the file recent while the database answers', async () => {

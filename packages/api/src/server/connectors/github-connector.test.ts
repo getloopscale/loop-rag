@@ -24,7 +24,7 @@ function fakeClient(over: Partial<GithubClient>): GithubClient {
 
 describe('github-connector (M2 T1.2)', () => {
   it('test_discover_lists_text_files_across_repos', async () => {
-    const client = fakeClient({ listPaths: vi.fn(async () => ['README.md', 'docs/guide.md', 'logo.png']) });
+    const client = fakeClient({ listPaths: vi.fn(async () => [{ path: 'README.md', sha: 'a1' }, { path: 'docs/guide.md', sha: 'b1' }, { path: 'logo.png', sha: 'c1' }]) });
     const conn = createGithubConnector(client, ['o/r']);
     const sources = await collect((await conn.discover()).sources);
     expect(sources.map((s) => s.externalId)).toEqual(['o/r:README.md', 'o/r:docs/guide.md']); // .png skipped
@@ -32,7 +32,7 @@ describe('github-connector (M2 T1.2)', () => {
   });
 
   it('test_unsupported_extension_is_skipped', async () => {
-    const client = fakeClient({ listPaths: vi.fn(async () => ['image.png', 'bin.exe']) });
+    const client = fakeClient({ listPaths: vi.fn(async () => [{ path: 'image.png', sha: 'a1' }, { path: 'bin.exe', sha: 'b1' }]) });
     const conn = createGithubConnector(client, ['o/r']);
     expect(await collect((await conn.discover()).sources)).toHaveLength(0);
   });

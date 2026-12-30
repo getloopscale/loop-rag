@@ -1,7 +1,7 @@
 import type PgBoss from 'pg-boss';
 
 import { createApp, type CreateAppOptions } from '../../../src/server/app.js';
-import type { AuthVerifier } from '../../../src/server/auth/auth-verifier.js';
+import type { AuthVerifier, Principal } from '../../../src/server/auth/auth-verifier.js';
 
 import { getPool } from './db.js';
 import { queueDatabase } from '../../support/queue-database.js';
@@ -62,6 +62,7 @@ export function createRecordingQueue(): {
 export async function createWorkspaceClient(
   workspaceId: string,
   options: CreateAppOptions = {},
+  person: Partial<Pick<Principal, 'userId' | 'role' | 'scopes' | 'keyId' | 'agentId'>> = {},
 ): Promise<TestCall> {
   const authVerifier: AuthVerifier = {
     resolvePrincipal: () =>
@@ -70,6 +71,7 @@ export async function createWorkspaceClient(
         userId: 'usr_default_owner',
         role: 'owner',
         scopes: ['rag:read', 'rag:write', 'rag:delete'],
+        ...person,
       }),
     verify: () => Promise.resolve(true),
   };

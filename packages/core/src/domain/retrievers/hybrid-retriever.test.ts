@@ -90,8 +90,8 @@ describe('hybrid retriever error layering (v9-M3 review F-api-2)', () => {
     recency_bias: false,
   } as const;
 
-  /** A pool double. `hybrid` runs both sub-retrievers; only the keyword leg reaches SQL,
-   *  and that leg already swallows its own failures (`.catch(() => [])`). */
+  /** A pool double. `hybrid` runs both sub-retrievers; both reach SQL,
+   *  and it fails. */
   function poolDouble(): Pool {
     return { query: (): Promise<never> => Promise.reject(new Error('no db here')) } as unknown as Pool;
   }
@@ -152,5 +152,18 @@ describe('hybrid retriever error layering (v9-M3 review F-api-2)', () => {
     await expect(
       retriever.retrieve({ ...BASE_PARAMS, strategy: 'hybrid' }),
     ).rejects.toBeInstanceOf(RetrieverError);
+  });
+
+  it('fails when only the search by words fails, instead of answering with half of the search (#365)', async () => {
+    const pool = {
+      query: (sql: string): Promise<unknown> =>
+        sql.includes('looprag_search_query')
+          ? Promise.reject(new Error('the words are out'))
+          : Promise.resolve({ rows: sql.includes('scope_chunks') ? [{ scope_chunks: '0' }] : [] }),
+    } as unknown as Pool;
+    const embedder = { embed: () => Promise.resolve(new Array(1536).fill(0.1)) } as unknown as Embedder;
+    await expect(createHybridRetriever({ pool, embedder }).retrieve({ ...BASE_PARAMS, strategy: 'hybrid' })).rejects.toThrow(
+      'hybrid retrieval failed',
+    );
   });
 });

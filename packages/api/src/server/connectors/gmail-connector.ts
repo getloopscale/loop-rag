@@ -65,6 +65,7 @@ export function createGmailConnector(client: GmailClient): Connector {
 
   return {
     providerId: 'gmail',
+    reportsRemovals: true,
 
     async discover(cursor?: string): Promise<DiscoverResult> {
       if (cursor === undefined || cursor === '') return fullSync();

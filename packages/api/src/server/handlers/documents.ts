@@ -25,6 +25,7 @@ import { join, dirname } from 'node:path';
 
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
+import { DocumentStatusSchema, VerificationStateSchema } from 'looprag-contract/document';
 import {
   parseOkfFrontmatter,
   buildOkfWikiPages,
@@ -46,15 +47,15 @@ import {
 } from '../ingest/resolve-ingest.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
+import { relinkAfterRename } from '../queue/wiki-relink.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import { changedReservedKeys } from '../store/document-metadata.js';
 import {
-  decodeDocumentCursor,
   type CreateDocumentInput,
   type Document,
-  type DocumentCursor,
   type DocumentsRepository,
 } from '../store/documents-store.js';
+import { decodeListCursor, type ListCursor } from '../store/list-cursor.js';
 import type { Author } from '../store/page-versions.js';
 import { wikiPagesOf } from '../store/wiki-pages.js';
 import {
@@ -124,7 +125,16 @@ interface PostUrlBody {
 const PatchDocumentSchema = z.object({
   name: z.string().min(1).max(512).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  owner_id: z.string().trim().min(1).max(256).nullable().optional(),
 }).strict();
+
+const DocumentFiltersSchema = z.object({
+  kind: z.enum(['page', 'file']).optional(),
+  status: DocumentStatusSchema.optional(),
+  updated_since: z.string().datetime({ offset: true }).optional(),
+  owner_id: z.string().min(1).optional(),
+  verification: VerificationStateSchema.optional(),
+});
 
 /** Rows per query when a route needs every page of a wiki. */
 const WIKI_PAGES_PER_QUERY = 1000;
@@ -136,7 +146,7 @@ async function listAllWikiPages(
   collectionId: string,
 ): Promise<Document[]> {
   const pages: Document[] = [];
-  let after: DocumentCursor | undefined;
+  let after: ListCursor | undefined;
   do {
     const page = await repository.listPage(workspaceId, {
       collection_id: collectionId,
@@ -145,7 +155,7 @@ async function listAllWikiPages(
       ...(after === undefined ? {} : { after }),
     });
     pages.push(...page.items);
-    after = page.next_cursor === null ? undefined : decodeDocumentCursor(page.next_cursor);
+    after = page.next_cursor === null ? undefined : decodeListCursor(page.next_cursor);
   } while (after !== undefined);
   return pages;
 }
@@ -153,9 +163,9 @@ async function listAllWikiPages(
 /** The author of what `/v1/wiki/agent/run` writes. */
 const WIKI_AGENT: Author = { kind: 'agent', id: 'wiki-agent' };
 
-function parseDocumentCursor(raw: string | undefined): DocumentCursor | 'invalid' | undefined {
+function parseListCursor(raw: string | undefined): ListCursor | 'invalid' | undefined {
   if (raw === undefined || raw === '') return undefined;
-  return decodeDocumentCursor(raw) ?? 'invalid';
+  return decodeListCursor(raw) ?? 'invalid';
 }
 
 function invalidCursor(c: Context): Response {
@@ -217,7 +227,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
     const workspaceId = getPrincipal(c).workspaceId;
-    const after = parseDocumentCursor(c.req.query('cursor'));
+    const after = parseListCursor(c.req.query('cursor'));
     if (after === 'invalid') return invalidCursor(c);
     // Without a limit the answer has every page, which is what clients older than the cursor expect.
     const limitRaw = c.req.query('limit');
@@ -531,6 +541,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         : {};
     // #103 — `ocr_gap` is a server-authoritative ingest signal; never caller-set.
     delete callerMetadata['ocr_gap'];
+    delete callerMetadata['page_starts'];
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
@@ -611,6 +622,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       body.metadata !== undefined && typeof body.metadata === 'object' ? { ...body.metadata } : {};
     // #103 — `ocr_gap` is a server-authoritative ingest signal; never caller-set.
     delete callerMetadata['ocr_gap'];
+    delete callerMetadata['page_starts'];
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
@@ -635,10 +647,21 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
   app.get('/v1/documents', requireScopeOnPrincipal('rag:read'), async (c) => {
     const collectionId = c.req.query('collection_id');
     const { limit, offset } = parseOffsetPagination(c.req.query('limit'), c.req.query('offset'));
-    const after = parseDocumentCursor(c.req.query('cursor'));
+    const after = parseListCursor(c.req.query('cursor'));
     if (after === 'invalid') return invalidCursor(c);
     const workspaceId = getPrincipal(c).workspaceId;
-    const scope = collectionId === undefined ? {} : { collection_id: collectionId };
+    const filters = DocumentFiltersSchema.safeParse({
+      kind: c.req.query('kind'),
+      status: c.req.query('status'),
+      updated_since: c.req.query('updated_since'),
+      owner_id: c.req.query('owner_id'),
+      verification: c.req.query('verification'),
+    });
+    if (!filters.success) {
+      const [issue] = filters.error.issues;
+      return c.json({ error: 'invalid_filter', field: issue?.path[0], detail: issue?.message }, 400);
+    }
+    const scope = { ...filters.data, ...(collectionId === undefined ? {} : { collection_id: collectionId }) };
     const [page, total] = await Promise.all([
       deps.repository.listPage(workspaceId, { ...scope, limit, offset, ...(after === undefined ? {} : { after }) }),
       deps.repository.count(workspaceId, scope),
@@ -666,7 +689,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const doc = await deps.repository.get(workspaceId, id);
     if (doc === undefined) return notFound(c, id);
 
-    const { name, metadata } = body;
+    const { name, metadata, owner_id: ownerId } = body;
     if (metadata !== undefined) {
       // #103: `ocr_gap` belongs to ingest detection. A PATCH that sends it is not refused.
       delete metadata['ocr_gap'];
@@ -682,12 +705,19 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         );
       }
     }
-    const updated = await deps.repository.update(workspaceId, id, {
-      ...(name === undefined ? {} : { name }),
-      ...(metadata === undefined ? {} : { caller_metadata: metadata }),
-    });
-    if (updated === undefined) return notFound(c, id);
-    return c.json(updated, 200);
+    const outcome = await deps.repository.updateIfUnchanged(
+      workspaceId,
+      id,
+      {
+        ...(name === undefined ? {} : { name }),
+        ...(metadata === undefined ? {} : { caller_metadata: metadata }),
+        ...(ownerId === undefined ? {} : { owner_id: ownerId }),
+      },
+      {},
+      relinkAfterRename(deps.queue, doc, name, requestAuthor(c)),
+    );
+    if (outcome.outcome !== 'updated') return notFound(c, id);
+    return c.json(outcome.document, 200);
   });
 
   app.delete('/v1/documents/:id', requireScopeOnPrincipal('rag:delete'), async (c) => {

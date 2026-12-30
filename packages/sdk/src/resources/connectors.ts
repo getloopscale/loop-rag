@@ -6,7 +6,7 @@
  * the request body. The SDK is a credential CONDUIT — it forwards the credential and never
  * logs it (Rule 8). Mirrors the `webhooks.ts` resource shape.
  */
-import type { Connection, ConnectParams } from 'looprag-contract/connector';
+import type { Connection, ConnectParams, FailedConnectionItem } from 'looprag-contract/connector';
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';
@@ -19,9 +19,15 @@ export class Connectors extends APIResource {
     return this.client.post<Connection>(`/v1/connectors/${provider}/connect`, { body });
   }
 
-  /** Trigger an incremental sync for a connection. */
-  sync(id: string): Promise<void> {
-    return this.client.post<void>(`/v1/connectors/${id}/sync`);
+  /** Runs the connection now. It also runs by itself. `onlyFailed` reads again only the items that failed. */
+  sync(id: string, options: { readonly onlyFailed?: boolean } = {}): Promise<void> {
+    const query = options.onlyFailed === true ? '?only_failed=true' : '';
+    return this.client.post<void>(`/v1/connectors/${id}/sync${query}`);
+  }
+
+  /** The items that the last runs could not bring, and why. */
+  failedItems(id: string, query?: ListQuery): Promise<CursorPage<FailedConnectionItem>> {
+    return this.client.getPage<FailedConnectionItem>(`/v1/connectors/${id}/failed-items`, query);
   }
 
   /** List the workspace's connections. */

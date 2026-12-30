@@ -13,8 +13,12 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { RetrieveParams } from 'looprag-contract/retrieval';
 import type { Pool } from 'pg';
 
+import { candidateLimit } from './_internal/candidate-limit.js';
+import { capChunksPerDocument } from './_internal/cap-per-document.js';
+import { bindCollection } from './_internal/collection-scope.js';
 import { extractContentType } from './_internal/content-type.js';
 import { ParamBuilder } from './_internal/param-builder.js';
+import { applyRecencyBias, RECENCY_DECAY_DEFAULT } from './_internal/recency-bias.js';
 import { composeFilter } from './filter-composer.js';
 import { RetrieverError } from './types.js';
 import type { Retriever } from './types.js';
@@ -26,6 +30,10 @@ export interface KeywordRetrieverOptions {
    * digit, every one of those. Default: any word is enough.
    */
   everyWord?: boolean;
+  /** The clock of `recency_bias`. Tests set it. */
+  now?: () => number;
+  /** How fast the recency bias fades. */
+  recencyDecay?: number;
 }
 
 /**
@@ -48,41 +56,27 @@ export interface RawKeywordRow {
   content_type: string | null;
   media_track: string | null;
   document_id: string;
+  created_at: Date | string;
   document_name: string;
   document_metadata: Record<string, unknown> | null;
 }
 
 export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever {
-  const { pool, everyWord = false } = opts;
+  const { pool, everyWord = false, now = Date.now, recencyDecay = RECENCY_DECAY_DEFAULT } = opts;
 
   return {
     async retrieve(params: RetrieveParams): Promise<ScoredChunk[]> {
-      // M10 (/review ARCH-M10-02) — `recency_bias` + `max_chunks_per_document`
-      // are VECTOR-strategy features today (recency needs `created_at`, absent
-      // from the keyword SELECT). Reject them explicitly on the keyword strategy
-      // (and thus hybrid, which delegates to keyword) rather than silently
-      // ignoring an advertised knob — the honesty gap this milestone closes
-      // (Rule 8, fail-fast). Vector support is the shipped path; keyword/hybrid
-      // support is a follow-up.
-      if (Boolean(params.recency_bias) || params.max_chunks_per_document != null) {
-        throw new RetrieverError('recency_bias / max_chunks_per_document not supported for the keyword strategy', null, {
-          feature: params.recency_bias ? 'recency_bias' : 'max_chunks_per_document',
-          strategy: params.strategy,
-          supported_strategies: ['vector'],
-        });
-      }
       if (params.top_k === 0) return [];
 
       const builder = new ParamBuilder();
       const queryPh = builder.bind(params.query);
       const requiredPh = builder.bind(everyWord ? required(params.query) : params.query);
       const filterRes = composeFilter(params.filter, builder);
-      const collPh =
-        params.collection !== undefined ? builder.bind(params.collection) : undefined;
+      const collPh = bindCollection(builder, params.collection);
       // issue #61 — tenant isolation 2nd layer (workspace_id predicate on chunks).
       const wsPh =
         params.workspaceId !== undefined ? builder.bind(params.workspaceId) : undefined;
-      const limitPh = builder.bind(params.top_k);
+      const limitPh = builder.bind(candidateLimit(params));
 
       const conditions: string[] = [];
       if (filterRes.where !== '') conditions.push(filterRes.where);
@@ -101,7 +95,7 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
         )
         SELECT
           c.id, c.text, c.index, c.metadata, c.content_type, c.media_track,
-          c.document_id, d.name AS document_name, d.metadata AS document_metadata,
+          c.document_id, c.created_at, d.name AS document_name, d.metadata AS document_metadata,
           ((SELECT count(*) FROM unnest(asked.words) AS word WHERE c.text_search @@ word)
             + ts_rank(c.text_search, asked.query)) / (cardinality(asked.words) + 1) AS score
         FROM asked
@@ -114,13 +108,14 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
 
       try {
         const result = await pool.query<RawKeywordRow>(sql, builder.getParams());
-        return result.rows.map((row) => mapKeywordRow(row));
+        const rows = result.rows.map((row) => ({ ...row, score: Number(row.score) }));
+        const ranked = params.recency_bias ? applyRecencyBias(rows, now(), recencyDecay) : rows;
+        const found = ranked.map((row) => mapKeywordRow(row));
+        const capped =
+          params.max_chunks_per_document != null ? capChunksPerDocument(found, params.max_chunks_per_document) : found;
+        return capped.slice(0, params.top_k);
       } catch (err) {
-        throw new RetrieverError(
-          'keyword retrieval failed',
-          err,
-          { query: params.query },
-        );
+        throw new RetrieverError('keyword retrieval failed', err);
       }
     },
   };

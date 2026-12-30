@@ -68,7 +68,7 @@ curl -X POST http://localhost:8787/v1/answers \
 | **Postgres** | any instance with the `vector` extension — RDS, Supabase, Neon, or the bundled container |
 | **LLM key** | `OPENAI_API_KEY` for embeddings + generation (Anthropic and Cohere are optional alternatives) |
 | **pnpm** | 10.34.4 (pinned via `packageManager`) |
-| **Optional** | `ffmpeg` on `PATH` for video ingest · a `docling-serve` instance for high-fidelity OCR |
+| **Optional** | `ffmpeg` on `PATH` for the frames of a video (the image does not have it, and `audio_only` does not need it) · a `docling-serve` instance for high-fidelity OCR |
 
 Every AI provider is an **optional** dependency, loaded only when you actually use it. An install
 that never touches Cohere never loads `cohere-ai`.
@@ -204,7 +204,7 @@ with zero external calls** in unit tests.
 | **Graders** | LLM groundedness + relevance grader (Self-RAG / CRAG) · deterministic stub |
 | **Query rewriters** | LLM query transform for corrective re-retrieval · deterministic stub |
 | **Web search** | Tavily (CRAG fallback, opt-in) · deterministic stub |
-| **Transcription** | OpenAI Whisper · deterministic stub |
+| **Transcription** | OpenAI (`gpt-transcribe`) · deterministic stub |
 | **LLM providers** | OpenAI chat · Anthropic · deterministic stub (all streaming + non-streaming) |
 
 ## Ingesting anything
@@ -219,7 +219,7 @@ A document is not always text. LoopRag turns each format into searchable chunks 
 | `.docx` `.pptx` `.xlsx` | Text; in `hi_res`, **tables** become markdown grids (with the raw matrix in metadata) and embedded images are OCR'd | `text`, `table`, `image` |
 | `.csv` | Rows rendered readable | `text` |
 | `.png` `.jpg` | OCR'd text (`tesseract.js`) | `image` |
-| audio | Transcript (Whisper) | `audio` |
+| audio | Transcript | `audio` |
 | `.mp4` `.webm` `.ogg` `.mov` | Audio transcript **and** sampled key-frames OCR'd — pick tracks with `video_mode` (`audio_only` / `video_only` / `audio_video`) | `video` |
 
 **Ingest tiers.** A per-document `ingest_mode` exposes the speed/quality tradeoff: `fast` (default)
@@ -346,6 +346,17 @@ spec at `GET /v1/openapi.json`. **72 routes** under `/v1`, plus `/v1/healthz` an
 
 Both answer endpoints accept three opt-in quality flags (all default off): `rerank`, `self_check`,
 and `corrective`. They compose.
+
+A question searches one collection (`collection_id`), several (`collection_ids`) or, with neither, every
+one of the workspace. `previous_turns` has the questions and answers before it, so that "and in Lisbon?"
+is understood. The answer returns what was searched in `searched_question`.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/v1/questions/unanswered` | What the documents did not answer, and how many people asked |
+| `GET` | `/v1/questions/rated` | Answers that a reader rated |
+| `POST` | `/v1/answers/{id}/feedback` | Say whether an answer helped |
+| `GET` `PUT` | `/v1/questions/settings` | For how many days questions are kept. 0, the default, keeps none |
 
 </details>
 

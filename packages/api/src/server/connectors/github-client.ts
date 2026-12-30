@@ -6,7 +6,7 @@
  * tested without a live GitHub (Dropbox-client precedent). A non-2xx maps to a typed
  * `GithubApiError` (Rule 8). `repo` is "owner/name".
  */
-import { GithubApiError, type GithubClient } from './github-connector.js';
+import { GithubApiError, type GithubClient, type GithubFile } from './github-connector.js';
 
 const API_BASE = 'https://api.github.com';
 
@@ -16,6 +16,7 @@ interface RepoMeta {
 interface TreeEntry {
   readonly path?: string;
   readonly type?: string;
+  readonly sha?: string;
 }
 interface TreeResponse {
   readonly tree?: readonly TreeEntry[];
@@ -49,7 +50,7 @@ export function createGithubClient(deps: GithubClientDeps): GithubClient {
   }
 
   return {
-    async listPaths(repo: string): Promise<string[]> {
+    async listPaths(repo: string): Promise<GithubFile[]> {
       const meta = await get<RepoMeta>(`/repos/${repo}`);
       const branch = meta.default_branch ?? 'main';
       const tree = await get<TreeResponse>(`/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
@@ -59,7 +60,8 @@ export function createGithubClient(deps: GithubClientDeps): GithubClient {
       if (tree.truncated === true) {
         throw new GithubApiError(`github repo ${repo} tree is truncated (too large) — scope the connector to fewer paths`, 0);
       }
-      return (tree.tree ?? []).filter((e) => e.type === 'blob' && e.path != null).map((e) => e.path as string);
+      if (tree.tree === undefined) throw new GithubApiError(`github repo ${repo} came without its files`, 0);
+      return tree.tree.flatMap((e) => (e.type === 'blob' && e.path != null ? [{ path: e.path, sha: e.sha ?? '' }] : []));
     },
 
     async download(repo: string, path: string): Promise<Buffer> {

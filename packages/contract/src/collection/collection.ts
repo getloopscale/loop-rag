@@ -26,16 +26,14 @@ export const CollectionLimitsSchema = z.object({
 });
 export type CollectionLimits = z.infer<typeof CollectionLimitsSchema>;
 
+/** A collection as every endpoint returns it. The server may add fields. */
 export const CollectionSchema = z.object({
   id: CollectionIdSchema,
-  name: CollectionNameSchema,
+  workspace_id: z.string(),
+  /** Null when it was created without one. */
+  name: z.string().nullable(),
   description: z.string().nullable(),
-  is_default: z.boolean(),
-  context_aware: z.boolean(),
-  metadata_schema: z.record(z.string(), z.unknown()).nullable(),
-  limits: CollectionLimitsSchema,
-  limit_exceeded_at: z.string().datetime().nullable(),
+  metadata: z.record(z.string(), z.unknown()),
   created_at: z.string().datetime(),
-  updated_at: z.string().datetime(),
 });
 export type Collection = z.infer<typeof CollectionSchema>;

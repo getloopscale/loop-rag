@@ -7,19 +7,24 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { describe, expect, it } from 'vitest';
 
 import type { Principal } from '../auth/auth-verifier.js';
+import { createInMemoryConnectionItems } from '../store/connection-items.js';
 import { createInMemoryConnectionsRepository, type ConnectionsRepository } from '../store/connections-store.js';
 
 import { registerConnectionsRoutes } from './connections.js';
 
 const cred = { encrypted_credentials: 'enc', credentials_iv: 'iv', credentials_tag: 'tag' };
 
-function appWith(principal: Principal, repo: ConnectionsRepository): OpenAPIHono<{ Variables: { principal: Principal } }> {
+function appWith(
+  principal: Principal,
+  repo: ConnectionsRepository,
+  items = createInMemoryConnectionItems(),
+): OpenAPIHono<{ Variables: { principal: Principal } }> {
   const app = new OpenAPIHono<{ Variables: { principal: Principal } }>();
   app.use('*', async (c, next) => {
     c.set('principal', principal);
     await next();
   });
-  registerConnectionsRoutes(app as unknown as OpenAPIHono, { connectionsRepo: repo });
+  registerConnectionsRoutes(app as unknown as OpenAPIHono, { connectionsRepo: repo, itemsOf: () => items });
   return app;
 }
 

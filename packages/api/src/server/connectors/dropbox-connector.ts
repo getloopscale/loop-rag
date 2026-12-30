@@ -69,6 +69,7 @@ function toSourceRef(f: DropboxFile): SourceRef | undefined {
 export function createDropboxConnector(client: DropboxClient): Connector {
   return {
     providerId: 'dropbox',
+    reportsRemovals: true,
 
     async discover(cursor?: string): Promise<DiscoverResult> {
       if (cursor === undefined || cursor === '') {

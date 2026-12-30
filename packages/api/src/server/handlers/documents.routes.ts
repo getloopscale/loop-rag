@@ -21,6 +21,7 @@ const oDoc = oz.object({
   external_id: oz.string().nullable().optional(),
   version: oz.number().int(),
   metadata: oz.record(oz.string(), oz.unknown()),
+  failure: oz.object({ code: oz.string(), message: oz.string() }).nullable().optional(),
   created_at: oz.string(),
 }).passthrough();
 const oErr = oz.object({ error: oz.string() }).passthrough();
@@ -46,8 +47,8 @@ export const documentsRouteDefs = [
   }),
   createRoute({
     method: 'get', path: '/v1/documents', security: SEC, tags: ['documents'],
-    request: { query: oz.object({ collection_id: oz.string().optional(), limit: oz.string().optional(), offset: oz.string().optional(), cursor: oz.string().optional() }) },
-    responses: { 200: { description: 'A page of documents, without their text', content: { 'application/json': { schema: oz.object({ items: oz.array(oDoc), next_cursor: oz.string().nullable() }) } } }, 400: jsonErr('Invalid cursor') },
+    request: { query: oz.object({ collection_id: oz.string().optional(), kind: oz.enum(['page', 'file']).optional(), status: oz.enum(['pending', 'processing', 'ready', 'failed', 'deleting']).optional(), updated_since: oz.string().datetime({ offset: true }).optional(), owner_id: oz.string().optional(), verification: oz.enum(['unverified', 'verified', 'review_due']).optional(), limit: oz.string().optional(), offset: oz.string().optional(), cursor: oz.string().optional() }) },
+    responses: { 200: { description: 'A page of documents, without their text', content: { 'application/json': { schema: oz.object({ items: oz.array(oDoc), next_cursor: oz.string().nullable() }) } } }, 400: jsonErr('Invalid cursor or filter') },
   }),
   createRoute({
     method: 'get', path: '/v1/documents/{id}', security: SEC, tags: ['documents'],
@@ -56,7 +57,7 @@ export const documentsRouteDefs = [
   }),
   createRoute({
     method: 'patch', path: '/v1/documents/{id}', security: SEC, tags: ['documents'],
-    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ name: oz.string().optional(), metadata: oz.record(oz.string(), oz.unknown()).optional() }) } } } },
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ name: oz.string().optional().openapi({ description: 'A wiki page keeps the links to it: the pages that have them get a new version.' }), metadata: oz.record(oz.string(), oz.unknown()).optional(), owner_id: oz.string().nullable().optional().openapi({ description: 'The person who answers for the document. Null leaves it without one.' }) }) } } } },
     responses: { 200: jsonDoc('Updated document'), 404: jsonErr('Not found'), 422: jsonErr('Validation error') },
   }),
   createRoute({

@@ -28,3 +28,10 @@ export {
   type TextualMode,
   type VideoMode,
 } from './mode.js';
+export { DocumentFailureSchema, type DocumentFailure } from './document-failure.js';
+export {
+  DocumentVerificationSchema,
+  VerificationStateSchema,
+  type DocumentVerification,
+  type VerificationState,
+} from './document-verification.js';

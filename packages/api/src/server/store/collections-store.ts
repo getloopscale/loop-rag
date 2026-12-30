@@ -9,6 +9,7 @@
  * the minimal slice.
  */
 import { createId } from '@paralleldrive/cuid2';
+import { encodeListCursor, type ListCursor } from './list-cursor.js';
 
 const ID_PREFIX = 'col_';
 
@@ -55,7 +56,16 @@ export interface UpdateCollectionInput {
 /** Pagination options for `list` (issue #110). Absent → all rows (newest-first). */
 export interface ListCollectionsOptions {
   readonly limit?: number;
+  /** Ignored when `after` is given. */
   readonly offset?: number;
+  /** Only the collections after this one. */
+  readonly after?: ListCursor;
+}
+
+export interface CollectionPage {
+  readonly items: Collection[];
+  /** Null when there is nothing after this page. */
+  readonly next_cursor: string | null;
 }
 
 export interface CollectionsRepository {
@@ -68,6 +78,8 @@ export interface CollectionsRepository {
    * (SQL LIMIT/OFFSET) rather than by loading every row into memory.
    */
   list(workspaceId: string, opts?: ListCollectionsOptions): Promise<Collection[]>;
+  /** One page of `list`, with the cursor of the next one. It does not skip or repeat when others change. */
+  listPage(workspaceId: string, opts: ListCollectionsOptions & { readonly limit: number }): Promise<CollectionPage>;
   /** Total collection count for the workspace (for X-Total-Count alongside a paged `list`). */
   count(workspaceId: string): Promise<number>;
   update(
@@ -127,6 +139,16 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
       const offset = opts?.offset ?? 0;
       const page = opts?.limit === undefined ? sorted.slice(offset) : sorted.slice(offset, offset + opts.limit);
       return Promise.resolve(page);
+    },
+    async listPage(workspaceId, { limit, offset = 0, after }) {
+      const all = await this.list(workspaceId);
+      const start = after === undefined ? offset : all.findIndex((item) => item.id === after.id) + 1;
+      const items = all.slice(start, start + limit);
+      const last = items[items.length - 1];
+      return {
+        items,
+        next_cursor: last !== undefined && start + limit < all.length ? encodeListCursor(last) : null,
+      };
     },
     count(workspaceId) {
       let n = 0;

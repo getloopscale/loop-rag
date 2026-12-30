@@ -68,6 +68,9 @@ export function createVideoLoader(opts: VideoLoaderOptions = {}): Loader<Buffer>
       const sourceUri = loadOpts?.sourceUri ?? 'memory://buffer';
       let emitted = 0;
       let chunkIndex = 0;
+      // Before the transcript, which is a paid call: without ffmpeg the video fails, and the transcript
+      // was paid for and lost (#462). A failure here is fatal for a mode that needs the frames (ADR D6).
+      const frames = wantVisual ? await sample(input) : [];
 
       if (wantAudio) {
         const result = await transcribe(input);
@@ -90,10 +93,7 @@ export function createVideoLoader(opts: VideoLoaderOptions = {}): Loader<Buffer>
       }
 
       if (wantVisual) {
-        // A frame-extraction failure (ffmpeg absent/decode/timeout) is fatal for a
-        // visual-requiring mode — surface it (ADR D6). OCR of an individual frame
-        // is best-effort (a blank frame yields no chunk).
-        const frames = await sample(input);
+        // OCR of an individual frame is best-effort (a blank frame yields no chunk).
         for (const frame of frames) {
           const frameText = (await recognize(frame)).trim();
           if (frameText.length === 0) continue;

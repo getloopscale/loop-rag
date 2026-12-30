@@ -1,10 +1,12 @@
 export {
   AnswerIdSchema,
   AnswerSchema,
+  PreviousTurnSchema,
   AnswerOutcomeSchema,
   AnswerStatusSchema,
   ConfidenceSchema,
   type Answer,
+  type PreviousTurn,
   type AnswerOutcome,
   type AnswerStatus,
   type Confidence,

@@ -38,6 +38,12 @@ export interface ChunkedFragmentMeta {
   chunkIndex: number;
   /** 1-based page number when upstream loader was paginated (PDF). */
   pageNumber?: number;
+  /** The page where the fragment ends, when it is another one. */
+  lastPage?: number;
+  /** Where the fragment is in the text of `documentVersion`, as offsets of a JavaScript string. */
+  spanStart?: number;
+  spanEnd?: number;
+  documentVersion?: number;
   /** Stack of heading titles active when the fragment was emitted (MD, HTML). */
   headingPath?: string[];
   /** True when the chunk exceeds `chunkSize` because the separator hierarchy

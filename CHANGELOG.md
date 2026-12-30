@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.108] - 2026-12-30
+
+### Added
+
+- An answer has `has_sources`, also in the `done` event of the stream. It is false when the answer cites no passage, so a client can tell it from a cited one without reading the text. (#362)
+- The API and the worker say when they start that `ffmpeg` does not run there. Without it, a video can only be read with `video_mode=audio_only`. (#462)
+- A document that failed has `failure`, with a code and a message that say why, until it is indexed again. The `document.failed` webhook has it too. (#350)
+- `GET /v1/collections` returns `next_cursor` and takes `cursor`, like the documents. `offset` still works. (#352)
+- `GET /v1/documents` takes `kind` (`page` or `file`), `status` and `updated_since`, and `X-Total-Count` counts what they leave. The SDK has them too. (#374)
+- A connection runs by itself, every hour (`sync_interval_minutes`, `next_sync_at`). It only ran when asked. (#378)
+- A connection shows `last_synced_at`, `item_count`, `failed_item_count` and `failure`, which says why the last run stopped. `active` alone did not say whether its content was current. (#379)
+- `GET /v1/connectors/{id}/failed-items` lists the items that could not be brought, and why. `POST /v1/connectors/{id}/sync?only_failed=true` reads only those again. The SDK has both. (#379)
+- `POST /v1/answers` and its stream take `previous_turns`, the questions and answers before this one. "And when I am sick?" becomes a question that stands on its own, which is searched and comes back as `searched_question`. The SDK and the MCP server have it too. (#375)
+- A question can search several collections, with `collection_ids`, or every one of the workspace, without `collection_id`. The answer lists them in `collection_ids`. (#376)
+- A workspace can keep the questions that its documents did not answer, and whether an answer helped: `GET /v1/questions/unanswered`, `GET /v1/questions/rated` and `POST /v1/answers/{id}/feedback`. It is off until an admin sets for how many days, in `PUT /v1/questions/settings`. (#377)
+- A document has an `owner_id` and a `verification`. `PUT /v1/documents/{id}/verification` says that a version is right until a date. Another text takes that away, and after the date the document is `review_due`. The state is also in the search and in each citation, and `GET /v1/documents` filters by `verification` and `owner_id`. (#373)
+- `GET /v1/wiki/pages/{id}/backlinks` lists the pages that link to a page, with the sentence of each link, and the pages that name it without one. (#356)
+- A citation has the text it quotes (`quote`), the `version` of the document, the place of the passage in the text of that version (`span`), and the page of a PDF (`page`, and `last_page` when it goes over to another one). A cited version of a wiki page stays in its history. Documents indexed before this release get the place when they are indexed again, and the page when the file is reprocessed or uploaded again. (#363)
+
+### Changed
+
+- Audio and video are transcribed with `gpt-transcribe`. OpenAI shuts down `whisper-1`, the previous default, on February 26, 2027. The new model gives no start and end times, so `createAudioLoader` and `createVideoLoader` have no `segments` with it. The API never stored those times. `LOOPRAG_TRANSCRIPTION_MODEL` still picks another model. (#410)
+- **Breaking:** without a `baseURL`, the SDK and the MCP server call the LoopScale platform at `https://api.getloopscale.com/v1/rag`. They called `https://api.getloopscale.com/v1`, where the platform does not serve LoopRag. A LoopRag of your own needs its address in `baseURL`, as before. (#353)
+- **Breaking:** in the SDK, the types of a document and of a collection have the fields that the API sends. A document has `collection_id`, and no longer `collection`, `errors`, `size_bytes`, `page_count` or `chunk_count`, which never arrived. (#352)
+- A request with `rerank: true` gets a 422, `reranker_not_configured`, when the server has no reranker. It used to get the same order back, as if the passages had been compared. Set `LOOPRAG_RERANKER=local` to have one. (#365)
+- A hybrid search fails when its search by words fails. It used to answer with the search by meaning alone and say nothing. (#365)
+- The Anthropic provider uses `claude-haiku-5-5` by default. Anthropic retired the one it used in February 2026. `temperature` is no longer sent to the models that refuse it. (#409)
+
+### Fixed
+
+- Google Drive: a connection reads every file and every change, and not only the first page of each. PDF, Office and Google Sheets files are read as what they are, folders are left out, and a file in the trash leaves the collection. A connection from before reads the whole Drive once more. (#512)
+- Tables and pictures of a file uploaded with `ingest_mode=hi_res` are indexed as `table` and `image`. They were indexed as plain text. (#511)
+- An answer that fails in the pipeline leaves the kind of the error in the log. (#363)
+- Renaming or moving a wiki page writes again the links that it breaks, each page in a new version that says why (`reason`). (#356)
+- The text of a question no longer goes to the log of the server with an error. (#377)
+- A cached answer is not served to a request with another `recency_bias` or `max_chunks_per_document`. (#375)
+- `recency_bias` and `max_chunks_per_document` work in the hybrid search and in the search by words. The first ignored the words when it had one of them, and the second refused the request. (#365)
+- Two passages cited in one pair of brackets, as in `[abc1234, def5678]`, are both citations. Both were lost. (#362)
+- A cached answer is not served after a passage is edited, or after a connector removes a document. (#349)
+- A video is not transcribed, which is paid, when its frames cannot be taken. (#462)
+- In the local stack, a health check cut by its timeout no longer restarts PostgreSQL. (#371)
+- Each document sends its webhooks: `document.created`, `document.deleted`, `document.status_changed`, `document.ready` and `document.failed`, once for each endpoint. The last three were never sent, and a document changed outside the API sent none. An event leaves within seconds of the change, and the time in the queue no longer loses it. (#350)
+- In the SDK, reading a list to its end returns every collection, and not only the first page. (#352)
+- `[[C]]`, `[[C++]]` and `[[C#]]` lead to three pages, a name such as `[[日本語]]` leads to its page, and `[[Plan#Rules]]` leads to `Plan`. (#355)
+- A heading is no longer a passage of its own. It goes with the text under it. A document indexed before keeps its passages until it is indexed again. (#360)
+- `pg_restore` no longer computes the words of every passage again, which took hours in a large base. A dump is larger for it. (#456)
+- The worker and the API go on when the database ends a connection that is in use between two queries. The process stopped. (#372)
+- What is removed from Box, Confluence, GitHub, Jira, Notion, S3, Salesforce, Slack, Zendesk or a website also leaves the collection. A complete listing has to miss the item and the source has to confirm it, so a source that is down removes nothing. (#378)
+- One item that cannot be read no longer stops the run of a connection, and the others are read. (#379)
+- A worker that stops in the middle of a run no longer leaves the connection in `syncing` for ever, where it could not run or be deleted. (#379)
+- A run reads every page of an S3 bucket and of a list of Salesforce. It read one page of S3 each time, and only the first page of Salesforce. (#378)
+
 ## [0.0.0-rc.107] - 2026-12-29
 
 ### Changed

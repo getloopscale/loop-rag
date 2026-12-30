@@ -5,17 +5,14 @@
  * yields every item across pages, auto-fetching the next via `next_cursor` until
  * it is null/absent.
  *
- * The envelope matches the LIVE API (review B1/H4): `{ items, next_cursor? }`.
- * Cursor endpoints (chunks: numeric index; webhooks: string) carry `next_cursor`.
- * Offset endpoints (collections/documents/members/api-keys) return `{ items }`
- * with NO cursor — for those `hasNextPage()` is false (single page); fetch more
- * by passing an explicit `offset` query (the server ignores `cursor` there).
+ * The envelope is `{ items, next_cursor? }`. The lists of members and of API keys have no cursor and
+ * return everything at once.
  */
 
 /** The list envelope returned by the API's list endpoints. */
 export interface PageResponse<T> {
   readonly items: readonly T[];
-  /** Present only on cursor-paginated endpoints (chunks=number, webhooks=string). */
+  /** Absent when the list has no pages. A number for the passages, and text for the others. */
   readonly next_cursor?: string | number | null;
 }
 

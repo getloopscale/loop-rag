@@ -99,7 +99,7 @@ function makeStubPipeline(): Pipeline {
     query: vi.fn(),
     answer: vi.fn(() => Promise.resolve(answer)),
     async *answerStream() {
-      yield { type: 'done' as const, outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+      yield { type: 'done' as const, outcome: 'answered' as const, has_sources: true, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
     },
   };
 }
@@ -272,12 +272,12 @@ function streamPipeline() {
           },
         ],
       };
-      yield { type: 'done' as const, outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '', confidence: 'high' as const };
+      yield { type: 'done' as const, outcome: 'answered' as const, has_sources: true, id: 'ans_x', trace_id: 'trc_x', created_at: '', confidence: 'high' as const };
     },
   };
 }
 
-const STREAM_REQ: AnswerStreamRequest = { question: 'SECRET STREAM QUESTION', top_k: 5, collection_id: 'col_x' };
+const STREAM_REQ: AnswerStreamRequest = { question: 'SECRET STREAM QUESTION', top_k: 5, collection: 'col_x' };
 
 describe('M5 stream analytics emission (EC-2)', () => {
   it('test_stream_emits_once_without_question_text', async () => {

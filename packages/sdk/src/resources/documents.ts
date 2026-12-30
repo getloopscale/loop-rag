@@ -10,7 +10,7 @@ import type {
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';
-import type { DeleteOptions, DocumentContent, DocumentOriginal, DocumentSummary, ListQuery, ReprocessParams } from '../types.js';
+import type { DeleteOptions, DocumentContent, DocumentOriginal, DocumentSummary, ListDocumentsQuery, ReprocessParams } from '../types.js';
 
 
 export class Documents extends APIResource {
@@ -32,7 +32,7 @@ export class Documents extends APIResource {
   createFromFile(form: FormData): Promise<Document> {
     return this.client.post<Document>('/v1/documents', { body: form, idempotent: true });
   }
-  list(query?: ListQuery): Promise<CursorPage<Document>> {
+  list(query?: ListDocumentsQuery): Promise<CursorPage<Document>> {
     return this.client.getPage<Document>('/v1/documents', query);
   }
   retrieve(id: string): Promise<Document> {
@@ -40,6 +40,13 @@ export class Documents extends APIResource {
   }
   updateMetadata(id: string, params: PatchDocumentMetadataParams): Promise<Document> {
     return this.client.patch<Document>(`/v1/documents/${id}`, { body: params });
+  }
+  /** Say that the text of a version is right, until a date. A new text takes it away. */
+  verify(id: string, params: { readonly version: number; readonly until: string }): Promise<Document> {
+    return this.client.put<Document>(`/v1/documents/${id}/verification`, { body: params });
+  }
+  unverify(id: string): Promise<Document> {
+    return this.client.delete<Document>(`/v1/documents/${id}/verification`);
   }
   /** A wiki page stays in the trash for 30 days, and any other document is removed at once. `permanent` removes it at once. */
   del(id: string, options?: DeleteOptions): Promise<void> {

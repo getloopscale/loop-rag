@@ -330,6 +330,41 @@
       "when": 1798402029079,
       "tag": "0046_codes_as_one_word",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798635359457,
+      "tag": "0047_document_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798636332311,
+      "tag": "0048_search_vector_by_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798637163178,
+      "tag": "0049_connection_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798638571386,
+      "tag": "0050_asked_questions",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798640582045,
+      "tag": "0051_document_verification",
+      "breakpoints": true
     }
   ]
 }

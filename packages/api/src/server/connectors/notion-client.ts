@@ -96,6 +96,12 @@ export type NotionFetch = (
  * Build a Notion client bound to an access token. `fetchImpl` is injected for
  * hermetic tests (defaults to the platform `fetch`).
  */
+/** A list that did not come is not an empty one. */
+function listOf(data: Record<string, unknown>): unknown[] {
+  if (!Array.isArray(data['results'])) throw new Error('notion sent a list without results');
+  return data['results'];
+}
+
 export function createNotionClient(accessToken: string, fetchImpl?: NotionFetch): NotionClient {
   const doFetch: NotionFetch = fetchImpl ?? (globalThis.fetch);
   const headers = {
@@ -124,7 +130,7 @@ export function createNotionClient(accessToken: string, fetchImpl?: NotionFetch)
         page_size: 100,
         ...(cursor !== undefined ? { start_cursor: cursor } : {}),
       });
-      const results = (data['results'] as unknown[]) ?? [];
+      const results = listOf(data);
       const pages: NotionPage[] = results.map((r) => {
         const p = r as {
           id: string;
@@ -151,7 +157,7 @@ export function createNotionClient(accessToken: string, fetchImpl?: NotionFetch)
       // but a stray '?'/'#'/space must never corrupt the URL — CWE-20 hygiene).
       const url = `${BLOCK_CHILDREN_URL}/${encodeURIComponent(blockId)}/children${cursor !== undefined ? `?start_cursor=${encodeURIComponent(cursor)}` : ''}`;
       const data = await call(url, 'GET');
-      const results = (data['results'] as unknown[]) ?? [];
+      const results = listOf(data);
       const blocks: NotionBlock[] = results.map((r) => {
         const b = r as { id: string; type: string; has_children?: boolean } & Record<string, unknown>;
         const typeObj = b[b.type] as { rich_text?: unknown } | undefined;

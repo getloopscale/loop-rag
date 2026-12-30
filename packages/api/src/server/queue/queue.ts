@@ -31,6 +31,8 @@ export const JOB_NAMES = Object.freeze({
   WEBHOOK_DELIVERY: 'webhook_delivery',
   // M12 connector-foundation: a per-connection incremental sync run.
   CONNECTOR_SYNC: 'connector_sync',
+  // A wiki page has a new name: the links to it are written again (#356).
+  WIKI_RELINK: 'wiki_relink',
 } as const);
 
 /**
@@ -221,4 +223,5 @@ export async function ensureQueues(boss: Pick<PgBoss, 'createQueue'>): Promise<v
   await boss.createQueue(JOB_NAMES.WEBHOOK_DELIVERY);
   await boss.createQueue(WEBHOOK_DELIVERY_DLQ_QUEUE_NAME);
   await boss.createQueue(JOB_NAMES.CONNECTOR_SYNC);
+  await boss.createQueue(JOB_NAMES.WIKI_RELINK);
 }

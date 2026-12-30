@@ -6,9 +6,7 @@
  * Per plan r1-4-retrievers v1.1:
  *  - EC-3: dimension guard before SQL — embedder output must match
  *    EMBEDDINGS_DIM (1536; R0.2 schema width).
- *  - EC-4: throws on rerank=true / max_chunks_per_document set /
- *    recency_bias=true / strategy != 'vector' (NOT IMPLEMENTED;
- *    deferred to R2.1 / R2.2).
+ *  - EC-4: throws on rerank=true / strategy != 'vector'.
  *  - EC-6: ScoredChunkSchema.safeParse + wrap ZodError in RetrieverError
  *    so callers receive typed domain errors (Unbreakable Rule 8).
  *  - EC-10: ORDER BY ... ASC, c.id ASC for deterministic tie-breaking.
@@ -26,10 +24,12 @@ import {
   buildIndexedRetrieveSql,
   buildScopeProbeSql,
 } from './_internal/build-retrieve-sql.js';
+import { candidateLimit } from './_internal/candidate-limit.js';
 import { capChunksPerDocument } from './_internal/cap-per-document.js';
+import { bindCollection } from './_internal/collection-scope.js';
 import { extractContentType } from './_internal/content-type.js';
 import { ParamBuilder } from './_internal/param-builder.js';
-import { applyRecencyBias } from './_internal/recency-bias.js';
+import { applyRecencyBias, RECENCY_DECAY_DEFAULT } from './_internal/recency-bias.js';
 import { composeFilter } from './filter-composer.js';
 import { RetrieverError } from './types.js';
 import type { Retriever, VectorRetrieverOptions } from './types.js';
@@ -38,25 +38,6 @@ import type { Retriever, VectorRetrieverOptions } from './types.js';
  * MUST equal this value or the factory throws RetrieverError before
  * issuing SQL (avoids raw pg `expected 1536 dimensions, not N` leak). */
 export const EMBEDDINGS_DIM = DEFAULT_EMBEDDING_DIM;
-
-/**
- * M10 (ADR D1) — default recency decay. ~7-day half-life: the recency term
- * `(1 - decay) ** hoursSinceIngestion` halves roughly every 168h. Overridable
- * per-retriever via `VectorRetrieverOptions.recencyDecay` (set from
- * `LOOPRAG_RECENCY_DECAY` at the composition root).
- */
-export const RECENCY_DECAY_DEFAULT = 0.004;
-
-/**
- * M10 (ADR D1/D2) — candidate-pool over-fetch. When `recency_bias` or
- * `max_chunks_per_document` is active, fetch `top_k * FANOUT` (bounded by
- * `POOL_MAX`) candidates so the recency re-weight + per-doc cap operate on a
- * pool WIDER than `top_k` before the final truncation — otherwise recency could
- * only reorder within the cosine-top_k winners and the cap could only shrink the
- * result. When both knobs are OFF, the SQL LIMIT stays exactly `top_k`.
- */
-export const RETRIEVAL_POOL_FANOUT = 5;
-export const RETRIEVAL_POOL_MAX = 200;
 
 /**
  * The largest scope, in passages, that is ranked whole instead of through the HNSW index.
@@ -144,8 +125,7 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
       const vecPh = builder.bind(pgvectorToSql(vec) as string); // $1
       const filterRes = composeFilter(params.filter, builder);   // $2, $3, ...
 
-      const collPh =
-        params.collection !== undefined ? builder.bind(params.collection) : undefined;
+      const collPh = bindCollection(builder, params.collection);
       // issue #61 — tenant isolation 2nd layer (workspace_id predicate on chunks).
       const wsPh =
         params.workspaceId !== undefined ? builder.bind(params.workspaceId) : undefined;
@@ -155,11 +135,7 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
       // the SQL LIMIT stays exactly top_k → byte-identical to today.
       const recencyOn = Boolean(params.recency_bias);
       const capOn = params.max_chunks_per_document != null;
-      const fetchLimit =
-        recencyOn || capOn
-          ? Math.min(params.top_k * RETRIEVAL_POOL_FANOUT, RETRIEVAL_POOL_MAX)
-          : params.top_k;
-      const limitPh = builder.bind(fetchLimit);
+      const limitPh = builder.bind(candidateLimit(params));
       const placeholders = { vecPh, wherePh: filterRes.where, collPh, wsPh, limitPh };
       const scopeIsSmall = await scopeFitsExactRanking(pool, exactScopeMax, params.collection, params.workspaceId);
       const result = scopeIsSmall
@@ -214,11 +190,11 @@ async function queryThroughIndex(
 async function scopeFitsExactRanking(
   pool: VectorRetrieverOptions['pool'],
   exactScopeMax: number,
-  collection: string | undefined,
+  collection: RetrieveParams['collection'],
   workspaceId: string | undefined,
 ): Promise<boolean> {
   const builder = new ParamBuilder();
-  const collPh = collection !== undefined ? builder.bind(collection) : undefined;
+  const collPh = bindCollection(builder, collection);
   const wsPh = workspaceId !== undefined ? builder.bind(workspaceId) : undefined;
   const limitPh = builder.bind(exactScopeMax + 1);
   const result = await pool.query<{ scope_chunks: string | number }>(

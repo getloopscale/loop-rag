@@ -21,6 +21,10 @@ export interface SourceRef {
   readonly mimeType: string;
   /** RFC3339 modified timestamp, when the provider supplies one. */
   readonly modifiedTime?: string;
+  /** Changes with the content. An item that comes with the same one is not read again. */
+  readonly version?: string;
+  /** The listing already found out that it cannot be read. */
+  readonly error?: Error;
   /** True when the source was removed at the origin (drives a document delete). */
   readonly removed?: boolean;
 }
@@ -33,6 +37,8 @@ export interface SourceContent {
    * PDF (extracted text ≪ page count); threaded to the document's `metadata.ocr_gap`.
    * Optional + additive: HTML-text connectors and non-PDF sources omit it. */
   readonly ocr_gap?: boolean;
+  /** Where each page of a PDF starts in `text`, and its number. */
+  readonly page_starts?: readonly (readonly [offset: number, page: number | null])[];
 }
 
 /** The result of a discover pass — the sources plus the next incremental cursor. */
@@ -40,6 +46,11 @@ export interface DiscoverResult {
   readonly sources: AsyncIterable<SourceRef>;
   /** The cursor to persist for the next incremental sync (provider page token). */
   readonly nextCursor: string;
+  /**
+   * Whether `sources` had every item of the source, so that what is missing was removed there. It is asked
+   * after `sources` ends. Absent means no.
+   */
+  readonly isComplete?: () => boolean;
 }
 
 /**
@@ -49,6 +60,8 @@ export interface DiscoverResult {
  */
 export interface Connector {
   readonly providerId: string;
+  /** An incremental `discover` tells what was removed. Without it, the whole source is listed now and then. */
+  readonly reportsRemovals?: boolean;
   discover(cursor?: string): Promise<DiscoverResult>;
   fetch(ref: SourceRef): Promise<SourceContent>;
 }
