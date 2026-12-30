@@ -55,6 +55,33 @@ function splitByRaw(text: string, separator: string): string[] {
   return text.split(new RegExp(escapeForRegex(separator)));
 }
 
+/** Whether a piece has headings and nothing else. Such a passage says nothing, and takes a place in the search. */
+const isOnlyHeadings = (piece: string): boolean =>
+  piece.trim() !== '' && piece.split('\n').every((line) => line.trim() === '' || /^#{1,6}\s+\S/u.test(line));
+
+/** Takes the headings at the end of `pieces` that go with the text after them, up to a passage of them. */
+function takeLastHeadings(pieces: string[], opts: InternalOptions): string[] {
+  const taken: string[] = [];
+  let total = 0;
+  for (let last = pieces.at(-1); last !== undefined && isOnlyHeadings(last); last = pieces.at(-1)) {
+    total += opts.tokenizer.encode(last).length;
+    if (total > opts.chunkSize) break;
+    taken.unshift(last);
+    pieces.pop();
+  }
+  return taken;
+}
+
+/** Adds to `chunks`, except headings at the end of a text, which go with the passage before them. */
+function addChunks(chunks: string[], added: readonly string[], separator: string): void {
+  chunks.push(...added);
+  const last = chunks.at(-1);
+  const before = chunks.at(-2);
+  if (last !== undefined && before !== undefined && isOnlyHeadings(last) && !isOnlyHeadings(before)) {
+    chunks.splice(-2, 2, before + separator + last);
+  }
+}
+
 /** Sliding-window merge with overlap. Mirrors r2r `_merge_splits` (text.py
  * lines 502-546). Length function is token count via injected tokenizer. */
 function mergeSplits(
@@ -70,8 +97,9 @@ function mergeSplits(
   for (const piece of splits) {
     const pieceLen = tokenizer.encode(piece).length;
     if (
-      total + pieceLen + (current.length > 0 ? sepLen : 0) >
-      chunkSize
+      total + pieceLen + (current.length > 0 ? sepLen : 0) > chunkSize &&
+      // Headings go over the size rather than without their text.
+      (isOnlyHeadings(piece) || !current.every(isOnlyHeadings))
     ) {
       if (current.length > 0) {
         out.push(current.join(separator));
@@ -124,10 +152,12 @@ function recursiveSplit(
     if (opts.tokenizer.encode(s).length < opts.chunkSize) {
       goodSplits.push(s);
     } else {
+      const headings = takeLastHeadings(goodSplits, opts);
       if (goodSplits.length > 0) {
         finalChunks.push(...mergeSplits(goodSplits, separator, opts));
         goodSplits = [];
       }
+      const before = finalChunks.length;
       if (newSeparators.length === 0) {
         // Leaf — accept the oversized split as-is; will be flagged
         // oversize_atomic at emit time.
@@ -135,10 +165,13 @@ function recursiveSplit(
       } else {
         finalChunks.push(...recursiveSplit(s, newSeparators, opts));
       }
+      if (headings.length > 0) {
+        finalChunks[before] = [...headings, finalChunks[before] ?? ''].join(separator);
+      }
     }
   }
   if (goodSplits.length > 0) {
-    finalChunks.push(...mergeSplits(goodSplits, separator, opts));
+    addChunks(finalChunks, mergeSplits(goodSplits, separator, opts), separator);
   }
   return finalChunks;
 }
