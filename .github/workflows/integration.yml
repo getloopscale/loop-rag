@@ -52,6 +52,10 @@ on:
   # for the nightly run. looprag had NO `workflow_dispatch` on its test gates.
   workflow_dispatch:
     inputs:
+      live_tests_only:
+        description: Only the suites with a real provider, without the quality and the upgrade checks
+        type: boolean
+        default: false
       ingest_load:
         description: Also run the load check of the queue of documents (about 25 minutes)
         type: boolean
@@ -282,7 +286,7 @@ jobs:
   # network has a way out here, because the provider is outside.
   isolation-live:
     name: isolation-live (LoopRag alone, real provider)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.live_tests_only)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -301,7 +305,7 @@ jobs:
   # drop is seen before the merge. It costs about 0.10 dollars, and stops at 0.40.
   quality:
     name: quality (hard questions, real provider)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.live_tests_only)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -338,7 +342,7 @@ jobs:
   # The last release and this version in turns on one database, so that an upgrade can be undone.
   rollback:
     name: rollback (the last release on the upgraded database)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.live_tests_only)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
