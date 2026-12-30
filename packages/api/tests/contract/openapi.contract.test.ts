@@ -45,6 +45,8 @@ const ALL_V1_ROUTES: readonly (readonly [string, string])[] = [
   ['delete', '/v1/documents/{id}'],
   ['post', '/v1/documents/{id}/retry'],
   ['get', '/v1/documents/{id}/original'],
+  ['put', '/v1/documents/{id}/verification'],
+  ['delete', '/v1/documents/{id}/verification'],
   ['post', '/v1/documents/{id}/reprocess'],
   ['put', '/v1/documents/{id}/raw'],
   ['put', '/v1/documents/{id}/url'],
@@ -56,6 +58,7 @@ const ALL_V1_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/v1/wiki/pages/{id}/versions'],
   ['get', '/v1/wiki/pages/{id}/versions/{version}'],
   ['get', '/v1/wiki/pages/{id}/diff'],
+  ['get', '/v1/wiki/pages/{id}/backlinks'],
   ['post', '/v1/wiki/pages/{id}/restore'],
   // the trash (3)
   ['get', '/v1/trash'],

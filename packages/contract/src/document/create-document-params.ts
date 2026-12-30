@@ -44,6 +44,9 @@ export type UpdateDocumentFromUrlParams = z.infer<typeof UpdateDocumentFromUrlPa
 
 /** PATCH /documents/{id}/metadata — partial metadata update */
 export const PatchDocumentMetadataParamsSchema = z.object({
-  metadata: MetadataRecordSchema,
+  name: z.string().min(1).max(512).optional(),
+  metadata: MetadataRecordSchema.optional(),
+  /** The person who answers for the document. Null leaves it without one. */
+  owner_id: z.string().min(1).max(256).nullable().optional(),
 });
 export type PatchDocumentMetadataParams = z.infer<typeof PatchDocumentMetadataParamsSchema>;

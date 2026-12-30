@@ -9,7 +9,29 @@ export interface WikiPagesReader {
   list(workspaceId: string, collectionId: string): Promise<LinkedPage[]>;
 }
 
-export function createWikiPagesReader(pool: Pick<Pool, 'query'>): WikiPagesReader {
+export interface PageText {
+  readonly id: string;
+  readonly name: string;
+  readonly text: string;
+}
+
+export interface WikiTextsReader extends WikiPagesReader {
+  texts(workspaceId: string, ids: readonly string[]): Promise<PageText[]>;
+  /** Pages of the collection with these words in their text, by name, except the ones of `without`. */
+  textsWith(
+    workspaceId: string,
+    collectionId: string,
+    words: string,
+    options: { readonly without: readonly string[]; readonly limit: number },
+  ): Promise<PageText[]>;
+}
+
+const CURRENT_TEXTS = `SELECT d.id, d.name, coalesce(t.content, d.metadata->>'raw_content', '') AS text
+  FROM documents d
+  LEFT JOIN document_contents t ON t.workspace_id = d.workspace_id AND t.document_id = d.id AND t.version = d.version
+ WHERE d.workspace_id = $1 AND d.source_type = 'wiki' AND d.status <> 'deleting' AND d.deleted_at IS NULL`;
+
+export function createWikiPagesReader(pool: Pick<Pool, 'query'>): WikiTextsReader {
   return {
     async list(workspaceId, collectionId) {
       // The links are stored with the text. A page last saved before they were, or by the release
@@ -29,6 +51,18 @@ export function createWikiPagesReader(pool: Pick<Pool, 'query'>): WikiPagesReade
       return rows
         .filter((page) => !isFolderMarker(page.name))
         .map(({ id, name, links, content }) => ({ id, name, links: links ?? parseWikilinks(content ?? '') }));
+    },
+    async texts(workspaceId, ids) {
+      const { rows } = await pool.query<PageText>(`${CURRENT_TEXTS} AND d.id = ANY ($2) ORDER BY d.name, d.id`, [workspaceId, ids]);
+      return rows;
+    },
+    async textsWith(workspaceId, collectionId, words, { without, limit }) {
+      const { rows } = await pool.query<PageText>(
+        `${CURRENT_TEXTS} AND d.collection_id = $2 AND NOT d.id = ANY ($3)
+            AND coalesce(t.content, d.metadata->>'raw_content') ILIKE $4 ORDER BY d.name, d.id LIMIT $5`,
+        [workspaceId, collectionId, without, `%${words.replace(/[\\%_]/g, String.raw`\$&`)}%`, limit],
+      );
+      return rows.filter((page) => !isFolderMarker(page.name));
     },
   };
 }

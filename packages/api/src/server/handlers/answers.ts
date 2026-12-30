@@ -50,6 +50,7 @@ import { jsonErr } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { AskedQuestions } from '../store/asked-questions.js';
+import type { DescribeCitations } from '../store/cited-documents.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
 import { prepareAnswer } from './_internal/answer-request.js';
@@ -78,6 +79,8 @@ export interface AnswersRoutesDeps {
   readonly canRerank?: boolean;
   /** M5 rag-analytics: fail-soft event sink. When absent, no analytics recorded. */
   readonly analyticsSink?: AnalyticsSink;
+  /** Adds to the citations what they say of their documents. Absent without a database. */
+  readonly describeCitations?: DescribeCitations | undefined;
   /** Where the questions are kept. Absent without a database. */
   readonly questions?: AskedQuestions | undefined;
   /** M9 caching layer: exact answer cache. When absent OR a no-op cache,
@@ -185,7 +188,8 @@ export function registerAnswersRoutes(
     /** The answer as it goes out, once its question is kept. */
     const reply = async (answer: Answer): Promise<Response> => {
       await keepQuestion(deps, c, searched.ids, req.question, answer);
-      return c.json({ ...answer, collection_ids: searched.ids });
+      const citations = (await deps.describeCitations?.(getPrincipal(c).workspaceId, answer.citations)) ?? answer.citations;
+      return c.json({ ...answer, citations, collection_ids: searched.ids });
     };
 
     // v9-M2 (ADR D7): the query router is removed. The caller's strategy (or the schema

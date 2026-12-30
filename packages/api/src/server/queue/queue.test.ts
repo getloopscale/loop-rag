@@ -52,7 +52,7 @@ describe('resolveQueue (lib/queue.ts env→Boss)', () => {
 });
 
 describe('ensureQueues (issue #118 — createQueue every app queue at boot BEFORE any producer send)', () => {
-  it('creates ingest_document, webhook_delivery, DLQ, and connector_sync', async () => {
+  it('creates ingest_document, webhook_delivery, DLQ, connector_sync and wiki_relink', async () => {
     // Arrange: a fake boss that records each created queue name.
     const created: string[] = [];
     const boss = {
@@ -67,10 +67,11 @@ describe('ensureQueues (issue #118 — createQueue every app queue at boot BEFOR
     // Assert: the two queues the DP9 hotfix was missing MUST be created…
     expect(created).toContain(JOB_NAMES.INGEST_DOCUMENT);
     expect(created).toContain(JOB_NAMES.CONNECTOR_SYNC);
+    expect(created).toContain(JOB_NAMES.WIKI_RELINK);
     // …alongside the webhook + DLQ queues (regression: don't drop the existing ones).
     expect(created).toContain(JOB_NAMES.WEBHOOK_DELIVERY);
     expect(created).toContain(WEBHOOK_DELIVERY_DLQ_QUEUE_NAME);
-    expect(boss.createQueue).toHaveBeenCalledTimes(4);
+    expect(boss.createQueue).toHaveBeenCalledTimes(5);
   });
 });
 

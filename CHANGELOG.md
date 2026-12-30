@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `POST /v1/answers` and its stream take `previous_turns`, the questions and answers before this one. "And when I am sick?" becomes a question that stands on its own, which is searched and comes back as `searched_question`. The SDK and the MCP server have it too. (#375)
 - A question can search several collections, with `collection_ids`, or every one of the workspace, without `collection_id`. The answer lists them in `collection_ids`. (#376)
 - A workspace can keep the questions that its documents did not answer, and whether an answer helped: `GET /v1/questions/unanswered`, `GET /v1/questions/rated` and `POST /v1/answers/{id}/feedback`. It is off until an admin sets for how many days, in `PUT /v1/questions/settings`. (#377)
+- A document has an `owner_id` and a `verification`. `PUT /v1/documents/{id}/verification` says that a version is right until a date. Another text takes that away, and after the date the document is `review_due`. The state is also in the search and in each citation, and `GET /v1/documents` filters by `verification` and `owner_id`. (#373)
+- `GET /v1/wiki/pages/{id}/backlinks` lists the pages that link to a page, with the sentence of each link, and the pages that name it without one. (#356)
 
 ### Changed
 
@@ -32,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Renaming or moving a wiki page writes again the links that it breaks, each page in a new version that says why (`reason`). (#356)
 - The text of a question no longer goes to the log of the server with an error. (#377)
 - A cached answer is not served to a request with another `recency_bias` or `max_chunks_per_document`. (#375)
 - `recency_bias` and `max_chunks_per_document` work in the hybrid search and in the search by words. The first ignored the words when it had one of them, and the second refused the request. (#365)

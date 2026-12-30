@@ -51,6 +51,7 @@ import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerConnectionsRoutes } from './handlers/connections.js';
 import { registerConnectorsRoutes } from './handlers/connectors.js';
+import { registerDocumentVerificationRoutes } from './handlers/document-verification.js';
 import { registerDocumentsContentRoutes } from './handlers/documents-content.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerElementsRoutes } from './handlers/elements.js';
@@ -65,6 +66,7 @@ import { registerQuestionsRoutes } from './handlers/questions.js';
 import { registerUsageRoutes } from './handlers/usage.js';
 import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
+import { registerWikiBacklinksRoute } from './handlers/wiki-backlinks.js';
 import { registerWikiVersionsRoutes } from './handlers/wiki-versions.js';
 import type { ServiceMetrics } from './metrics/service-metrics.js';
 import { bearerAuth } from './middleware/auth.js';
@@ -99,6 +101,7 @@ import { createInMemoryApiKeysRepository } from './store/api-keys-store.js';
 import { createPostgresChunksRepository } from './store/chunks-store-pg.js';
 import type { ChunksRepository } from './store/chunks-store.js';
 import { createInMemoryChunksRepository } from './store/chunks-store.js';
+import { createCitationReader } from './store/cited-documents.js';
 import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
 import { createInMemoryCollectionsRepository } from './store/collections-store.js';
@@ -726,6 +729,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   }
   const wikiPages = options.pool === undefined ? undefined : createWikiPagesReader(options.pool);
   registerDocumentsRoutes(app, { ...docsDeps, wikiPages });
+  registerDocumentVerificationRoutes(app, documentsRepo);
+  registerWikiBacklinksRoute(app, { repository: documentsRepo, pages: wikiPages });
   registerTrashRoutes(app, {
     ...docsDeps,
     trash,
@@ -819,6 +824,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   }
   const questions = options.pool === undefined ? undefined : createAskedQuestions(options.pool);
   registerQuestionsRoutes(app, questions);
+  const describeCitations = options.pool === undefined ? undefined : createCitationReader(options.pool, logger);
   if (pipeline !== undefined) {
     registerAnswersRoutes(app, {
       collectionsRepo,
@@ -826,6 +832,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       canRerank: reranker !== undefined,
       analyticsSink,
       questions,
+      describeCitations,
       cache,
       answerModelTag,
       answerDeadlineMs,
@@ -842,6 +849,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       canRerank: reranker !== undefined,
       analyticsSink,
       questions,
+      describeCitations,
       logger,
     });
   }

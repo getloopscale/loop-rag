@@ -15,6 +15,7 @@ type Keys<T> = Record<keyof T, true>;
 const DOCUMENT: Keys<Document> = {
   id: true, workspace_id: true, collection_id: true, status: true, name: true, source_type: true, source_uri: true,
   sha256_hash: true, idempotency_key: true, external_id: true, version: true, metadata: true, failure: true,
+  owner_id: true, verification: true,
   created_at: true, updated_at: true,
 };
 const COLLECTION: Keys<Collection> = {

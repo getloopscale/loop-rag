@@ -5,6 +5,7 @@ import { MetadataRecordSchema } from '../_shared/metadata-value.js';
 
 import { DocumentFailureSchema } from './document-failure.js';
 import { DocumentStatusSchema } from './document-status.js';
+import { DocumentVerificationSchema } from './document-verification.js';
 
 export const DocumentIdSchema = IdSchema('doc');
 
@@ -35,6 +36,10 @@ export const DocumentSchema = z
     metadata: MetadataRecordSchema,
     /** Why it failed. Null in any other status, and for one that failed before the reason was kept. */
     failure: DocumentFailureSchema.nullable().optional(),
+    /** The person who answers for it, as the caller named them. */
+    owner_id: z.string().nullable().optional(),
+    /** Whether somebody said that the text is right, and until when. */
+    verification: DocumentVerificationSchema.optional(),
     created_at: z.string().datetime(),
     updated_at: z.string().datetime(),
   })

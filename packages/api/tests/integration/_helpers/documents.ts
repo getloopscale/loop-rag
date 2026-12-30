@@ -62,7 +62,7 @@ export function createRecordingQueue(): {
 export async function createWorkspaceClient(
   workspaceId: string,
   options: CreateAppOptions = {},
-  person: Partial<Pick<Principal, 'userId' | 'role' | 'scopes'>> = {},
+  person: Partial<Pick<Principal, 'userId' | 'role' | 'scopes' | 'keyId' | 'agentId'>> = {},
 ): Promise<TestCall> {
   const authVerifier: AuthVerifier = {
     resolvePrincipal: () =>

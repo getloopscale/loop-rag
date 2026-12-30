@@ -25,7 +25,7 @@ import { join, dirname } from 'node:path';
 
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
-import { DocumentStatusSchema } from 'looprag-contract/document';
+import { DocumentStatusSchema, VerificationStateSchema } from 'looprag-contract/document';
 import {
   parseOkfFrontmatter,
   buildOkfWikiPages,
@@ -47,6 +47,7 @@ import {
 } from '../ingest/resolve-ingest.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
+import { relinkAfterRename } from '../queue/wiki-relink.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import { changedReservedKeys } from '../store/document-metadata.js';
 import {
@@ -124,12 +125,15 @@ interface PostUrlBody {
 const PatchDocumentSchema = z.object({
   name: z.string().min(1).max(512).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  owner_id: z.string().trim().min(1).max(256).nullable().optional(),
 }).strict();
 
 const DocumentFiltersSchema = z.object({
   kind: z.enum(['page', 'file']).optional(),
   status: DocumentStatusSchema.optional(),
   updated_since: z.string().datetime({ offset: true }).optional(),
+  owner_id: z.string().min(1).optional(),
+  verification: VerificationStateSchema.optional(),
 });
 
 /** Rows per query when a route needs every page of a wiki. */
@@ -648,6 +652,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       kind: c.req.query('kind'),
       status: c.req.query('status'),
       updated_since: c.req.query('updated_since'),
+      owner_id: c.req.query('owner_id'),
+      verification: c.req.query('verification'),
     });
     if (!filters.success) {
       const [issue] = filters.error.issues;
@@ -681,7 +687,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const doc = await deps.repository.get(workspaceId, id);
     if (doc === undefined) return notFound(c, id);
 
-    const { name, metadata } = body;
+    const { name, metadata, owner_id: ownerId } = body;
     if (metadata !== undefined) {
       // #103: `ocr_gap` belongs to ingest detection. A PATCH that sends it is not refused.
       delete metadata['ocr_gap'];
@@ -697,12 +703,19 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         );
       }
     }
-    const updated = await deps.repository.update(workspaceId, id, {
-      ...(name === undefined ? {} : { name }),
-      ...(metadata === undefined ? {} : { caller_metadata: metadata }),
-    });
-    if (updated === undefined) return notFound(c, id);
-    return c.json(updated, 200);
+    const outcome = await deps.repository.updateIfUnchanged(
+      workspaceId,
+      id,
+      {
+        ...(name === undefined ? {} : { name }),
+        ...(metadata === undefined ? {} : { caller_metadata: metadata }),
+        ...(ownerId === undefined ? {} : { owner_id: ownerId }),
+      },
+      {},
+      relinkAfterRename(deps.queue, doc, name, requestAuthor(c)),
+    );
+    if (outcome.outcome !== 'updated') return notFound(c, id);
+    return c.json(outcome.document, 200);
   });
 
   app.delete('/v1/documents/:id', requireScopeOnPrincipal('rag:delete'), async (c) => {

@@ -32,8 +32,10 @@ function placesOf(target: string, page: string): string[] {
   return [normalizeOkfPath(folderOf(page) + target), fromRoot].map(slugifyWikiName);
 }
 
+type Named = Pick<LinkedPage, 'id' | 'name'>;
+
 /** Keeps the first page of each slug, so the answer does not depend on how many there are. */
-function index(pages: readonly LinkedPage[], nameOf: (page: LinkedPage) => string): Map<string, string> {
+function index(pages: readonly Named[], nameOf: (page: Named) => string): Map<string, string> {
   const bySlug = new Map<string, string>();
   for (const page of pages) {
     const slug = slugifyWikiName(nameOf(page));
@@ -42,7 +44,13 @@ function index(pages: readonly LinkedPage[], nameOf: (page: LinkedPage) => strin
   return bySlug;
 }
 
-export function resolveWikiLinks(pages: readonly LinkedPage[]): ResolvedWikiLinks {
+/** The page a link of the page named `from` leads to, by id. */
+export type WikiLinkResolver = (link: WikiLink, from: string) => string | undefined;
+
+/** The page a link names, without its heading. */
+const pageNamedBy = (link: WikiLink): string => (link.kind === 'name' ? splitHeading(link.target).page : link.target);
+
+export function createWikiLinkResolver(pages: readonly Named[]): WikiLinkResolver {
   const byPath = index(pages, (page) => page.name);
   const byLeaf = index(pages, (page) => page.name.slice(folderOf(page.name).length));
 
@@ -51,18 +59,22 @@ export function resolveWikiLinks(pages: readonly LinkedPage[]): ResolvedWikiLink
     if (place !== undefined) return byPath.get(place);
     return kind === 'name' ? byLeaf.get(slugifyWikiName(target)) : undefined;
   };
+  // A page whose name has the `#` comes first.
+  return (link, from) => pageOf(link.kind, link.target, from) ?? pageOf(link.kind, pageNamedBy(link), from);
+}
 
+export function resolveWikiLinks(pages: readonly LinkedPage[]): ResolvedWikiLinks {
+  const pageOf = createWikiLinkResolver(pages);
   const links: { from: string; to: string }[] = [];
   const missing: { from: string; target: string }[] = [];
   for (const page of pages) {
     const reached = new Set<string>();
     const absent = new Set<string>();
     for (const link of page.links) {
-      const { page: target } = link.kind === 'name' ? splitHeading(link.target) : { page: link.target };
+      const target = pageNamedBy(link);
       // `[[#heading]]` is a place in the page itself.
       if (target.trim() === '') continue;
-      // A page whose name has the `#` comes first.
-      const to = pageOf(link.kind, link.target, page.name) ?? pageOf(link.kind, target, page.name);
+      const to = pageOf(link, page.name);
       if (to === page.id) continue;
       if (to !== undefined) {
         reached.add(to);

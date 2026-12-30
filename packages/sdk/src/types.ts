@@ -8,7 +8,7 @@
  */
 import type { Citation, PreviousTurn } from 'looprag-contract/answer';
 import type { ScoredChunk } from 'looprag-contract/chunk';
-import type { DocumentStatus } from 'looprag-contract/document';
+import type { DocumentStatus, VerificationState } from 'looprag-contract/document';
 import type { RetrievalResponse } from 'looprag-contract/retrieval';
 
 /**
@@ -32,6 +32,8 @@ export type ListDocumentsQuery = ListQuery & {
   readonly kind?: 'page' | 'file';
   readonly status?: DocumentStatus;
   readonly updated_since?: string;
+  readonly owner_id?: string;
+  readonly verification?: VerificationState;
 };
 
 /** Retrieval strategy. v9-M2 (ADR 0009) removed 'graph' and 'global'. */
@@ -210,6 +212,8 @@ export interface PageVersionSummary {
   readonly name: string;
   /** `null` for a version saved before the history existed. */
   readonly author: PageAuthor | null;
+  /** Why the server wrote it: a page it links to has a new name. Then `author` gave that name. */
+  readonly reason?: { readonly kind: 'page_renamed'; readonly page_id: string; readonly from: string; readonly to: string } | null;
   readonly created_at: string;
 }
 export interface PageVersion extends PageVersionSummary {
@@ -227,6 +231,19 @@ export interface PageVersionList {
   readonly items: readonly PageVersionSummary[];
   /** The `before` of the next call, or `null` at the end of the history. */
   readonly next_before: number | null;
+}
+export interface PageHolder {
+  readonly id: string;
+  readonly name: string;
+  /** The sentence around each place, as the page writes it. */
+  readonly sentences: readonly string[];
+}
+export interface PageBacklinks {
+  /** The first 200 by name. */
+  readonly items: readonly PageHolder[];
+  readonly total: number;
+  /** Up to 50 pages that have the name in their text without a link. */
+  readonly mentions: readonly PageHolder[];
 }
 /** The changed lines. Each starts with "-" (removed), "+" (added) or a space (the same). */
 export interface PageDiff {

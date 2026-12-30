@@ -69,12 +69,14 @@ import {
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
 import { createServiceMetrics, metricsPortFrom, serveMetrics } from './server/metrics/service-metrics.js';
 import { startMaintenance } from './server/queue/maintenance.js';
+import { relinkPages, type WikiRelinkJob } from './server/queue/wiki-relink.js';
 import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
 import type { CollectionsRepository } from './server/store/collections-store.js';
 import type { Document, DocumentsRepository } from './server/store/documents-store.js';
+import { createWikiPagesReader } from './server/store/wiki-pages.js';
 // r5 L2: types now live in worker-types.ts (breaks the worker<->stage-executor
 // type cycle). Re-exported here so existing `from './worker.js'` importers
 // (tests, integration) keep resolving unchanged.
@@ -441,6 +443,8 @@ interface SetupWorkerDeps {
   /** M12 connector-foundation: optional per-connection sync handler. Registered
    * only when the connector env (vault key + Google OAuth app secret) is present. */
   readonly connectorSync?: (payload: ConnectorSyncJob) => Promise<void>;
+  /** Writes again the links to a wiki page that has a new name (#356). */
+  readonly wikiRelink?: (job: WikiRelinkJob) => Promise<unknown>;
   /**
    * #243: registers the webhook delivery consumer and starts the orphan reconciler, returning
    * the reconciler's handle. Tenant-spanning work, so it lives here and not in the API, which
@@ -523,6 +527,12 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
         }
       });
     }
+  }
+  const { wikiRelink } = deps;
+  if (wikiRelink !== undefined) {
+    await deps.queue.work<WikiRelinkJob>(JOB_NAMES.WIKI_RELINK, async (jobs) => {
+      for (const job of jobs) await wikiRelink(job.data);
+    });
   }
   // F-pipe-11 absorbed: `async () => { await ... }` reads as "drain step"
   // unambiguously; the previous `.then(() => undefined)` was a TS type-narrow
@@ -1194,6 +1204,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     concurrency: parseIngestConcurrency(deps.env['LOOPRAG_INGEST_CONCURRENCY']),
     logger,
     ...(connectorSync !== undefined ? { connectorSync } : {}),
+    wikiRelink: (job) => relinkPages({ pages: createWikiPagesReader(pool), repository: docsRepo, queue }, job),
     startWebhooks: () => startWebhookBackgroundWork({ pool, queue, env: deps.env, logger: webhookLogger }),
     startIngestRecovery: () =>
       startIngestRecovery({
