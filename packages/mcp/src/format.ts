@@ -15,11 +15,17 @@ export interface AnswerLike {
   readonly confidence?: 'high' | 'medium' | 'low' | undefined;
 }
 
+/** Of a PDF: `, page 3` or `, pages 3-4`. */
+function pagesOf({ page, last_page: last }: Citation): string {
+  if (page === undefined) return '';
+  return last === undefined ? `, page ${page}` : `, pages ${page}-${last}`;
+}
+
 /** One citation: the name of the document and the cited text, or only the ids when the answer has no text. */
 function citationLine(c: Citation, n: number, passages: readonly ScoredChunk[]): string {
   const passage = passages.find((p) => p.id === c.chunk_id);
   if (passage !== undefined) {
-    return `[${n}] ${passage.document_name} (document ${c.document_id}, chunk ${c.chunk_id})\n    ${excerpt(passage.text)}`;
+    return `[${n}] ${passage.document_name}${pagesOf(c)} (document ${c.document_id}, chunk ${c.chunk_id})\n    ${excerpt(passage.text)}`;
   }
   const src = c.source !== undefined ? ` — ${c.source}` : '';
   return `[${n}] document ${c.document_id} (chunk ${c.chunk_id})${src}`;

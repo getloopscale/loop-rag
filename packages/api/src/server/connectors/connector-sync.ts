@@ -298,6 +298,7 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
             connector: conn.provider_id,
             ingest_mode: 'fast',
             ...(content.ocr_gap === true ? { ocr_gap: true } : {}),
+            ...(content.page_starts === undefined ? {} : { page_starts: content.page_starts }),
           },
         },
       );

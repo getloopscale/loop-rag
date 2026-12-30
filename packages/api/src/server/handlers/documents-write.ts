@@ -122,7 +122,7 @@ export async function parseMultipartUpload(
   }
   // SECURITY (M4 review M4-DOM-01): these belong to the server. A caller that could send its own
   // `loaded_chunks` would choose what the worker indexes.
-  for (const key of ['loaded_chunks', 'ingest_mode', 'ocr_gap']) delete metadata[key];
+  for (const key of ['loaded_chunks', 'ingest_mode', 'ocr_gap', 'page_starts']) delete metadata[key];
   const { content_type: contentType, ...serverMetadata } = extracted.metadata;
   Object.assign(metadata, serverMetadata);
   // M11 (review M11-WIRE-07): thread external_id from the multipart form so a

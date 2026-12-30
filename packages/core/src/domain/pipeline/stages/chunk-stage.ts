@@ -16,6 +16,7 @@
 import type { Chunker } from '../../chunkers/types.js';
 import { collectChunks } from '../_internal/collect-chunks.js';
 import { withOutline } from '../_internal/outline.js';
+import { placePassages, type StoredText } from '../_internal/passage-places.js';
 
 import type { ChunkedDoc, ParsedDoc } from './types.js';
 
@@ -28,8 +29,10 @@ export async function chunkStage(
   parsed: ParsedDoc,
   /** The name of the document, for the passages of one that has no title of its own. */
   documentName?: string,
+  /** The text the document stores. With it, each passage knows where it is. */
+  stored?: StoredText,
 ): Promise<ChunkedDoc> {
   const chunked = deps.chunker.chunk(parsed.loaded);
   const fragments = withOutline(await collectChunks(chunked), documentName);
-  return { fragments, sourceUri: parsed.sourceUri };
+  return { fragments: stored === undefined ? fragments : placePassages(fragments, stored), sourceUri: parsed.sourceUri };
 }

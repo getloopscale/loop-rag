@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A workspace can keep the questions that its documents did not answer, and whether an answer helped: `GET /v1/questions/unanswered`, `GET /v1/questions/rated` and `POST /v1/answers/{id}/feedback`. It is off until an admin sets for how many days, in `PUT /v1/questions/settings`. (#377)
 - A document has an `owner_id` and a `verification`. `PUT /v1/documents/{id}/verification` says that a version is right until a date. Another text takes that away, and after the date the document is `review_due`. The state is also in the search and in each citation, and `GET /v1/documents` filters by `verification` and `owner_id`. (#373)
 - `GET /v1/wiki/pages/{id}/backlinks` lists the pages that link to a page, with the sentence of each link, and the pages that name it without one. (#356)
+- A citation has the text it quotes (`quote`), the `version` of the document, the place of the passage in the text of that version (`span`), and the page of a PDF (`page`, and `last_page` when it goes over to another one). A cited version of a wiki page stays in its history. Documents indexed before this release get the place when they are indexed again, and the page when the file is reprocessed or uploaded again. (#363)
 
 ### Changed
 
@@ -34,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Tables and pictures of a file uploaded with `ingest_mode=hi_res` are indexed as `table` and `image`. They were indexed as plain text. (#363)
+- An answer that fails in the pipeline leaves the kind of the error in the log. (#363)
 - Renaming or moving a wiki page writes again the links that it breaks, each page in a new version that says why (`reason`). (#356)
 - The text of a question no longer goes to the log of the server with an error. (#377)
 - A cached answer is not served to a request with another `recency_bias` or `max_chunks_per_document`. (#375)

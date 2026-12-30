@@ -20,6 +20,9 @@ import type { LoadOptions, LoadedChunk, LoadedChunkMeta, Loader } from './types.
 interface ReplayEntry {
   text?: unknown;
   meta?: Partial<LoadedChunkMeta>;
+  /** An uploaded file has them here, and not in `meta`. */
+  contentType?: string;
+  table?: LoadedChunkMeta['table'];
 }
 
 export function createReplayLoader(): Loader<Buffer> {
@@ -43,7 +46,10 @@ export function createReplayLoader(): Loader<Buffer> {
       let chunkIndex = 0;
       for (const entry of parsed as ReplayEntry[]) {
         if (typeof entry.text !== 'string') continue; // defensive: skip malformed entries
-        const meta = entry.meta ?? {};
+        const meta = entry.meta ?? {
+          ...(entry.contentType === undefined ? {} : { contentType: entry.contentType }),
+          ...(entry.table === undefined ? {} : { table: entry.table }),
+        };
         yield {
           text: entry.text,
           meta: {

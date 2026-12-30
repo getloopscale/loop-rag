@@ -541,6 +541,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         : {};
     // #103 — `ocr_gap` is a server-authoritative ingest signal; never caller-set.
     delete callerMetadata['ocr_gap'];
+    delete callerMetadata['page_starts'];
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
@@ -621,6 +622,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       body.metadata !== undefined && typeof body.metadata === 'object' ? { ...body.metadata } : {};
     // #103 — `ocr_gap` is a server-authoritative ingest signal; never caller-set.
     delete callerMetadata['ocr_gap'];
+    delete callerMetadata['page_starts'];
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,

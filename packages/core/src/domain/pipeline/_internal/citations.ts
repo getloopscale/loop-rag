@@ -63,6 +63,23 @@ export function formatChunksForPrompt(chunks: ScoredChunk[]): FormattedChunks {
   return { text: lines.join('\n\n'), shortIdMap };
 }
 
+/** Where the passage is in its document. A passage indexed by an earlier release does not have it. */
+function placeOf({
+  spanStart: start,
+  spanEnd: end,
+  documentVersion: version,
+  pageNumber: page,
+  lastPage,
+}: ScoredChunk['metadata']): Partial<Citation> {
+  if (typeof start !== 'number' || typeof end !== 'number' || typeof version !== 'number') return {};
+  return {
+    version,
+    span: { start, end },
+    ...(typeof page === 'number' ? { page } : {}),
+    ...(typeof lastPage === 'number' ? { last_page: lastPage } : {}),
+  };
+}
+
 export function extractCitations(
   text: string,
   shortIdMap: Map<string, ScoredChunk>,
@@ -78,10 +95,7 @@ export function extractCitations(
     // We do a case-insensitive lookup by checking both as-is and lowercase.
     const chunk = shortIdMap.get(shortId) ?? shortIdMap.get(marker);
     if (!chunk) continue; // ignore hallucinated markers
-    citations.push({
-      document_id: chunk.document_id,
-      chunk_id: chunk.id,
-    });
+    citations.push({ document_id: chunk.document_id, chunk_id: chunk.id, quote: chunk.text, ...placeOf(chunk.metadata) });
   }
   return citations;
 }

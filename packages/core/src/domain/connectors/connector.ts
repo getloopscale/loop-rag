@@ -37,6 +37,8 @@ export interface SourceContent {
    * PDF (extracted text ≪ page count); threaded to the document's `metadata.ocr_gap`.
    * Optional + additive: HTML-text connectors and non-PDF sources omit it. */
   readonly ocr_gap?: boolean;
+  /** Where each page of a PDF starts in `text`, and its number. */
+  readonly page_starts?: readonly (readonly [offset: number, page: number | null])[];
 }
 
 /** The result of a discover pass — the sources plus the next incremental cursor. */
