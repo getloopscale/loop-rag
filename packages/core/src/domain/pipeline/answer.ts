@@ -24,9 +24,10 @@ import type { GenerateOptions, Message } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
-import { addUsage, closest, firstSearch, gatherEvidence } from './_internal/evidence.js';
+import { addUsage, closest, firstSearch, gatherEvidence, type Usage } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
 import { isRefusal, refusalFor } from './_internal/refusal.js';
+import { standaloneQuestion } from './_internal/standalone-question.js';
 import { PipelineError } from './types.js';
 import type { AnswerOptions, PipelineDeps } from './types.js';
 
@@ -36,9 +37,20 @@ export const REGEN_CORRECTIVE_INSTRUCTION =
   'Your previous answer included claims not supported by the provided facts. ' +
   'Answer ONLY using the provided facts; omit anything unsupported.';
 
+const ledger = (usage: Usage): Pick<Answer, 'usage'> =>
+  usage === undefined
+    ? {}
+    : {
+        usage: {
+          prompt_tokens: usage.promptTokens,
+          completion_tokens: usage.completionTokens,
+          total_tokens: usage.totalTokens,
+        },
+      };
+
 export async function answerImpl(
   deps: PipelineDeps,
-  question: string,
+  asked: string,
   opts: AnswerOptions = {},
 ): Promise<Answer> {
   const ansId = makeId('ans');
@@ -46,20 +58,6 @@ export async function answerImpl(
   const createdAt = new Date().toISOString();
 
   try {
-    const found = await correctiveRetrieve(deps, question, firstSearch(opts));
-    if (found.length === 0) {
-      return AnswerSchema.parse({
-        id: ansId,
-        status: 'completed',
-        answer: refusalFor(question),
-        outcome: 'no_evidence',
-        has_sources: false,
-        retrieved_chunks: [],
-        trace_id: traceId,
-        created_at: createdAt,
-        updated_at: createdAt,
-      } satisfies Partial<Answer>);
-    }
     const generateOpts: GenerateOptions = {};
     if (opts.model !== undefined) generateOpts.model = opts.model;
     if (opts.temperature !== undefined) generateOpts.temperature = opts.temperature;
@@ -71,12 +69,30 @@ export async function answerImpl(
     // into the global breaker D2 explicitly rejected.
     if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;
 
+    const { question, searched, usage: rewriting } = await standaloneQuestion(deps, asked, opts, generateOpts);
+    const about = searched === undefined ? {} : { searched_question: searched };
+    const found = await correctiveRetrieve(deps, question, firstSearch(opts));
+    if (found.length === 0) {
+      return AnswerSchema.parse({
+        id: ansId,
+        status: 'completed',
+        answer: refusalFor(question),
+        outcome: 'no_evidence',
+        has_sources: false,
+        ...about,
+        ...ledger(rewriting),
+        retrieved_chunks: [],
+        trace_id: traceId,
+        created_at: createdAt,
+        updated_at: createdAt,
+      } satisfies Partial<Answer>);
+    }
     const { attempts, usage: spent } = await gatherEvidence(deps, question, found, opts, generateOpts);
     let chunks = attempts[0]!;
     let { messages, shortIdMap } = buildMessages(question, chunks);
     let llmResult = await deps.llmProvider.generate(messages, generateOpts);
     // M5: token ledger — every call that chose passages or wrote this answer.
-    let usage = addUsage(spent, llmResult.usage);
+    let usage = addUsage(addUsage(rewriting, spent), llmResult.usage);
     if (isRefusal(llmResult.text) && attempts[1] !== undefined) {
       chunks = attempts[1];
       ({ messages, shortIdMap } = buildMessages(question, chunks));
@@ -134,18 +150,11 @@ export async function answerImpl(
       answer: refused ? refusalFor(question) : finalText,
       outcome: refused ? 'no_evidence' : 'answered',
       has_sources: !refused && citations.length > 0,
+      ...about,
       citations: refused ? [] : citations,
       retrieved_chunks: refused ? closest(found, opts) : chunks,
       ...(confidence !== undefined ? { confidence } : {}),
-      ...(usage !== undefined
-        ? {
-            usage: {
-              prompt_tokens: usage.promptTokens,
-              completion_tokens: usage.completionTokens,
-              total_tokens: usage.totalTokens,
-            },
-          }
-        : {}),
+      ...ledger(usage),
       trace_id: traceId,
       created_at: createdAt,
       updated_at: createdAt,
@@ -176,6 +185,6 @@ export async function answerImpl(
     ) {
       throw e;
     }
-    throw new PipelineError('answer pipeline failed', e, { question, ansId });
+    throw new PipelineError('answer pipeline failed', e, { ansId });
   }
 }

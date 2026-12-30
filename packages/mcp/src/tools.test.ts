@@ -275,6 +275,17 @@ describe('registerTools', () => {
     });
   });
 
+  it('ask takes several collections, or none, and the turns before the question', async () => {
+    const { server, tools } = makeFakeServer();
+    const { client, calls } = makeFakeClient();
+    registerTools(server, client);
+    const scope = { collection_ids: ['col_1', 'col_2'], previous_turns: [{ question: 'How long is a vacation?', answer: '30 days.' }] };
+    await tools.get('ask')!({ question: 'and when I am sick?', ...scope });
+    expect(calls['answers.create']).toEqual([{ question: 'and when I am sick?', ...scope }]);
+    await tools.get('ask')!({ question: 'capital?' });
+    expect(calls['answers.create']).toEqual([{ question: 'capital?' }]);
+  });
+
   // EC-11 (plan :587). The HTTP surface answers a removed strategy with a message naming
   // the removal, the version, the ADR and the replacement; MCP answered with zod's generic
   // "Invalid enum value. Expected 'vector' | 'keyword' | 'hybrid', received 'graph'".

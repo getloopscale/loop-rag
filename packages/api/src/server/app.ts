@@ -61,6 +61,7 @@ import { registerOriginalsRoutes } from './handlers/originals.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
 import { registerSearchRoutes } from './handlers/search.js';
 import { registerTrashRoutes } from './handlers/trash.js';
+import { registerQuestionsRoutes } from './handlers/questions.js';
 import { registerUsageRoutes } from './handlers/usage.js';
 import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
@@ -101,6 +102,7 @@ import { createInMemoryChunksRepository } from './store/chunks-store.js';
 import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
 import { createInMemoryCollectionsRepository } from './store/collections-store.js';
+import { createAskedQuestions } from './store/asked-questions.js';
 import { createInMemoryConnectionItems, createPostgresConnectionItems } from './store/connection-items.js';
 import { createPostgresConnectionsRepository } from './store/connections-store-pg.js';
 import {
@@ -815,12 +817,15 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       ...(options.logger !== undefined ? { logger: options.logger } : {}),
     });
   }
+  const questions = options.pool === undefined ? undefined : createAskedQuestions(options.pool);
+  registerQuestionsRoutes(app, questions);
   if (pipeline !== undefined) {
     registerAnswersRoutes(app, {
       collectionsRepo,
       pipeline,
       canRerank: reranker !== undefined,
       analyticsSink,
+      questions,
       cache,
       answerModelTag,
       answerDeadlineMs,
@@ -828,7 +833,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       answerProvider: answerLlmProvider,
       // M9 semantic cache: pass the embedder only when enabled (presence = on).
       ...(semanticCacheEnabled ? { semanticEmbedder: embedder } : {}),
-      ...(options.logger !== undefined ? { logger: options.logger } : {}),
+      logger,
     });
     // r4-api-answers-streaming: SSE sibling of /v1/answers (same pipeline dep).
     registerAnswersStreamRoute(app, {
@@ -836,7 +841,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       pipeline,
       canRerank: reranker !== undefined,
       analyticsSink,
-      ...(options.logger !== undefined ? { logger: options.logger } : {}),
+      questions,
+      logger,
     });
   }
   // M5 rag-analytics: admin-gated live aggregates read endpoint (always mounted —

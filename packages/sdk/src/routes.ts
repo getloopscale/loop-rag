@@ -79,6 +79,12 @@ export const ROUTES: readonly RouteEntry[] = [
   { method: 'post', path: '/v1/trash/{id}/restore', handler: 'trash.restore' },
   { method: 'delete', path: '/v1/trash/{id}', handler: 'trash.del' },
   { method: 'get', path: '/v1/usage', handler: 'usage.retrieve' },
+  // the questions that a workspace keeps (5)
+  { method: 'get', path: '/v1/questions/unanswered', handler: 'questions.unanswered' },
+  { method: 'get', path: '/v1/questions/rated', handler: 'questions.rated' },
+  { method: 'get', path: '/v1/questions/settings', handler: 'questions.settings' },
+  { method: 'put', path: '/v1/questions/settings', handler: 'questions.updateSettings' },
+  { method: 'post', path: '/v1/answers/{id}/feedback', handler: 'answers.rate' },
 ];
 
 /**

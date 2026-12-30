@@ -23,6 +23,7 @@
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import { streamSSE } from 'hono/streaming';
+import type { Answer, PreviousTurn } from 'looprag-contract/answer';
 import type { RetrievalStrategy } from 'looprag-contract/retrieval';
 import { EmbedderError } from 'looprag-core/embedders';
 import { LlmProviderError } from 'looprag-core/llm-providers';
@@ -32,13 +33,14 @@ import { RerankerError } from 'looprag-core/rerankers';
 import { RetrieverError } from 'looprag-core/retrievers';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
-import { RERANKER_NOT_CONFIGURED } from '../providers/reranker-selection.js';
-import { isInfraRetrieverError, jsonErr } from '../shared/handler-errors.js';
+import { isInfraRetrieverError } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 
+import { prepareAnswer } from './_internal/answer-request.js';
 import { furtherStrategy } from './_internal/further-strategy.js';
-import { AnswerRequestSchema, type AnswersRoutesDeps } from './answers.js';
+import { keepQuestion } from './_internal/keep-question.js';
+import { answerScopeFields, type AnswersRoutesDeps } from './answers.js';
 
 /** The minimal SSE-writer surface `pumpAnswerStream` needs — a testable subset
  * of Hono's `SSEStreamingApi` so the bridge core can be unit-tested with a fake
@@ -53,7 +55,9 @@ export interface SSEWriter {
 export interface AnswerStreamRequest {
   readonly question: string;
   readonly top_k: number;
-  readonly collection_id: string;
+  /** One collection, or several. */
+  readonly collection: string | string[];
+  readonly previous_turns?: readonly PreviousTurn[];
   /** Retriever selection threaded to answerStream → queryImpl, resolved before the
    * first SSE token. v9-M2 (ADR 0009): 'graph' / 'global' removed. */
   readonly strategy?: RetrievalStrategy;
@@ -90,7 +94,7 @@ export const answersStreamRouteDefs = [
           'application/json': {
             schema: oz.object({
               question: oz.string(),
-              collection_id: oz.string(),
+              ...answerScopeFields,
               strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional().openapi({ description: "Retriever selection on the streamed ask path (vector/keyword/hybrid). Default vector. 'graph' and 'global' were REMOVED in v9-M2 (ADR 0009); sending either returns 422 before the first SSE token." }),
               top_k: oz.number().optional(),
               rerank: oz.boolean().optional(),
@@ -162,6 +166,8 @@ export interface StreamAnalyticsContext {
   readonly startedAt: number;
   /** r4-api-observability — structured logger (absent → no log). */
   readonly logger?: Logger | undefined;
+  /** Keeps the question of a finished answer, before `done` goes out. */
+  readonly keep?: (answer: Pick<Answer, 'id' | 'answer' | 'outcome' | 'citations' | 'searched_question'>) => Promise<void>;
 }
 
 export async function pumpAnswerStream(
@@ -176,6 +182,8 @@ export async function pumpAnswerStream(
   let resultCount = 0;
   let confidence: 'high' | 'medium' | 'low' | undefined;
   let webFallbackUsed = false;
+  let text = '';
+  let citations: Answer['citations'] = [];
   try {
     for await (const delta of pipeline.answerStream(req.question, {
       top_k: req.top_k,
@@ -183,7 +191,8 @@ export async function pumpAnswerStream(
       // first token is yielded (D3).
       ...(req.strategy !== undefined ? { strategy: req.strategy } : {}),
       ...furtherStrategy(req),
-      collection: req.collection_id,
+      collection: req.collection,
+      previous_turns: req.previous_turns ?? [],
       // issue #61 — 2nd-layer tenant isolation from the resolved Principal (via analytics ctx).
       ...(analytics?.workspaceId !== undefined ? { workspaceId: analytics.workspaceId } : {}),
       signal: ac.signal,
@@ -199,13 +208,19 @@ export async function pumpAnswerStream(
       corrective: req.corrective ?? false,
       corrective_web_fallback: req.corrective_web_fallback ?? false,
     })) {
-      if (delta.type === 'citations') {
+      if (delta.type === 'delta') text += delta.text;
+      else if (delta.type === 'citations') {
+        citations = delta.citations;
         resultCount = delta.retrieved_chunks.length;
         // M3 runtime metric: web fallback fired iff a cited chunk is web-sourced.
         webFallbackUsed = delta.retrieved_chunks.some((ch) => ch.metadata?.['source'] === 'web');
-      } else if (delta.type === 'done') confidence = delta.confidence;
+      } else {
+        confidence = delta.confidence;
+        await analytics?.keep?.({ ...delta, answer: text, citations });
+      }
       if (stream.aborted) break; // EC-1: never write after client disconnect
-      await stream.writeSSE({ event: delta.type, data: JSON.stringify(delta) });
+      const collections = delta.type === 'done' ? { collection_ids: [req.collection].flat() } : {};
+      await stream.writeSSE({ event: delta.type, data: JSON.stringify({ ...delta, ...collections }) });
     }
   } catch (err) {
     if (!stream.aborted) {
@@ -220,7 +235,7 @@ export async function pumpAnswerStream(
     if (analytics !== undefined) {
       await recordAnalyticsSafe(analytics.sink, {
         workspace_id: analytics.workspaceId,
-        collection_id: req.collection_id,
+        ...(typeof req.collection === 'string' ? { collection_id: req.collection } : {}),
         operation: 'answer',
         top_k: req.top_k,
         rerank: req.rerank,
@@ -245,42 +260,13 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
 
   app.post('/v1/answers/stream', requireScopeOnPrincipal('rag:read'), async (c) => {
     // --- pre-stream validation: deterministic errors as normal JSON (ADR D3) ---
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return jsonErr(c, 400, { error: 'invalid_json' });
-    }
-
-    const parsed = AnswerRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      const firstIssue = parsed.error.issues[0];
-      const path = firstIssue?.path.join('.') ?? '';
-      if (path === 'collection_id') {
-        return jsonErr(c, 422, { error: 'invalid_collection_id' });
-      }
-      return jsonErr(c, 422, {
-        error: 'invalid_request',
-        detail: firstIssue?.message ?? 'validation failed',
-        path,
-      });
-    }
-    if (parsed.data.rerank && deps.canRerank === false) return jsonErr(c, 422, RERANKER_NOT_CONFIGURED);
-    const req = parsed.data;
-
-    if (req.question.trim().length === 0) {
-      return jsonErr(c, 400, { error: 'empty_question' });
-    }
-
-
-    const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
-    if (collection === undefined) {
-      return jsonErr(c, 404, { error: 'collection_not_found', id: req.collection_id });
-    }
+    const prepared = await prepareAnswer(c, deps);
+    if (prepared instanceof Response) return prepared;
+    const { req, searched } = prepared;
 
     // --- open SSE: status + headers commit here; failures become event:error ---
     const startedAt = Date.now(); // M5: in-handler latency
-    const workspaceId = getPrincipal(c).workspaceId;
+    const { workspaceId } = getPrincipal(c);
     c.header('X-Accel-Buffering', 'no');
     return streamSSE(c, (stream) =>
       pumpAnswerStream(
@@ -289,7 +275,8 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
         {
           question: req.question,
           top_k: req.top_k,
-          collection_id: req.collection_id,
+          collection: searched.collection,
+          previous_turns: req.previous_turns,
           // Forward the validated strategy into the pump request. v9-M2 (ADR D7):
           // the router is removed, so the request's own strategy is the effective one.
           ...(req.strategy !== undefined ? { strategy: req.strategy } : {}),
@@ -308,6 +295,7 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
           sink: deps.analyticsSink,
           workspaceId,
           startedAt,
+          keep: (answer) => keepQuestion(deps, c, searched.ids, req.question, answer),
           ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
         },
       ),

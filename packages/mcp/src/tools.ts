@@ -172,9 +172,15 @@ export function registerTools(server: McpServer, client: RagClient): void {
     'ask',
     {
       description:
-        'Ask a question over a collection — returns a grounded answer with citations and a confidence verdict (when self_check / corrective are enabled).',
+        'Ask a question over one collection, several, or the whole workspace. Returns a grounded answer with citations and a confidence verdict (when self_check / corrective are enabled).',
       inputSchema: {
-        collection_id: z.string().trim().min(1).describe('Collection id to answer from.'),
+        collection_id: z.string().trim().min(1).optional().describe('Collection id to answer from. Without it, every collection of the workspace.'),
+        collection_ids: z.array(z.string().trim().min(1)).min(1).max(100).optional().describe('Several collections to answer from, instead of collection_id.'),
+        previous_turns: z
+          .array(z.object({ question: z.string().min(1), answer: z.string() }))
+          .max(20)
+          .optional()
+          .describe('The questions and answers before this one, the oldest first, when the question points back to them.'),
         question: z.string().trim().min(1).describe('The question to answer.'),
         strategy: strategySchema.describe("Retriever selection (vector/keyword/hybrid). Default vector. 'graph'/'global' were removed in v9-M2 (ADR 0009)."),
         self_check: z.boolean().optional().describe('M0: groundedness self-check → confidence.'),
@@ -182,10 +188,12 @@ export function registerTools(server: McpServer, client: RagClient): void {
         top_k: z.number().int().positive().optional(),
       },
     },
-    async ({ collection_id, question, strategy, self_check, corrective, top_k }) =>
+    async ({ collection_id, collection_ids, previous_turns, question, strategy, self_check, corrective, top_k }) =>
       safeToolCall('ask', async () => {
         const answer = (await client.answers.create({
-          collection_id,
+          ...(collection_id !== undefined ? { collection_id } : {}),
+          ...(collection_ids !== undefined ? { collection_ids } : {}),
+          ...(previous_turns !== undefined ? { previous_turns } : {}),
           question,
           ...(strategy !== undefined ? { strategy } : {}),
           ...(self_check !== undefined ? { self_check } : {}),

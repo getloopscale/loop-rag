@@ -53,7 +53,7 @@ describe('pumpAnswerStream — strategy (M23 T1.2)', () => {
   it('forwards strategy to pipeline.answerStream', async () => {
     const { pipeline, opts } = capturingPipeline([CITATIONS, DELTA, DONE]);
     const { writer } = fakeWriter();
-    const req: AnswerStreamRequest = { question: 'q', top_k: 5, collection_id: 'col_x', strategy: 'hybrid' };
+    const req: AnswerStreamRequest = { question: 'q', top_k: 5, collection: 'col_x', strategy: 'hybrid' };
     await pumpAnswerStream(writer, pipeline, req);
     expect(opts()?.strategy).toBe('hybrid');
   });
@@ -61,7 +61,7 @@ describe('pumpAnswerStream — strategy (M23 T1.2)', () => {
   it('asks for further searches that also match words', async () => {
     const { pipeline, opts } = capturingPipeline([CITATIONS, DELTA, DONE]);
     const { writer } = fakeWriter();
-    await pumpAnswerStream(writer, pipeline, { question: 'q', top_k: 5, collection_id: 'col_x' });
+    await pumpAnswerStream(writer, pipeline, { question: 'q', top_k: 5, collection: 'col_x' });
     expect(opts()?.further_strategy).toBe('hybrid');
   });
 
@@ -71,7 +71,7 @@ describe('pumpAnswerStream — strategy (M23 T1.2)', () => {
     // clean citations→delta→done sequence — no 'error' frame, correct order.
     const { pipeline } = capturingPipeline([CITATIONS, DELTA, DONE]);
     const { writer, frames } = fakeWriter();
-    const req: AnswerStreamRequest = { question: 'q', top_k: 5, collection_id: 'col_x', strategy: 'hybrid' };
+    const req: AnswerStreamRequest = { question: 'q', top_k: 5, collection: 'col_x', strategy: 'hybrid' };
     await pumpAnswerStream(writer, pipeline, req);
     expect(frames.map((f) => f.event)).toEqual(['citations', 'delta', 'done']);
     expect(frames.some((f) => f.event === 'error')).toBe(false);

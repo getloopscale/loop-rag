@@ -22,7 +22,7 @@ export async function queryImpl(
   opts: QueryOptions = {},
 ): Promise<ScoredChunk[]> {
   if (!question || question.trim().length === 0) {
-    throw new PipelineError('query question must be non-empty', null, { question });
+    throw new PipelineError('query question must be non-empty');
   }
   try {
     const chunks = await deps.retriever.retrieve(
@@ -57,6 +57,6 @@ export async function queryImpl(
   } catch (e) {
     // The API answers each of these with a status of its own. Inside a PipelineError they would be a 422.
     if (e instanceof Error && PASSED_ON.has(e.name)) throw e;
-    throw new PipelineError('query failed', e, { question });
+    throw new PipelineError('query failed', e);
   }
 }

@@ -34,6 +34,12 @@ export const AnswerUsageSchema = z.object({
 });
 export type AnswerUsage = z.infer<typeof AnswerUsageSchema>;
 
+/** A question that was asked before, and what it got. */
+export const PreviousTurnSchema = z
+  .object({ question: z.string().min(1).max(8192), answer: z.string().max(32_768) })
+  .strict();
+export type PreviousTurn = z.infer<typeof PreviousTurnSchema>;
+
 /**
  * Answer entity (upstream /responses renamed per D6). When status != completed,
  * answer is null.
@@ -46,6 +52,10 @@ export const AnswerSchema = z.object({
   outcome: AnswerOutcomeSchema.optional(),
   /** Whether the answer cites at least one passage. False: nothing in the documents was shown to support it. */
   has_sources: z.boolean().optional(),
+  /** The question that was searched, when the request had `previous_turns`. */
+  searched_question: z.string().optional(),
+  /** The collections that were searched. */
+  collection_ids: z.array(z.string()).optional(),
   citations: z.array(CitationSchema).default([]),
   retrieved_chunks: z.array(ScoredChunkSchema).optional(),
   confidence: ConfidenceSchema.optional(),

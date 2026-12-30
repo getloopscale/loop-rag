@@ -6,7 +6,7 @@
  *
  * Reconciled against the handlers during /review (api-design findings B1/B2/H1-H4/M1).
  */
-import type { Citation } from 'looprag-contract/answer';
+import type { Citation, PreviousTurn } from 'looprag-contract/answer';
 import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { DocumentStatus } from 'looprag-contract/document';
 import type { RetrievalResponse } from 'looprag-contract/retrieval';
@@ -57,8 +57,12 @@ export interface RetrievalParams {
 /** `POST /v1/answers` and `/v1/answers/stream` request body (handler `AnswerRequestSchema`, strict). */
 export interface AnswerParams {
   readonly question: string;
-  /** Required by the API (`collection_id`, min length 1). */
-  readonly collection_id: string;
+  /** The collection to search. Without it and without `collection_ids`, every one of the workspace. */
+  readonly collection_id?: string;
+  /** Several collections, up to 100. Not together with `collection_id`. */
+  readonly collection_ids?: readonly string[];
+  /** The conversation so far, the oldest first. The answer says in `searched_question` what was searched. */
+  readonly previous_turns?: readonly PreviousTurn[];
   /** Retriever selection on the ask path (vector/keyword/hybrid). Default vector. */
   readonly strategy?: RetrievalStrategy;
   readonly top_k?: number;
@@ -128,6 +132,10 @@ export type AnswerDelta =
       readonly outcome?: 'answered' | 'no_evidence';
       /** Whether the answer cites at least one passage. Absent when the server is older than this field. */
       readonly has_sources?: boolean;
+      /** The question that was searched, when the request had `previous_turns`. */
+      readonly searched_question?: string;
+      /** The collections that were searched. */
+      readonly collection_ids?: readonly string[];
       /** M0 self-rag-self-check: present when the request set `self_check: true`. */
       readonly confidence?: 'high' | 'medium' | 'low';
     };
@@ -245,6 +253,40 @@ export interface UsageCounts<T = number> {
   readonly stored_bytes: T;
   /** Since the start of the month, in UTC. */
   readonly questions_per_month: T;
+}
+
+/** For how many days the questions are kept, up to 365. 0, the default, keeps none. */
+export interface QuestionSettings {
+  readonly retention_days: number;
+}
+
+/** `since` is an ISO time, the last 30 days when absent. `limit` goes up to 200, and is 50 when absent. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type QuestionsQuery = {
+  readonly since?: string;
+  readonly limit?: number;
+};
+
+/** A question that the documents did not answer. Those with the same words are one. */
+export interface UnansweredQuestion {
+  readonly question: string;
+  readonly times_asked: number;
+  /** How many different people asked it. */
+  readonly people: number;
+  readonly first_asked_at: string;
+  readonly last_asked_at: string;
+  readonly collection_ids: string[];
+}
+
+export interface RatedAnswer {
+  readonly answer_id: string;
+  readonly question: string;
+  readonly answer: string;
+  readonly helpful: boolean;
+  /** The documents that the answer cites. */
+  readonly document_ids: string[];
+  readonly asked_at: string;
+  readonly rated_at: string;
 }
 
 export interface WorkspaceUsage {
