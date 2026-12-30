@@ -23,6 +23,8 @@ provided one we could imitate.
 | `hidden-sheets.xlsx` | XLSX | office | A hidden sheet, a very hidden one and a comment on a cell. openpyxl made it, and its comments were moved to the path that Excel uses, `xl/comments1.xml` | ~7 KB |
 | `notes.docx` | DOCX | office | A comment, a footnote, a header and a footer (python-docx) | ~38 KB |
 | `speaker-notes.pptx` | PPTX | office | The notes of a speaker and a hidden slide (python-pptx) | ~33 KB |
+| `picture.docx` | DOCX | office | A picture with text between two paragraphs (python-docx) | ~43 KB |
+| `picture.pptx` | PPTX | office | A slide whose text is a picture (python-pptx) | ~35 KB |
 
 Total target: < 1 MB. Guarded programmatically by `tests/integration/loaders/fixtures.test.ts` (EC-8).
 

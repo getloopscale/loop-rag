@@ -88,7 +88,7 @@ const CELL_GAP = 1.2;
 const PROSE_LETTERS = 20;
 const PROSE_SHARE = 0.6;
 /** The row of dots between an entry and its figure. */
-const LEADER = /\s*(?:\.\s*){5,}/g;
+export const LEADER = /\s*(?:\.\s*){5,}/g;
 /** Two columns of prose face each other when both have this many lines. */
 const COLUMN_LINES = 3;
 

@@ -167,6 +167,43 @@ describe('createOfficeLoader (M3 T2.1 — hi-res tables + embedded images)', () 
     expect(chunks.filter((c) => c.meta.contentType === 'image')).toHaveLength(3);
   });
 
+  it('reads each picture once, where it is in the document', async () => {
+    const picture = (name: string): OfficeNodeLike => ({
+      type: 'paragraph', text: '', children: [{ type: 'image', text: '', metadata: { attachmentName: name } }],
+    });
+    const read: string[] = [];
+    const loader = createOfficeLoader({
+      parse: () =>
+        Promise.resolve(
+          ast(
+            [para('before'), picture('plan.png'), para('after'), picture('plan.png')],
+            [imageAttachment(Buffer.from('logo').toString('base64'), 'logo.png'), imageAttachment(Buffer.from('plan').toString('base64'), 'plan.png')],
+          ),
+        ),
+      recognize: (image) => {
+        read.push(image.toString());
+        return Promise.resolve(`text of the ${image.toString()}`);
+      },
+    });
+    expect((await collect(loader, Buffer.from('x'))).map((c) => c.text)).toEqual(['before', 'text of the plan', 'after', 'text of the logo']);
+    expect(read).toEqual(['plan', 'logo']);
+  });
+
+  it('stops at the limit of pictures when none of them has text', async () => {
+    let reads = 0;
+    const icons = Array.from({ length: 9 }, (_v, i) => imageAttachment(Buffer.from('icon').toString('base64'), `icon${i}.png`));
+    const loader = createOfficeLoader({
+      parse: () => Promise.resolve(ast([para('body')], icons)),
+      recognize: () => {
+        reads++;
+        return Promise.resolve('');
+      },
+      maxImages: 3,
+    });
+    await collect(loader, Buffer.from('x'));
+    expect(reads).toBe(3);
+  });
+
   it('emits one table chunk per XLSX sheet (EC-4)', async () => {
     const loader = createOfficeLoader({
       parse: () => Promise.resolve(ast([sheet([['a', 'b'], ['1', '2']]), sheet([['c', 'd'], ['3', '4']])])),

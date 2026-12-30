@@ -35,7 +35,7 @@ interface OfficeAstLike {
 
 export interface OfficeLoaderOptions {
   /** Buffer → officeparser AST. Default lazy-imports `officeparser.parseOffice`. Injected in tests. */
-  parse?: (input: Buffer) => Promise<OfficeAstLike>;
+  parse?: (input: Buffer, withPictures: boolean) => Promise<OfficeAstLike>;
   /** Image buffer → OCR text. Default: the M0 tesseract OCR loader. Injected in tests. */
   recognize?: (image: Buffer) => Promise<string>;
   /** ROADMAP-v2 M4 — `fast` tier: skip the expensive hi-res work (attachment OCR) and fold tables
@@ -44,14 +44,14 @@ export interface OfficeLoaderOptions {
   textOnly?: boolean;
   /** Max table chunks per document (EC-1 resource bound). Default 100. */
   maxTables?: number;
-  /** Max embedded-image chunks per document (EC-1 resource bound). Default 50. */
+  /** Max embedded images read per document, with text or without (EC-1 resource bound). Default 50. */
   maxImages?: number;
 }
 
 /** Default AST extraction (lazy import — officeparser is an optionalDependency). */
-async function defaultParse(input: Buffer): Promise<OfficeAstLike> {
+async function defaultParse(input: Buffer, withPictures: boolean): Promise<OfficeAstLike> {
   const op = await import('officeparser');
-  return await op.parseOffice(input);
+  return await op.parseOffice(input, { extractAttachments: withPictures });
 }
 
 /** Default recognize: OCR a single image buffer via the M0 loader, joining its text. */
@@ -66,7 +66,8 @@ async function defaultRecognize(image: Buffer): Promise<string> {
 const TEXT_LEAF = new Set(['paragraph', 'heading', 'list', 'text', 'code', 'note', 'comment']);
 
 interface WalkItem {
-  kind: 'text' | 'table';
+  kind: 'text' | 'table' | 'picture';
+  /** Of a picture: the name of its attachment. */
   text?: string;
   grid?: TableGrid;
   rows?: PlacedCell[][];
@@ -117,7 +118,14 @@ function* margins(label: string, nodes: readonly OfficeNodeLike[] = []): Generat
   for (const text of new Set(nodes.map(textOf))) if (/\p{L}/u.test(text)) yield `${label}: ${text}`;
 }
 
-/** Depth-first walk yielding text runs and table grids in document order. */
+/** The pictures of a node and of what is inside it. */
+function* picturesIn(node: OfficeNodeLike): Generator<WalkItem> {
+  const name = (node.metadata as { attachmentName?: unknown } | undefined)?.attachmentName;
+  if (node.type === 'image' && typeof name === 'string') yield { kind: 'picture', text: name };
+  for (const child of node.children ?? []) yield* picturesIn(child);
+}
+
+/** Depth-first walk yielding text runs, table grids and pictures in document order. */
 function* walk(nodes: OfficeNodeLike[]): Generator<WalkItem> {
   for (const node of nodes) {
     if (node.type === 'table' || node.type === 'sheet') {
@@ -133,16 +141,19 @@ function* walk(nodes: OfficeNodeLike[]): Generator<WalkItem> {
         yield { kind: 'text', text: heading + node.text.trim() };
       }
       yield* asText(asidesIn(node));
+      yield* picturesIn(node);
     } else if (node.type !== undefined && TEXT_LEAF.has(node.type)) {
       if (typeof node.text === 'string' && node.text.trim().length > 0) {
         yield { kind: 'text', text: node.text.trim() };
       }
       yield* asText(asidesIn(node));
+      yield* picturesIn(node);
     } else {
       if (node.type === 'slide' && isHidden(node)) yield { kind: 'text', text: '(Hidden slide)' };
       if (node.children !== undefined && node.children.length > 0) yield* walk(node.children);
       else if (typeof node.text === 'string' && node.text.trim().length > 0) yield { kind: 'text', text: node.text.trim() };
       yield* asText(asidesOf(node, node));
+      if (node.type === 'image') yield* picturesIn(node);
     }
   }
 }
@@ -162,7 +173,7 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
     async *load(input: Buffer, loadOpts?: LoadOptions): AsyncIterable<LoadedChunk> {
       let ast: OfficeAstLike;
       try {
-        ast = await parse(input);
+        ast = await parse(input, !textOnly);
       } catch (err) {
         throw new LoaderError(
           `Failed to parse office document: ${err instanceof Error ? err.message : String(err)}`,
@@ -190,7 +201,36 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
         yield { text, meta: { sourceUri, chunkIndex: chunkIndex++ } };
       };
 
+      // The fast tier reads no picture. The same picture in many places is read once.
+      const pictures = new Map(
+        textOnly ? [] : (ast.attachments ?? []).filter((a) => a.type === 'image').map((a, i) => [a.name ?? `unnamed ${String(i)}`, a.data ?? '']),
+      );
+      let picturesLeft = maxImages;
+      const readPicture = async function* (name: string): AsyncGenerator<LoadedChunk> {
+        const image = Buffer.from(pictures.get(name) ?? '', 'base64');
+        pictures.delete(name);
+        if (image.length === 0 || picturesLeft === 0) return;
+        picturesLeft--;
+        try {
+          const text = (await recognize(image)).trim();
+          if (text === '') return;
+          yield* flushText(); // preserve document order: text before this picture
+          yield { text, meta: { sourceUri, chunkIndex: chunkIndex++, contentType: 'image' } };
+        } catch (err) {
+          // A picture that cannot be read never fails the document.
+          // eslint-disable-next-line no-console -- stderr warning; non-fatal best-effort drop
+          console.error(
+            `[office-loader] embedded image dropped (${sourceUri}, ${name}):`,
+            err instanceof Error ? err.message : String(err),
+          );
+        }
+      };
+
       for (const item of walk(ast.content ?? [])) {
+        if (item.kind === 'picture' && item.text !== undefined) {
+          yield* readPicture(item.text);
+          continue;
+        }
         if (item.kind === 'text' && item.text !== undefined) {
           textBuffer.push(item.text);
           continue;
@@ -220,32 +260,8 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
       textBuffer.push(...margins('Header', ast.auxiliary?.headers), ...margins('Footer', ast.auxiliary?.footers));
       yield* flushText(); // trailing text
 
-      // M4 fast tier — skip embedded-image OCR entirely (the expensive path).
-      if (textOnly) return;
-
-      // Embedded images (attachments) → OCR → image chunks (bounded, best-effort).
-      let imagesEmitted = 0;
-      for (const att of (ast.attachments ?? []).filter((a) => a.type === 'image')) {
-        if (imagesEmitted >= maxImages) break;
-        let text: string;
-        try {
-          const buf = Buffer.from(att.data ?? '', 'base64');
-          if (buf.length === 0) continue;
-          text = (await recognize(buf)).trim();
-        } catch (err) {
-          // EC-3 — a bad-Base64 / failing-OCR image is dropped, never fatal, but the
-          // drop is OBSERVABLE (error-handling.md §5; mirrors ocr-loader.ts).
-          // eslint-disable-next-line no-console -- stderr warning; non-fatal best-effort drop
-          console.error(
-            `[office-loader] embedded image dropped (${sourceUri}, ${att.name ?? 'unnamed'}):`,
-            err instanceof Error ? err.message : String(err),
-          );
-          continue;
-        }
-        if (text.length === 0) continue; // blank OCR dropped
-        imagesEmitted++;
-        yield { text, meta: { sourceUri, chunkIndex: chunkIndex++, contentType: 'image' } };
-      }
+      // What no place in the text names, such as the picture of a header.
+      for (const name of [...pictures.keys()]) yield* readPicture(name);
     },
   };
 }
