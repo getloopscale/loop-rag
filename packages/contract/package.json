@@ -1,9 +1,9 @@
 {
   "name": "looprag-contract",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Zod schemas and TypeScript types for the LoopScaleRag REST API (/v1): the wire contract shared by the server, the SDK and the MCP server.",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=20.6.0"
   },

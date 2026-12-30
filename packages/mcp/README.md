@@ -87,3 +87,7 @@ resource_metadata="…"`. The RFC 9728 metadata is served unauthenticated at
 `/.well-known/oauth-protected-resource` and at the path-suffixed form for the resource's path.
 API keys are not accepted on this transport. The building blocks are exported from
 `looprag-mcp/http`.
+
+## License
+
+The LoopScale Client License: free to use with a LoopScale service. See `LICENSE`.

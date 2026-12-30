@@ -3,7 +3,7 @@
  *
  * The SDK used to depend on `looprag`, the server package, and `publish-npm.yml` had `looprag`
  * in its matrix: the next release tag would have published the proprietary server source, and
- * every SDK install would have pulled it in. The public surface is three MIT packages: the wire
+ * every SDK install would have pulled it in. The public surface is three packages: the wire
  * contract, the SDK and the MCP server. The server ships only as a container image.
  *
  * The publish job sends one package at a time, contract first: the SDK manifest names a contract
@@ -66,10 +66,10 @@ describe('npm publish scope', () => {
     expect(server?.private).toBe(true);
   });
 
-  it('leaves exactly the MIT client packages publishable', () => {
+  it('leaves exactly the client packages publishable, under the license file of each', () => {
     const publishable = workspaceManifests().filter((m) => m.private !== true);
     expect(publishable.map((m) => m.name).sort()).toEqual([...PUBLIC_PACKAGES].sort());
-    for (const m of publishable) expect(m.license, m.name).toBe('MIT');
+    for (const m of publishable) expect(m.license, m.name).toBe('SEE LICENSE IN LICENSE');
   });
 
   it('gives no publishable package a dependency on the server package', () => {

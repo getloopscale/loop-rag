@@ -38,7 +38,7 @@ console.log(answer.answer, answer.citations);
 
 ## Where the requests go
 
-With only an API key, the client calls the LoopScale platform. For a LoopRag that you run, give its address:
+With only an API key, the client calls the LoopScale platform at `api.getloopscale.com`. That address is not open yet, so for now always give the one of your LoopRag:
 
 ```ts
 const client = new RagClient({ apiKey, baseURL: 'http://localhost:8787' });
@@ -73,4 +73,4 @@ A response other than 2xx throws a typed error with the HTTP status. Reads and t
 
 ## License
 
-See `LICENSE`.
+The LoopScale Client License: free to use with a LoopScale service. See `LICENSE`.
