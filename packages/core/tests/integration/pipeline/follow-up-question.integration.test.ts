@@ -47,7 +47,9 @@ describe.skipIf(!process.env['OPENAI_API_KEY'])('a follow-up question', () => {
     }, 60_000);
 
     it('is refused when no page covers it, after an answer that was not', async () => {
-      expect(await ask('and when I adopt a dog?')).toMatchObject({ outcome: 'no_evidence', cited: [] });
+      // Not a case of the vacation, such as "when I adopt a dog": the rule for every employee answers that.
+      const answer = await ask('and who pays for my training courses?');
+      expect(answer, `${answer.searched_question} -> ${answer.answer}`).toMatchObject({ outcome: 'no_evidence', cited: [] });
     }, 60_000);
 
     it('leaves a new subject alone', async () => {

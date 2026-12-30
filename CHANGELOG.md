@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.108] - 2026-12-30
+
 ### Added
 
 - An answer has `has_sources`, also in the `done` event of the stream. It is false when the answer cites no passage, so a client can tell it from a cited one without reading the text. (#362)
@@ -29,7 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Audio and video are transcribed with `gpt-transcribe`. OpenAI shuts down `whisper-1`, the previous default, on February 26, 2027. The new model gives no start and end times, so `createAudioLoader` and `createVideoLoader` have no `segments` with it. The API never stored those times. `LOOPRAG_TRANSCRIPTION_MODEL` still picks another model. (#410)
 - **Breaking:** without a `baseURL`, the SDK and the MCP server call the LoopScale platform at `https://api.getloopscale.com/v1/rag`. They called `https://api.getloopscale.com/v1`, where the platform does not serve LoopRag. A LoopRag of your own needs its address in `baseURL`, as before. (#353)
 - **Breaking:** in the SDK, the types of a document and of a collection have the fields that the API sends. A document has `collection_id`, and no longer `collection`, `errors`, `size_bytes`, `page_count` or `chunk_count`, which never arrived. (#352)
-
 - A request with `rerank: true` gets a 422, `reranker_not_configured`, when the server has no reranker. It used to get the same order back, as if the passages had been compared. Set `LOOPRAG_RERANKER=local` to have one. (#365)
 - A hybrid search fails when its search by words fails. It used to answer with the search by meaning alone and say nothing. (#365)
 - The Anthropic provider uses `claude-haiku-5-5` by default. Anthropic retired the one it used in February 2026. `temperature` is no longer sent to the models that refuse it. (#409)
@@ -37,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Google Drive: a connection reads every file and every change, and not only the first page of each. PDF, Office and Google Sheets files are read as what they are, folders are left out, and a file in the trash leaves the collection. A connection from before reads the whole Drive once more. (#512)
-- Tables and pictures of a file uploaded with `ingest_mode=hi_res` are indexed as `table` and `image`. They were indexed as plain text. (#363)
+- Tables and pictures of a file uploaded with `ingest_mode=hi_res` are indexed as `table` and `image`. They were indexed as plain text. (#511)
 - An answer that fails in the pipeline leaves the kind of the error in the log. (#363)
 - Renaming or moving a wiki page writes again the links that it breaks, each page in a new version that says why (`reason`). (#356)
 - The text of a question no longer goes to the log of the server with an error. (#377)
