@@ -17,6 +17,8 @@ class Reply:
     answer: str
     #: The passages the system gave to its model, best first: `document` is the name of the file.
     passages: list[dict] = field(default_factory=list)
+    #: The names of the files that the answer cites. None when the system does not say.
+    cited: list[str] | None = None
 
 
 #: How often to ask again when a system says that it is busy.

@@ -33,7 +33,7 @@ def built(tmp_path):
 def test_a_sample_has_the_documents_of_the_questions_and_is_the_same_every_time(built):
     names = [path.name for path in sorted((built(5) / "files").iterdir())]
     assert len(names) == 5
-    assert f"en-{IDS[3]}__note-3.txt" in names
+    assert f"en-slack-{IDS[3]}__note-3.txt" in names
     assert enterprise.chosen(IDS, {IDS[3]}, 5) == enterprise.chosen(IDS[::-1], {IDS[3]}, 5)
 
 
@@ -52,15 +52,27 @@ def test_the_script_that_scores_gets_the_documents_in_its_own_form(built):
     assert document == {"dataset_doc_uuid": IDS[3], "title": "Note 3", "content": "The limit is 3 MiB."}
 
 
-def test_an_answer_names_each_document_once_and_only_the_asked_questions_are_scored(built, tmp_path):
-    passages = [{"document": f"en-{IDS[n]}__note-{n}.txt", "text": "x"} for n in (3, 4, 3)]
-    records = [{"id": "qst_1", "round": 1, "answer": "10", "passages": passages},
+def name(n):
+    return f"en-slack-{IDS[n]}__note-{n}.txt"
+
+
+@pytest.mark.parametrize(("cited", "documents", "says"), [
+    # Three documents were given to the model, and the answer cites one of them, twice.
+    ({"cited": [name(4), name(4)]}, [IDS[4]], "Cited: 0.0%. Given to the model: 100.0%."),
+    ({"cited": []}, [], "Cited: 0.0%. Given to the model: 100.0%."),
+    # A run saved before the citations were, or a system that does not say what it cites.
+    ({}, [IDS[3], IDS[4], IDS[5]], "Given to the model: 100.0%. The answers do not say what they cite"),
+])
+def test_an_answer_has_the_documents_that_it_cites(built, tmp_path, cited, documents, says):
+    passages = [{"document": name(n), "text": "x"} for n in (3, 4, 3, 5)]
+    records = [{"id": "qst_1", "round": 1, "answer": "10", "passages": passages, **cited},
                {"id": "qst_1", "round": 2, "answer": "11", "passages": []}]
     folder = built(5)
     enterprise.write_answers(folder, records, tmp_path)
     lines = [json.loads(line) for line in (tmp_path / "enterprise-answers.jsonl").read_text().splitlines()]
-    assert lines == [{"question_id": "qst_1", "answer": "10", "document_ids": [IDS[3], IDS[4]]}]
+    assert lines == [{"question_id": "qst_1", "answer": "10", "document_ids": documents}]
     assert len((folder / "asked.jsonl").read_text().splitlines()) == 1
+    assert says in enterprise.shares_of_documents(folder, tmp_path)
 
 
 @pytest.mark.parametrize(("spent", "completed", "whole"), [(0.1, 1, True), (0.5, 1, False), (0.1, 0, False)])
@@ -68,7 +80,9 @@ def test_a_run_that_ended_early_has_no_valid_scores(tmp_path, spent, completed, 
     row = {"average_correctness_pct": 100.0, "average_completeness_pct": 50.0, "average_recall_pct": 100.0,
            "combined_correctness_completeness_score": 50.0, "average_invalid_extra_docs": 0.0}
     (tmp_path / "size.json").write_text('{"documents": 5, "documents_in_all": 12, "questions": 2}')
-    (tmp_path / "enterprise-answers.jsonl").write_text("{}\n")
+    (tmp_path / "enterprise-answers.jsonl").write_text('{"question_id": "qst_1", "document_ids": []}\n')
+    (tmp_path / "enterprise-given.json").write_text('{"cites": true, "documents": {"qst_1": []}}')
+    (tmp_path / "asked.jsonl").write_text(json.dumps(QUESTIONS[0]) + "\n")
     (tmp_path / "spent.json").write_text(json.dumps({"judge": {"dollars": spent}}))
     (tmp_path / "enterprise-results.json").write_text(json.dumps({
         "aggregate_stats": {**row, "completed_questions": completed},
