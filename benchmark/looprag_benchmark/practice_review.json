@@ -1,0 +1,710 @@
+{
+ "finance-finqa_dev_152": {
+  "answer": "9.88% (9.9% when rounded)",
+  "reason": "Same value, one more digit: 37.8 / 34.4 - 1 = 9.88%."
+ },
+ "finance-finqa_dev_153": {
+  "answer": "18.57 (18.6 when rounded), that is 130 to 7",
+  "reason": "Same value, one more digit: 130 / 7 = 18.57."
+ },
+ "finance-finqa_dev_155": {
+  "answer": "8.90% (9% when rounded)",
+  "reason": "Same value, one more digit: 36,358 / 408,547 = 8.90%."
+ },
+ "finance-finqa_dev_182": {
+  "answer": "A decrease of $11 billion (from $82.0 billion to $71.0 billion)",
+  "reason": "Same value, unit added: the table is in billions and 71.0 - 82.0 = -11.0."
+ },
+ "finance-finqa_dev_196": {
+  "removed": true,
+  "reason": "The settlements line belongs to the table of unrecognized tax benefits, not to the valuation allowance. The page does not say what caused the $80.9 million change, so it does not have the answer."
+ },
+ "finance-finqa_dev_245": {
+  "removed": true,
+  "reason": "The 3,955 MW and 29,953 GWh are of the Non-Utility Nuclear business only, and the question asks for Entergy without that limit. The figures of the whole company are not on the page, and the reference is a raw copy of the table without a ratio."
+ },
+ "finance-finqa_dev_249": {
+  "answer": "96.04% (96% when rounded)",
+  "reason": "Same value, one more digit: (13,536 + 4,091 + 1,031) / 19,427 = 96.04%."
+ },
+ "finance-finqa_dev_280": {
+  "answer": "1.65 (1.7 when rounded)",
+  "reason": "Same value, one more digit: 513,782 / 310,919 = 1.652."
+ },
+ "finance-finqa_dev_301": {
+  "answer": "62.70% (63% when rounded)",
+  "reason": "Same value, one more digit: 43.2 / 68.9 = 62.70%."
+ },
+ "finance-finqa_dev_364": {
+  "answer": "A tax benefit of $25 million, not an expense (an expense of -$25 million)",
+  "reason": "The 2012 loss from discontinued operations was $62 million before tax and $37 million after tax, so tax reduced the loss by $25 million. The old value had no unit and hid the sign."
+ },
+ "finance-finqa_dev_369": {
+  "answer": "-2.74% (-2.7% when rounded), a loss",
+  "reason": "Same value, one more digit: 97.26 / 100 - 1 = -2.74%."
+ },
+ "finance-finqa_dev_382": {
+  "answer": "77.99% (78% when rounded)",
+  "reason": "Same value, one more digit: 142.1 / 182.2 = 77.99%."
+ },
+ "finance-finqa_dev_413": {
+  "answer": "19.64% (19.6% when rounded)",
+  "reason": "Same value, one more digit: 77 / 392 = 19.64%."
+ },
+ "finance-finqa_dev_441": {
+  "answer": "4.60% (4 of 87 facilities)",
+  "reason": "The page says that the company owns 83 and leases four of its 87 facilities: 4 / 87 = 4.60%. The old reference was empty."
+ },
+ "finance-finqa_dev_443": {
+  "answer": "An increase of $2,634 million (from $9,164 million to $11,798 million)",
+  "reason": "Same value, unit added: 11,798 - 9,164 = 2,634, and the table is in millions of dollars."
+ },
+ "finance-finqa_dev_462": {
+  "answer": "$295 million ($145 million + $150 million)",
+  "reason": "The chart gives $145 million for Haripur/Meghnaghat and $150 million for Oasis, both December 2003; 145 + 150 = 295, not 396."
+ },
+ "finance-finqa_dev_519": {
+  "removed": true,
+  "reason": "The -9,766 million is only for certain credit products under the fair-value option, and the question asks for the trading assets of the balance sheet without that limit. The balance sheet total is not on the page."
+ },
+ "finance-finqa_dev_541": {
+  "answer": "About $180,042 per site (about $0.18 million)",
+  "reason": "$173,200,000 / 962 sites = $180,042. The old value is about ten times too large."
+ },
+ "finance-finqa_dev_581": {
+  "answer": "3.62% (4% when rounded), an increase",
+  "reason": "Same value, one more digit: 506.5 / 488.8 - 1 = 3.62%."
+ },
+ "finance-finqa_dev_609": {
+  "removed": true,
+  "reason": "The page does not give the total capital expenditures of 2014. The reference adds $261 million to the $4,249 million of all cash used in investing, which is another measure, and adds where the question needs a subtraction."
+ },
+ "finance-finqa_dev_62": {
+  "answer": "25.85% (25.9% when rounded)",
+  "reason": "Same value, one more digit: 81.15 / 64.48 - 1 = 25.85%."
+ },
+ "finance-finqa_dev_708": {
+  "answer": "6.20% (6.2% when rounded)",
+  "reason": "Same value, one more digit: 257 / 242 - 1 = 6.20%."
+ },
+ "finance-finqa_dev_713": {
+  "answer": "By 6 mmboe (million barrels of oil equivalent), from 552 to 546, which is a decrease of 1.09% (1.1%)",
+  "reason": "Same value, amount added: 552 - 546 = 6 mmboe and 6 / 552 = 1.09%. The question leaves open if it wants the amount or the percentage, so both are written."
+ },
+ "finance-finqa_dev_734": {
+  "answer": "10.40% (10.4% when rounded)",
+  "reason": "Same value, one more digit: 1,526 / 14,669 = 10.40%."
+ },
+ "finance-finqa_dev_756": {
+  "answer": "$125.50 million ($125.5 million when rounded)",
+  "reason": "Same value, unit added: 1,442,912 x $86.98 = $125,504,486."
+ },
+ "finance-finqa_dev_769": {
+  "answer": "$25.205 per share ($25.20 or $25.21 when rounded)",
+  "reason": "Same value, unit and digit added: (28.65 + 21.76) / 2 = 25.205 dollars."
+ },
+ "finance-finqa_dev_773": {
+  "answer": "6.76% (6.8% when rounded), an increase",
+  "reason": "Same value, one more digit: 56.73 / 53.14 - 1 = 6.76%."
+ },
+ "finance-finqa_dev_782": {
+  "answer": "-7.44% (a decrease of 7.4%)",
+  "reason": "The base is the earlier value: -124 / 1,666 = -7.44%. The old value divided by the 2016 value (124 / 1,542) and lost the sign."
+ },
+ "finance-finqa_dev_804": {
+  "answer": "11.98% (12% when rounded)",
+  "reason": "Same value, one more digit: 325 / 2,713 = 11.98%."
+ },
+ "finance-finqa_dev_824": {
+  "answer": "$3,090 million ($3.09 billion)",
+  "reason": "Same value, unit added: (3,060 + 3,195 + 3,015) / 3 = 3,090, and the table is in millions of dollars."
+ },
+ "finance-finqa_dev_865": {
+  "answer": "16.80% (17% when rounded)",
+  "reason": "Same value, one more digit: 769 / 4,578 = 16.80%."
+ },
+ "finance-finqa_test_1002": {
+  "removed": true,
+  "reason": "The net adjustment is 85,929. It is 25.2% of the balance as previously reported (341,003) and 20.1% of the balance as adjusted (426,932); the question names the adjusted balance while the reference uses the other, so two readings give different answers."
+ },
+ "finance-finqa_test_1011": {
+  "answer": "$61.1 million of loss (-$61.1 million) at December 31, 2015",
+  "reason": "The table gives $(61.1) million for 2015. It is a balance, so the old value was wrong to add the balances of three years (61.1 + 16.6 + 6.3 = 84)."
+ },
+ "finance-finqa_test_1094": {
+  "answer": "6.60% (6.6% when rounded)",
+  "reason": "Same value, one more digit: 473 / 7,170 = 6.60%."
+ },
+ "finance-finqa_test_1099": {
+  "answer": "19.97% (20% when rounded)",
+  "reason": "Same value, one more digit: 4,074 / 20,397 = 19.97%."
+ },
+ "finance-finqa_test_1133": {
+  "answer": "About 43.9% (43.86% of the maturity amount of $5,700 million, or 43.96% of the carrying value of $5,687 million)",
+  "reason": "Same value, one more digit: notes due 2013, 2014 and 2015 are 750 + 1,000 + 750 = 2,500, and 2,500 / 5,700 = 43.86%."
+ },
+ "finance-finqa_test_1136": {
+  "answer": "52.57% (52.6% when rounded)",
+  "reason": "Same value, one more digit: 3,698 / 7,034 = 52.57%."
+ },
+ "finance-finqa_test_123": {
+  "answer": "79.59% (79.6% when rounded)",
+  "reason": "Same value, one more digit: 521.3 / 655.0 = 79.59%."
+ },
+ "finance-finqa_test_140": {
+  "answer": "48.52% (48.5% when rounded), an increase",
+  "reason": "Same value, one more digit: 109,435 / 73,684 - 1 = 48.52%."
+ },
+ "finance-finqa_test_184": {
+  "answer": "21.86% (22% when rounded)",
+  "reason": "Same value, one more digit: 692 / 3,165 = 21.86%."
+ },
+ "finance-finqa_test_190": {
+  "removed": true,
+  "reason": "The question does not name the subsidiary, and the page has two under the Net Capital Rule: J.P. Morgan Clearing Corp. (4.7 - 3.3 = 1.4 billion) and J.P. Morgan Securities (another minimum, $1.0 billion on this page). The reference also gives 1.4 where the question asks for millions."
+ },
+ "finance-finqa_test_213": {
+  "answer": "From 50 to 200 feet, a difference of 150 feet",
+  "reason": "Same value, the two ends and the unit added: the page says that monopoles typically range from 50 to 200 feet."
+ },
+ "finance-finqa_test_24": {
+  "answer": "1.59 (1.6 when rounded)",
+  "reason": "Same value, one more digit: 26,900 / 16,900 = 1.592."
+ },
+ "finance-finqa_test_246": {
+  "answer": "39.75% (about 40%)",
+  "reason": "The total of all years is 2,473 + 579 + 456 + 426 + 383 + 1,904 = 6,221, and 2,473 / 6,221 = 39.75%. The old value is about the lease part of 2007 alone (144 / 2,473)."
+ },
+ "finance-finqa_test_253": {
+  "answer": "1.64% (1.6% when rounded), an increase",
+  "reason": "Same value, one more digit: 5,829 / 5,735 - 1 = 1.64%."
+ },
+ "finance-finqa_test_273": {
+  "answer": "107.62% (107.6% when rounded); the $100 investment became $207.62",
+  "reason": "Same value, one more digit: 207.62 / 100 - 1 = 107.62%."
+ },
+ "finance-finqa_test_281": {
+  "answer": "An increase of $58,665 million (about $58.7 billion) in average trading assets, from $446,854 million to $505,519 million",
+  "reason": "Same value, unit added: (384,102 + 121,417) - (381,415 + 65,439) = 58,665, and the table is of average balances in millions."
+ },
+ "finance-finqa_test_29": {
+  "answer": "100% (all $3,081 million is the outstanding term loan)",
+  "reason": "The maturities are 150 + 175 + 2,756 = 3,081, equal to the $3,081 million outstanding on the term loan, with nothing on the revolver. The old value divided the first loan of $3,500 million by it, and a share cannot be above 100%."
+ },
+ "finance-finqa_test_316": {
+  "answer": "29.93% a year (about 30%)",
+  "reason": "The investment went from $100 to $370.32 in five years: 3.7032 to the power 1/5, less 1, is 29.93% a year, not 22%."
+ },
+ "finance-finqa_test_330": {
+  "answer": "A decrease of $13,636 thousand, about $13.6 million (from $20,963 thousand to $7,327 thousand)",
+  "reason": "Same value, unit added: 496 - 12,389 - 1,743 = -13,636, and the table is in thousands of dollars."
+ },
+ "finance-finqa_test_335": {
+  "answer": "8.083% (8.08% when rounded)",
+  "reason": "Same value, unit and digit added: (8.00 + 8.25 + 8.00) / 3 = 8.083%."
+ },
+ "finance-finqa_test_342": {
+  "answer": "An increase of $10.6 million (from $9.2 million in 2011 to $19.8 million in 2012)",
+  "reason": "Same value, unit added: 19.8 - 9.2 = 10.6 million dollars of gross OTTI."
+ },
+ "finance-finqa_test_361": {
+  "removed": true,
+  "reason": "The page only gives a net tax benefit of $2.6 billion. It has no gross amount, and no ordinary calculation of the page leads to 7.14."
+ },
+ "finance-finqa_test_369": {
+  "answer": "A gain of $18,210, or 18.21% (the $100,000 became $118,210)",
+  "reason": "Same value, unit added: the index went from 100.00 to 118.21, so the gain is 100,000 x 0.1821 = 18,210 dollars."
+ },
+ "finance-finqa_test_39": {
+  "removed": true,
+  "reason": "1,939,734 (2004) and 1,937,141 (2003) are running totals that both include shares awarded in 2001, so their sum counts the same shares twice. The page does not say how many shares were issued in 2003 and 2004."
+ },
+ "finance-finqa_test_419": {
+  "answer": "A decrease of $1,574 thousand, about $1.57 million (from $2,239 thousand to $665 thousand)",
+  "reason": "Same value, unit added: the table is in thousands and 665 - 2,239 = -1,574."
+ },
+ "finance-finqa_test_429": {
+  "answer": "18.73% (18.7% when rounded)",
+  "reason": "The notes went from $400.0 million to $325.1 million: 74.9 / 400.0 = 18.73%. The old value is the share that was left (325.1 / 400.0)."
+ },
+ "finance-finqa_test_436": {
+  "answer": "$27.81 per share ($27.8 when rounded)",
+  "reason": "Same value, unit and digit added: the page says that the weighted average stock price was $27.81."
+ },
+ "finance-finqa_test_438": {
+  "removed": true,
+  "reason": "The page gives unrecognized cost at one date only ($33.5 million at May 31, 2013), for the 2.5 years that follow, not for the three years before. That gives 13.4 million a year, while the three-year average of the cost in the page is 14.1 million of recognized expense, so the readings differ."
+ },
+ "finance-finqa_test_440": {
+  "answer": "-20.67% (-21% when rounded), a decrease",
+  "reason": "Same value, one more digit: 14.24 / 17.95 - 1 = -20.67%."
+ },
+ "finance-finqa_test_451": {
+  "answer": "15.65% (15.7% when rounded)",
+  "reason": "Same value, one more digit: 849 / 5,424 = 15.65%."
+ },
+ "finance-finqa_test_462": {
+  "answer": "$35 million (35,000,000 dollars)",
+  "reason": "Same value, unit added: (32 + 38) / 2 = 35 million dollars."
+ },
+ "finance-finqa_test_470": {
+  "removed": true,
+  "reason": "The page only has level 3 derivative assets ($5,190 million in 2016), a small part of the derivatives of the firm, and the question does not say level 3. The total amount of derivatives is not on the page."
+ },
+ "finance-finqa_test_472": {
+  "answer": "About 74.4% (74.35% when the average change of -1.65 points is applied, 74.40% when the average relative change of -2.10% is applied)",
+  "reason": "The ratio fell 1.3 and 2.0 points, so the average change is -1.65 points and 76.0 goes down to 74.35; with relative changes (-1.68% and -2.52%) it is 74.40. The old value moved the ratio up instead of down."
+ },
+ "finance-finqa_test_480": {
+  "answer": "A decrease of $4,079 million (from $23,280 million to $19,201 million)",
+  "reason": "Same value, unit added: 19,201 - 23,280 = -4,079, and the table is in millions of dollars."
+ },
+ "finance-finqa_test_495": {
+  "answer": "25.28% (25% when rounded)",
+  "reason": "Same value, one more digit: 45,410 / 179,633, average for 2014 = 25.28%."
+ },
+ "finance-finqa_test_498": {
+  "answer": "$35,066 million (about $35.07 billion)",
+  "reason": "Same value, unit added: the table is in millions of dollars and gives 35,066 for December 2011."
+ },
+ "finance-finqa_test_569": {
+  "answer": "99.51% (99.5% when rounded)",
+  "reason": "Same value, one more digit: 1,211,143 / 1,217,121 = 99.51%."
+ },
+ "finance-finqa_test_573": {
+  "answer": "About 32.1% ($1.8 million of the $5.6 million payment)",
+  "reason": "Same value, one more digit: up to about $1.8 million must be paid in cash, and 1.8 / 5.6 = 32.1%."
+ },
+ "finance-finqa_test_597": {
+  "answer": "-9.34% (-9.3% when rounded), that is a decrease of 9.34%",
+  "reason": "Same value, one more digit: 1,854 / 2,045 - 1 = -9.34%."
+ },
+ "finance-finqa_test_641": {
+  "answer": "38.37%, an increase (from $86 million to $119 million)",
+  "reason": "The expense was $86 million in 2014 and $119 million in 2015: 119 / 86 - 1 = 38.37%. The old reference was empty."
+ },
+ "finance-finqa_test_654": {
+  "answer": "2.53% (3% when rounded)",
+  "reason": "Same value, one more digit: 4 / 158 = 2.53%."
+ },
+ "finance-finqa_test_699": {
+  "answer": "1.70% (1.7% when rounded), an increase",
+  "reason": "Same value, one more digit: 17,057.4 / 16,772.9 - 1 = 1.70%."
+ },
+ "finance-finqa_test_700": {
+  "answer": "0.154 (0.15 when rounded), with the payments of 2020 to 2024 as the later group",
+  "reason": "Same value, one more digit: 2,070 / 13,430 = 0.1541. The last column of the table is 2020 to 2024."
+ },
+ "finance-finqa_test_723": {
+  "answer": "2.67 (2.7 when rounded)",
+  "reason": "Same value, one more digit: 3,329 / 1,246 = 2.672."
+ },
+ "finance-finqa_test_735": {
+  "answer": "$33.458 million ($33,458 thousand)",
+  "reason": "The balance of $28,524 thousand without the adjustment of $(4,934) thousand is 28,524 + 4,934 = 33,458 thousand dollars. The old value has a wrong first digit and lost the scale."
+ },
+ "finance-finqa_test_754": {
+  "answer": "16.61% (16.6% when rounded), an increase",
+  "reason": "Same value, one more digit: 37.2 / 31.9 - 1 = 16.61%."
+ },
+ "finance-finqa_test_756": {
+  "answer": "33.17% (33.2% when rounded)",
+  "reason": "Same value, one more digit: 4,900 / 14,773 = 33.17%."
+ },
+ "finance-finqa_test_757": {
+  "removed": true,
+  "reason": "The table is of the end of 2010, not 2005, and has no total value in dollars. The product of its two columns is $373.15 million, not 375.15, and the question does not say to multiply them."
+ },
+ "finance-finqa_test_759": {
+  "answer": "9.4% (9.375%)",
+  "reason": "The tax effect is 9.6 - 8.7 = 0.9 billion, and the base of a tax rate is the pretax amount: 0.9 / 9.6 = 9.375%. The old value divided by the after-tax amount."
+ },
+ "finance-finqa_test_86": {
+  "answer": "7.76% (7.8% when rounded)",
+  "reason": "Same value, one more digit: 86.42 / 80.20 - 1 = 7.76%."
+ },
+ "finance-finqa_test_881": {
+  "answer": "-32.82% (-32.8% when rounded), that is a decline of 32.82%",
+  "reason": "Same value, one more digit: 4.36 / 6.49 - 1 = -32.82%."
+ },
+ "finance-finqa_test_917": {
+  "answer": "65.74% (65.7% when rounded)",
+  "reason": "Same value, one more digit: 190 / 289 = 65.74%."
+ },
+ "finance-finqa_test_954": {
+  "answer": "26.34% (26.3% when rounded)",
+  "reason": "Same value, one more digit: 54 / (64 + 54 + 52 + 19 + 16) = 54 / 205 = 26.34%."
+ },
+ "help-000": {
+  "answer": "The article describes no button that turns published changes into a draft. If the changes are already published, you can use the site history to restore and republish an earlier version of your site. For new changes, click Save and do not click Publish: they stay in the editor and do not appear on the live site until you publish.",
+  "reason": "Sections 'Saving your site' and 'Publishing your site', and the FAQ on going back to a previous version. The old reference covered only changes that are not published yet."
+ },
+ "help-006": {
+  "answer": "You need a role with permission to view analytics. The pre-built reports are visible to every collaborator with that permission, under All Reports in the site's dashboard. To check a role, go to Roles & Permissions, click Manage Roles, hover over the role, click View / Edit, scroll to Analytics and see whether View Site Analytics is checked. If your role does not have it, ask the site owner. Custom reports are visible only to their creator and the site owner until they are shared with Add Contributors.",
+  "reason": "First paragraphs, 'Sharing reports' and the FAQ on roles. The old reference did not name the permission or where it is checked, and left out that custom reports must be shared."
+ },
+ "help-014": {
+  "removed": true,
+  "reason": "The article explains how to reorder plans on the Plans & Pricing page and says nothing about the checkout. The reference's rule on creation dates and its workaround are in no document."
+ },
+ "help-017": {
+  "answer": "Go to Account Settings in your Wix account, click the Account email field, enter your Wix account password, enter the new email address, retype it to confirm and click Next. Wix sends a 6-digit confirmation code to the new address: copy it, paste it into the pop-up in Account Settings and click Submit. The new address cannot already be used by another Wix account.",
+  "reason": "Steps under 'To change your email address'. The old reference left out the confirmation code, without which the change is not complete."
+ },
+ "help-024": {
+  "answer": "In the Wix Editor, click Pages & Menu on the left side, click Lightboxes and click the relevant lightbox to open it. Select the lightbox, click the Design icon, click Image and select your own image, one from Wix or one from Shutterstock. Optionally, click Settings to adjust the background, such as its scaling and visibility.",
+  "reason": "Section 'Setting the lightbox background'. The old reference left out opening and selecting the lightbox, and the crop is not in the article."
+ },
+ "help-028": {
+  "answer": "There are two valid ways. In the editor: click the Switch languages drop-down at the top, select the language, select the text element, and click Edit Translation or Auto-translate. In the dashboard: go to the Translation Manager, choose the language at the top left, click an item from the list to add or edit its translation, and click Save. To publish, set the language to Visible in Multilingual in your dashboard and click Publish in the editor.",
+  "reason": "The article gives an editor tab and a dashboard tab. The old reference had only the editor."
+ },
+ "help-030": {
+  "removed": true,
+  "reason": "The article covers adding and designing a hover box. Resizing it, rotating a text box and the Inspector panel are in no document."
+ },
+ "help-032": {
+  "answer": "Use a Wix Pro Gallery, which has scroll animations that apply to the gallery images. Click the Wix Pro Gallery in your editor, click Settings, open the Design tab, click Scroll Animations and select an animation, such as Fade in, Grayscale, Slide up, Expand, Shrink, Zoom out or One color. The effects available depend on the layout: all layouts except Magic have scroll animations, and Slideshow and Thumbnails have fewer options. In layouts with a horizontal scroll, Customize Animations sets the transition style and duration.",
+  "reason": "Section 'Adding a scroll animation to your gallery'. The claims about the standard Slider Gallery and the cost are not in the article, and the steps were missing."
+ },
+ "help-033": {
+  "removed": true,
+  "reason": "The article says that participants can track their progress, but never says that work is saved automatically or kept after a logout. The answer is not in the expected document."
+ },
+ "help-039": {
+  "answer": "The articles do not list a tax return as an accepted document. To verify your EIN, Wix Payments asks for a copy of your EIN confirmation notice from the IRS, with the company name and the EIN visible and matching your account details. Business documents must also have been issued within the last 12 months. If you do not have the notice yet, contact Wix for help.",
+  "reason": "First article, 'Verifying Your EIN in Wix Payments', and second article, 'Company details'. The document that they ask for is the EIN confirmation notice, not a letter of determination."
+ },
+ "help-046": {
+  "answer": "There is no option described for adding just one month. You can change the billing cycle of your Premium or Studio plan: go to Premium Subscriptions, click the More Actions icon next to the plan, click Change Billing Cycle, select a new cycle and confirm. A longer cycle takes effect immediately with credit for the remaining time. A shorter cycle starts when the current one ends. If you mean a domain, you can extend its registration by additional years (up to 5, depending on the domain) from Domains in your Wix account by clicking Extend.",
+  "reason": "First article, 'Important' note and steps: a change to a shorter cycle is possible too, which the old reference left out. Second article, first paragraph, for domains."
+ },
+ "help-049": {
+  "answer": "Check that your domain is active and that your MX records are correct. If the domain was bought from Wix or is connected via name servers, go to Domains in your Wix account, click the Domain Actions icon, click Edit MX Records (or Connect an email purchased outside of Wix), select your email provider (Google Workspace for an email bought from Wix) or select Other and enter the MX records that your provider gives you, and click Save. If the domain is connected via pointing, your domain host must add the MX records. For a Google Workspace email bought from Wix, also check that the mailbox setup is complete. DNS changes can take up to 48 hours. If it still does not work, contact Wix Customer Care.",
+  "reason": "Both articles, 'Check your MX records'. The old reference told the user to contact a provider that they do not know, and left out the pointing case, where the records are not in Wix."
+ },
+ "help-051": {
+  "removed": true,
+  "reason": "The stored article is only an introduction with a list of links. It says that a domain can be disconnected, but has none of the steps, so the answer is not in the expected document."
+ },
+ "help-058": {
+  "answer": "Go to Accept Payments in your site's dashboard and click Connect next to Manual Payments. Select a title from the drop-down (Cash payment, Offline payment or Cash on delivery), enter the instructions that tell customers how to pay, and click Connect. Your site needs a plan that supports payments.",
+  "reason": "Steps under 'Setting up manual payments'. The way through Invoices and the 'Accepting payments' toggle are not in the article."
+ },
+ "help-059": {
+  "answer": "To report copyright infringement by a Wix user, fill out Wix's automated DMCA Copyright Complaint Form, which is the fastest way to report it. Wix responds to clear notices of alleged infringement that comply with the Digital Millennium Copyright Act (DMCA).",
+  "reason": "The only paragraph of the article names the form, which the old reference left out. The sworn statements and the digital signature are not in the article."
+ },
+ "help-061": {
+  "answer": "It depends on consent. Anyone who contacts you through your site, for example by filling out a form, is added as a contact. They are a subscriber only if they agreed to receive marketing emails or newsletters, for example through a subscribe form. People who filled out a form without agreeing are contacts but not subscribers. You can find your subscribers in the Subscribers folder in Contacts, and marketing emails should go to subscribers only.",
+  "reason": "Section 'The Difference Between Contacts and Subscribers'. The article has no definition of 'unsubscribed' as having opted out, so the reference now uses the difference that the article gives."
+ },
+ "help-064": {
+  "removed": true,
+  "reason": "The article covers adding, reordering, duplicating, renaming and deleting slides. It has nothing on inserting images, and the steps of the reference are in no document."
+ },
+ "help-066": {
+  "answer": "Ask your external site host for the A and CNAME records. In your Wix account, go to Domains, click the More Actions icon next to the domain and select Manage DNS Records. Edit, add or delete the CNAME and A records so that they match those of your host, and save the changes. They can take up to 48 hours. A Wix domain cannot be connected by changing name servers: if your host requires that, you need to transfer the domain away from Wix.",
+  "reason": "Steps under 'To connect your domain to an external site'. The icon is More Actions, not Domain Actions."
+ },
+ "help-070": {
+  "answer": "Wix started to charge VAT on its services to customers in the UAE from October 18, 2021, and the tax is added from the next renewal payment after that date. If you are a VAT-registered business and added your VAT number to your payment details, you get a tax exemption, so no VAT is charged on the next payments. The tax also depends on the billing account address. Without a tax identification number, Wix charges VAT.",
+  "reason": "First two paragraphs and the last two FAQs. The masked date is October 18, 2021, and the old reference had the effect of the VAT number the wrong way round."
+ },
+ "help-073": {
+  "answer": "Check that your domain is active, and then check the MX records. If the domain was bought from Wix or is connected via name servers, go to Domains in your Wix account, click the Domain Actions icon, click Edit MX Records or Connect an email purchased outside of Wix, select your email provider (Google Workspace for an email bought from Wix) or select Other and enter the MX records of the provider, and click Save. If the domain is connected via pointing, your domain host must add the records. For a Google Workspace email bought from Wix, also complete Setup Business Email and accept the Google agreement. If it still does not work, contact Wix Customer Care.",
+  "reason": "The article has one section for emails bought from Wix and one for emails bought elsewhere. The question does not say which, and the old reference had only the first."
+ },
+ "help-074": {
+  "answer": "You can transfer a Google Workspace business email from Wix to Google by contacting Wix Customer Care for assistance. This disconnects the email from your Wix account and is irreversible: once transferred, you cannot repurchase it through Wix.",
+  "reason": "First FAQ of the article. Access to the Google Admin Console and turning off the auto-renewal are not in it, and the old reference left out that the transfer is irreversible."
+ },
+ "help-075": {
+  "removed": true,
+  "reason": "The article compares the records in Wix with whatsmydns.net. It has nothing on recovering records lost in a migration, and the claim that Wix does not store old records is in no document."
+ },
+ "help-079": {
+  "answer": "The change is made in your domain host account, not in Wix. Log in to your domain host, find the DNS records, set the A record (host @ or blank) to 185.230.63.107 and the CNAME record (host www) to pointing.wixdns.net, reset the name servers to the domain host's default, and save. Your DNS is then hosted outside of Wix. It can take up to 48 hours to propagate.",
+  "reason": "Section 'Changing your connection from nameservers to pointing'. The old reference changed the records inside Wix, which the article contradicts."
+ },
+ "help-084": {
+  "answer": "Wix domain purchases do not have the 14-day money-back guarantee of site plans, so they are normally non-refundable. If you feel that you deserve a refund, contact Wix Customer Care, explain why, and they will review your request. If you do not want to keep the domain, turn off its auto-renewal, and it expires on the next renewal date.",
+  "reason": "First paragraph and note of the article. The old reference did not answer the part about giving up the domain."
+ },
+ "help-086": {
+  "answer": "Use multi-service appointments. To let clients book several services in one appointment, go to Booking Settings in your dashboard, select Multi-service Appointments under Online Bookings, enable the Allow multi-service appointments toggle and save. To do it for a client, go to the Booking Calendar, click Add, select Appointment, enter the client's name, choose the first service and click + Add Another Service. An appointment can have up to five services. This is only for appointments; for several class sessions, clients use the cart.",
+  "reason": "Sections 'Scheduling multi-service appointments for clients' and 'Enabling multi-service appointments for your clients'. The old reference was about several participants in one booking, which is another feature and is not in the article."
+ },
+ "help-088": {
+  "answer": "You can use a form in which visitors choose the amount. In new Wix Forms: add a form, click Edit Form, choose Custom price under Transaction fields, enter the minimum amount and, if you want, a maximum. A Donation field with Allow custom amount enabled also works. In old Wix Forms: click Form Settings, then Payment, choose Visitors Enter Price, and set the item name, default price and price range. Any of these is valid. You need a connected payment method and an upgraded site.",
+  "reason": "Second article, Step 2: Custom price, Donation and Visitors Enter Price are all valid ways. The old reference had only the first."
+ },
+ "help-089": {
+  "answer": "First cancel all plans and premium services in Premium Subscriptions and wait for them to expire, or transfer them to another Wix account. Then remove any external domains from Domains, and move all your sites to Trash. When nothing is left, close the account with the Close Account option. If you have no premium services, you can start with moving your sites to Trash. A canceled Wix domain can delay the closing by up to 80 days.",
+  "reason": "Steps 1 to 4 of the article. The old reference put the closing before the steps that must come first, and the path through Account Settings is not in the article."
+ },
+ "help-093": {
+  "answer": "In the Wix Editor, click Pages & Menu on the left side, click Site Menu, click Add Menu Item at the bottom of the panel and select New page. Then choose + Blank Page, or hover over a template and click Add Page. Enter the page name and click Done.",
+  "reason": "Steps under 'To add a new page'. The old reference left out the Site Menu step and the end of the procedure."
+ },
+ "help-096": {
+  "answer": "Log in to your Wix account. If you have one site, you are taken directly to its dashboard. If you have several, you land on the Sites page, where you click Select Site on the one you want. You can also open the dashboard from the editor: in the Wix Editor, hover over the Wix logo at the top left and click Go to Dashboard (in Editor X, click Site and then Dashboard; in the Studio Editor, click the Wix Studio logo and then Dashboard). Any of these ways is valid.",
+  "reason": "Sections 'Accessing your site's dashboard when signing in' and 'Accessing your dashboard while editing your site'. The page is called Sites, not Site Selector, and the way from the editor is valid too."
+ },
+ "help-099": {
+  "removed": true,
+  "reason": "The article is about connecting a domain by pointing. It has nothing on DNS records for an email bought from Wix, and the steps of the reference are not in it."
+ },
+ "help-102": {
+  "removed": true,
+  "reason": "The article covers only how to manage slides. It has nothing on deleting or adding a picture on a page, and 'help with slideshow' does not say what is needed."
+ },
+ "help-103": {
+  "answer": "You can make copying harder with the Right Click Protect app, but you cannot block it completely. Click Add Apps in the Wix Editor (App Market in the Studio Editor), search for Right Click Protect and click Add to Site. Visitors who right-click text or images then see a copyright message, which you can edit in the app's settings. The app does not disable text selection: visitors can still highlight text and press Ctrl + C, and it gives no right-click protection on mobile devices.",
+  "reason": "Section 'Important information' says that visitors can highlight text and copy it with ctrl + C. The old reference said that the app can prevent text selection."
+ },
+ "help-109": {
+  "answer": "To cancel, go to Premium Subscriptions in your Wix account, click the More Actions icon next to the plan, click Cancel Plan and confirm with Cancel Now. This turns off the auto-renewal and the plan ends when the subscription expires. The 14-day money-back guarantee does not apply to renewals, only to new plans. If you believe that you still deserve a refund, contact Wix and they will review your request.",
+  "reason": "First article, 'Eligibility for a refund', and second article, 'Turning off auto renewal'. The old reference left out how to cancel."
+ },
+ "help-112": {
+  "removed": true,
+  "reason": "The article only describes the Shippo app and links to it. The steps to install it and to log in are in no document."
+ },
+ "help-113": {
+  "answer": "Wix domain purchases do not have the 14-day money-back guarantee of site plans, so they are normally non-refundable. If you feel that you deserve a refund, you can still contact Wix Customer Care, explain why, and they will review your request.",
+  "reason": "First paragraph of the article: a request can be made and is reviewed, which the old reference left out."
+ },
+ "help-118": {
+  "removed": true,
+  "reason": "The article never says whether the customer's address appears on invoices. It also says that the delivery details are essential fields that are already there, so the reference's 'enable' step is wrong."
+ },
+ "help-119": {
+  "answer": "For a monthly Google Workspace subscription, first delete the user: go to Business Email in your Wix account, click the More Actions icon next to the business email, click Manage at Google, and in the Google Admin console go to Directory, then Users, and remove or delete the user. Then reduce the subscription: go to Premium Subscriptions, click the More Actions icon next to the business email subscription, click Remove users, select the 'I want to delete my inactive Business Emails' checkbox and click Reduce Subscription. The Remove users option appears only for monthly subscriptions; yearly subscriptions have a separate procedure.",
+  "reason": "Steps 1 and 2 of the article, which is about monthly subscriptions. The old reference described a yearly one and a call to Customer Care that the article does not have."
+ },
+ "help-120": {
+  "removed": true,
+  "reason": "The question can be about a client who books on the live site or about the owner's calendar, and the answers differ. The article covers only the owner's Booking Calendar and does not say what a client sees."
+ },
+ "help-124": {
+  "answer": "Log in to your domain host account and check that the records are correct: A record with host @ (or blank) pointing to 185.230.63.107, and CNAME record with host www pointing to pointing.wixdns.net. If you connect via name servers, check that the domain host has the Wix name servers shown in your account. Changes can take up to 48 hours to propagate. Also check that the site is published, that it has an active Premium or Studio plan, that the domain is assigned to the correct site, that the domain is active (whois.com), and that DNSSEC is off so that the SSL certificate can be issued. If it still fails, contact Wix Customer Care.",
+  "reason": "Section 'Issues with a domain connected via pointing', which gives the IP address that the old reference left as 'the specified IP address', and the other checks."
+ },
+ "help-131": {
+  "answer": "Check the Billing History page in your Wix account. It lists the invoices and payments for site plans and other services that you bought from Wix, and you can filter by date, site and payment status. You can also look at Premium Subscriptions in your Wix account to see and manage your Premium or Studio plans.",
+  "reason": "First paragraph and 'Viewing your invoices'. The article sends the reader to Billing History and Premium Subscriptions in the account, not to a Payments section of the site dashboard, and does not mention the Core plan."
+ },
+ "help-133": {
+  "answer": "Normally no. The 14-day money-back guarantee applies only to new Premium or Studio plans, not to plan renewals. If you believe that you still deserve a refund, contact Wix and they will review your request. Canceling turns off the auto-renewal, so you avoid future charges.",
+  "reason": "Section 'Eligibility for a refund'. The masked number is 14 days."
+ },
+ "help-143": {
+  "answer": "In the Studio Editor, make a section sticky so that it stays in place while the visitor scrolls. Select the section, click the Open Inspector icon at the top right, scroll down to Position, select Sticky from the Position type drop-down, and choose where it sticks (Top, Bottom, or Bottom and top), with an optional offset. If the sticky section should appear above the others, right-click it, select Arrange and then Bring to Front.",
+  "reason": "Section 'Applying the sticky position to an element or section' and its note on the DOM order. Parallax and Zoom In are not in the article."
+ },
+ "help-149": {
+  "answer": "Wix does not describe a service that contacts the owner for you, but you can try to reach them through the domain's WHOIS record. Look up the domain with the Wix Whois Lookup tool. For domains registered with Wix, the record shows an alternative email address and phone number instead of the owner's own, and anyone who tries to get in touch is referred to a dedicated online contact form. With private registration, the owner's personal details are hidden.",
+  "reason": "First article, 'Public registration' and 'Private registration', describes the contact form. The old reference sent the user to owner details that WHOIS does not show in full."
+ },
+ "help-151": {
+  "answer": "Open the dashboard of the copied site, click the More Actions icon, click Move to trash, and click Move to Trash to confirm. You can also go to Sites in your Wix account, switch to the list view, select the checkbox next to the site and click Move to Trash. The site is unpublished, and you have 90 days to restore it before it is permanently deleted. A site with a premium plan cannot be moved to trash until the plan is canceled or reassigned.",
+  "reason": "Sections 'Moving a site to trash' and 'Moving multiple sites to trash'. The masked number is 90 days, in the first paragraph."
+ },
+ "help-152": {
+  "answer": "Wix domain purchases do not have the 14-day money-back guarantee of site plans, so they are normally non-refundable. If you feel that you deserve a refund, contact Wix Customer Care, explain why, and they will review your request. You can cancel the domain by turning off its auto-renewal, and it then expires on the next renewal date.",
+  "reason": "First paragraph and note of the article. The old reference left out the cancellation, which the question asks for, and the review by Customer Care."
+ },
+ "help-154": {
+  "removed": true,
+  "reason": "The question asks how to download all of one's own ebooks. The article covers only how to resend a customer the link of one order, which answers another question."
+ },
+ "help-163": {
+  "answer": "Go to the Booking Settings tab in your dashboard, click Emails & SMS reminders and make sure that the toggle next to New booking emails is off. Staff members get their own emails: to stop those, go to Staff, click Edit on the staff member, delete the address from the Email field and save. If you use a merchant account such as PayPal or Stripe, a notification can also go to the email address of that account.",
+  "reason": "Sections 'Activating email notifications for new bookings' and 'Disabling email notifications for your staff', and the notes at the top. The checks of automations and the test booking are not in the article."
+ },
+ "help-166": {
+  "removed": true,
+  "reason": "The article explains how to sync but has no way to unsync, which is half of the question. The 'Unsync' step of the reference is in no document."
+ },
+ "help-168": {
+  "answer": "This is not possible at the moment. Wix does not let you direct a domain or subdomain to a specific page of your Wix site. You can only connect a domain or subdomain to the site's home page.",
+  "reason": "The first two sentences of the article contradict the old reference, which gave steps to do it."
+ },
+ "help-170": {
+  "removed": true,
+  "reason": "The question mixes a renewal, an invoice and a refund error without saying what happened. The article covers only how to turn the auto-renewal back on and has nothing on invoices."
+ },
+ "help-171": {
+  "removed": true,
+  "reason": "The article explains free shipping by region and never says whether shipping rules can differ by product or option. The reference's main claim and its workaround are in no document."
+ },
+ "help-172": {
+  "answer": "You can add Wix Blog in any of these ways. In the editor (Wix Editor or Wix Studio): click the Add Elements icon on the left, click Blog and click Add to Site. In the Wix App Market: search for Wix Blog, select it and click Add to Site. In the Wix app: open your site, tap Manage, tap Manage Apps, scroll to Content and Community and tap Add next to Blog. You can then customize the display, layout and design and create posts.",
+  "reason": "Step 1 of the article gives four tabs with valid ways. The old reference had only the Wix Editor."
+ },
+ "help-179": {
+  "removed": true,
+  "reason": "The article says only that new members can select a checkbox at signup. The steps for the owner in the reference are in no document, and nothing that answers the question is left."
+ },
+ "help-184": {
+  "answer": "No. On a Wix Forum, guests who are not members can only read, like and share posts. Commenting and posting are for site members, so a visitor has to become a member first.",
+  "reason": "The FAQ 'What can guests, members and owners do on the forum?' gives reading, liking and sharing to guests, and posting to members. The article says nothing about groups or gallery uploads, so that part is dropped."
+ },
+ "help-187": {
+  "removed": true,
+  "reason": "The article is about buying and setting up a phone number. It has nothing on a registration, its approval or the time that it takes."
+ },
+ "help-199": {
+  "answer": "Wix domain purchases do not have the 14-day money-back guarantee of site plans, so they are normally non-refundable. If you feel that you deserve a refund, you can contact Wix Customer Care, explain why, and they will review your request. If you no longer want the domain, you can turn off its auto-renewal, and it expires on the next renewal date.",
+  "reason": "First paragraph of the article: Customer Care reviews refund requests. The old reference left out the only way to ask for one."
+ },
+ "news-0145": {
+  "removed": true,
+  "reason": "The Sporting News article does mention player losses: it says Adolis Garcia's season was over and Max Scherzer was off the roster, next to the 10-0 lead. The Roar also credits the lead to Crawford's 14-2 run, so yes and no both have support."
+ },
+ "news-0416": {
+  "removed": true,
+  "reason": "The Verge does not accuse Catherine Tan. It reports that the stalker S. sent Vassar a letter with false accusations, so yes holds only if reporting an accusation counts as making it."
+ },
+ "news-0447": {
+  "removed": true,
+  "reason": "The Independent mentions rumors that Spears cheated, and Essentially Sports mentions rumors that Montano cheated with Jake Paul. Neither article confirms a reason, so both yes and no can be defended."
+ },
+ "news-0539": {
+  "removed": true,
+  "reason": "The Age does not accuse Google of harming competitors: it reports an allegation about ads that Wired withdrew, gives Google's denial, and only says the playing field is not even. Yes and no depend on whether reporting counts as accusing."
+ },
+ "news-0622": {
+  "removed": true,
+  "reason": "Both articles quote the board that Altman was not consistently candid, but Fortune leads with Brockman saying they were shocked by the board. Consistent and not consistent are both ordinary answers."
+ },
+ "news-0662": {
+  "removed": true,
+  "reason": "The October 7 digest gives both the prosecution view (he knew) and the defense view (in over his head), and The Verge gives both his denial and the evidence against it. Whether the narrative on his awareness changed depends on which part is compared."
+ },
+ "news-0700": {
+  "removed": true,
+  "reason": "Both articles report antitrust accusations, which supports no, but the first centers on Apple's defense of the default deal and the second on harm to publishers, which supports a change. The comparison of portrayals is a matter of taste."
+ },
+ "news-0844": {
+  "removed": true,
+  "reason": "The digest is about Sam Altman backing the teens' startup, not Bankman-Fried. Both articles report the same prosecution case (wealth, power and influence), so whether the allegation is different depends on the reader."
+ },
+ "news-0896": {
+  "removed": true,
+  "reason": "The question asks if The Verge exonerates Catherine Tan. The article presents her as the victim of false accusations by S., so one ordinary reading says it does clear her and the reference says no."
+ },
+ "news-0966": {
+  "removed": true,
+  "reason": "CNBC only reports that he told Paradigm he planned a board with experts, and TechCrunch reports the prosecution and defense cases. The question is garbled ('before and the allegations'), and whether the narrative changed is a matter of taste."
+ },
+ "news-1010": {
+  "removed": true,
+  "reason": "Both live blogs report first downs in short entries, but the wording differs (a plain count for Hankerson, 'bursts through the mire' for Dillon). A change of reporting style is a matter of taste."
+ },
+ "news-1050": {
+  "removed": true,
+  "reason": "The three articles tie the Fed to inflation and jobs data, but the outlook moves from higher for longer (October) to an end of hikes (November) and rate cuts (December). Consistent and varying are both ordinary answers."
+ },
+ "news-1131": {
+  "removed": true,
+  "reason": "The October 31 article covers payments for default search and testimony by rival engines, not the revenues of competitors, and the December 15 one covers news publishers. The consistency that the question asks about is not settled by the documents."
+ },
+ "news-1241": {
+  "removed": true,
+  "reason": "The question itself describes two different focuses (an app store for AI and an API launch), which supports yes, while the reference says no. The ChatGPT article also covers the GPT store, so the documents do not settle it."
+ },
+ "news-1678": {
+  "answer": "No. There was a change: the October 7 report is about the launch of new hardware (Pixel 8 and other devices), and the December 15 report is about an antitrust lawsuit by a news publisher.",
+  "reason": "The substance of the reference stands, but a bare no to 'was there no change' can mean both answers. Hardware event in the October 7 digest against a class action antitrust suit on December 15 proves that the issues changed."
+ },
+ "news-1726": {
+  "removed": true,
+  "reason": "Both articles report the fraud accusation and the attempt to pay off Trump. Whether the portrayal of his use of wealth changed is a judgment that reasonable readers would make both ways."
+ },
+ "news-1762": {
+  "removed": true,
+  "reason": "Fortune reports the claim of legality only as the argument of the defense lawyer Mark Cohen, next to the prosecution's opposite case. Yes holds if quoting is claiming, and no holds if the article itself must claim it."
+ },
+ "news-1831": {
+  "removed": true,
+  "reason": "The Verge praises a travel adapter and Wired lists power banks. Whether that is an inconsistency 'in the focus on the utility of charging devices' has no clear meaning, and both answers can be defended."
+ },
+ "news-1985": {
+  "removed": true,
+  "reason": "The Age article discusses an alleged manipulation of searches for Google's own ad revenue, gives Google's denial, and says nothing about the revenues of other companies. The consistency that the question asks about is not in the documents."
+ },
+ "news-2107": {
+  "removed": true,
+  "reason": "The second article is a list of several NASCAR drivers snubbed by Autosport, with one short part on Denny Hamlin, so the premise of a single driver focus is false. Which article has the broader range of issues is a matter of taste."
+ },
+ "news-2166": {
+  "removed": true,
+  "reason": "Both articles report the plan to pay Trump and the fraud accusation, and they differ in emphasis. Whether there was 'no change' in the portrayal is a matter of taste, and a bare no to that negative question can also be read both ways."
+ },
+ "news-2279": {
+  "removed": true,
+  "reason": "The question dates the class action report December 1, but the article is from December 15. Both TechCrunch articles show Google under antitrust accusation, so whether the portrayal is consistent is a matter of taste and the documents do not settle no."
+ },
+ "tax-0087": {
+  "answer": "Sim. Porém, somente é considerada declaração em conjunto aquela em que estejam sendo oferecidos à tributação rendimentos sujeitos ao ajuste anual do cônjuge ou filho, desde que este se enquadre como dependente, nos termos da legislação do Imposto sobre a Renda. A declaração em conjunto supre a obrigatoriedade da apresentação da declaração a que porventura estiver sujeito o cônjuge ou filho dependente para fins do Imposto sobre a Renda. Atenção: O cônjuge ou filho que se enquadrar em qualquer das hipóteses de obrigatoriedade de apresentação de declaração e não estiver declarando em conjunto fica dispensado de apresentá- la, caso conste como dependente na declaração apresentada por outro cônjuge ou por um dos pais, na qual sejam informados seus rendimentos, bens e direitos. A pessoa física que se enquadrar apenas na hipótese de obrigatoriedade relativa à posse ou à propriedade de bens e direitos, inclusive terra nua, de valor total superior a R$ 800.000,00 (oitocentos mil reais), em 31 de dezembro, e que, na constância da sociedade conjugal ou da união estável, tenha os bens comuns declarados pelo outro cônjuge ou companheiro, fica dispensada da apresentação da declaração, desde que o valor total dos seus bens privativos não exceda esse limite. (Instrução Normativa RFB nº 2.178, de 5 de março de 2024, art. 2º, § 1º, inciso II) Consulte as perguntas 084, 085 e 087",
+  "reason": "IN RFB 2.178 art. 2, VI and par. 1, I set the limit at R$ 800.000,00, not R$ 300.000,00."
+ },
+ "tax-0143": {
+  "answer": "1 - Empregado particular não residente no Brasil Se o Estado representado for signatário da Convenção de Viena e o empregado não for brasileiro nem tiver residência permanente no Brasil, os rendimentos do trabalho decorrentes de suas funções estão isentos do imposto sobre a renda brasileiro. Obs.: Os rendimentos do trabalho com ou sem vínculo empregatício, de aposentadoria, de pensão e os da prestação de serviços, pagos, creditados, entregues, empregados ou remetidos por fonte pagadora situada no Brasil a não residente, estão sujeitos à tributação exclusiva à alíquota de 25%. 2 - Empregado particular residente no Brasil Ainda que o Estado representado seja signatário da Convenção de Viena, os rendimentos pagos ou creditados a esse empregado por membro de missão diplomática, inclusive os decorrentes de suas funções específicas, sujeitam-se à tributação nas mesmas condições estabelecidas para os demais residentes no Brasil. Assim, os rendimentos são tributáveis no recolhimento mensal obrigatório (carnê-leão) e na Declaração de Ajuste Anual correspondente ao ano-calendário de seu recebimento, sendo irrelevante o fato de ser empregado particular de membro de representação oficial estrangeira. (Convenção de Viena, Decreto nº 56.435, de 8 de junho de 1965, art. 37, 2 e 4; Lei nº 9.779, de 19 de janeiro de 1999, art. 7º; Lei nº 13.315, de 20 de julho de 2016; e Instrução Normativa SRF nº 208, de 27 de setembro de 2002, art. 24)",
+  "reason": "Art. 37, 4 of the Vienna Convention asks for two conditions, not to be a national of the receiving State and not to live there permanently, and art. 38, 2 confirms it. The reference leaves out the nationality."
+ },
+ "tax-0159": {
+  "answer": "Os diretores, suplentes, dirigentes ou empregados do Novo Banco de Desenvolvimento (NDB), incluindo os peritos em missão pelo NDB, têm direito à isenção tributária em relação a salários e emolumentos pagos pelo NDB, exceto quando um país membro tiver depositado, com seu instrumento de ratificação, aceitação ou adesão, declaração em que reserva para si o direito de tributar os salários e emolumentos pagos pelo Banco aos seus cidadãos ou nacionais. A relação de funcionários contratados que fazem jus às isenções referidas acima deverá ser informada pelo NDB à Secretaria Especial da Receita Federal do Brasil (RFB) conforme modelo constante no Anexo II da Instrução Normativa SRF nº 208, de 27 de setembro de 2002. (Decreto nº 8.624, de 29 de dezembro de 2015; e Acordo sobre o Novo Banco de Desenvolvimento, art. 34, “b”)",
+  "reason": "Art. 34, b of the Agreement (Decreto 8.624) has an exception that the reference leaves out: a member may reserve the right to tax what the Bank pays to its own nationals."
+ },
+ "tax-0166": {
+  "answer": "A pessoa física que passou à condição de residente no Brasil em 2022 fica sujeita, a partir da data em que se caracterizou essa condição, às normas aplicáveis aos demais residentes. Na Declaração de Bens e Direitos da Declaração de Ajuste Anual do ano-calendário de 2022 (exercício de 2023), deve relacionar, na coluna “Situação em 31 de dezembro” do ano-calendário anterior (31/12/2021), os bens móveis, imóveis, direitos e obrigações, no Brasil e no exterior, que constituíam o seu patrimônio e o de seus dependentes na data em que se caracterizou a condição de residente. O custo dos bens e direitos situados no exterior, adquiridos quando era não residente, é o valor de aquisição convertido: a) em reais, pela cotação cambial de venda da moeda em que o bem foi adquirido, fixada pelo Banco Central do Brasil para a data da aquisição, no caso de bens adquiridos até 31 de dezembro de 1999; b) em dólares dos Estados Unidos da América e, em seguida, em reais, pela cotação do dólar fixada, para venda, pelo Banco Central do Brasil para a data da aquisição, no caso de bens adquiridos a partir de 1º de janeiro de 2000. (Instrução Normativa SRF nº 208, de 27 de setembro de 2002, art. 8º)",
+  "reason": "The question is about who became a resident in 2022, and the reference answers for 2023. IN SRF 208 art. 8 puts the assets of the date of residence in the column of 31 December of the previous calendar year, so 31/12/2021 here."
+ },
+ "tax-0221": {
+  "removed": true,
+  "reason": "The only document is the summary of ADI 5.422, which removes the tax on alimony received. It does not mention payment in goods, the acquisition cost for who receives or the capital gain of who pays."
+ },
+ "tax-0227": {
+  "answer": "Sim. Os juros decorrentes de empréstimos concedidos a pessoa jurídica estão sujeitos à incidência do imposto sobre a renda, exclusivamente na fonte, às alíquotas de: a) 22,5%, com prazo de até 180 dias; b) 20%, com prazo de 181 até 360 dias; c) 17,5%, com prazo de 361 até 720 dias; d) 15%, com prazo acima de 720 dias. Se recebidos de pessoa física, os juros recebidos estão sujeitos ao recolhimento mensal (carnê-leão) e à tributação na Declaração de Ajuste Anual (DAA). (Lei nº 9.779, de 19 de janeiro de 1999, art. 5º; Lei nº 11.033, de 21 de dezembro de 2004, art. 1º; Regulamento do Imposto sobre a Renda - RIR/2018, arts. 790 e 791, inciso II, aprovado pelo Decreto nº 9.580, de 22 de novembro de 2018; e Instrução Normativa RFB nº 1.500, de 29 de outubro de 2014, art. 19, inciso XVIII)",
+  "reason": "Lei 11.033 art. 1 and RIR arts. 790 and 791, III count the terms in days (180, 360 and 720), not in months."
+ },
+ "tax-0228": {
+  "answer": "Os rendimentos pagos em cumprimento de decisão judicial estão sujeitos ao imposto sobre a renda na fonte mediante aplicação da tabela progressiva mensal. A retenção, de responsabilidade da pessoa física ou jurídica obrigada ao pagamento, dar-se-á no momento em que, por qualquer forma, os rendimentos se tornem disponíveis ao beneficiário (observadas as orientações contidas na pergunta 249). Fica dispensada a soma dos rendimentos pagos no mês, para aplicação da alíquota correspondente, nos casos de: I - juros e indenizações por lucros cessantes; e II - honorários advocatícios e remuneração pela prestação de serviços no curso do processo judicial, tais como: serviços de engenharia, médico, contador, perito, assistente técnico, avaliador, leiloeiro, síndico, testamenteiro, liquidante. Atenção: 1 - Decisão da Justiça Federal Desde 1º de fevereiro de 2004, os rendimentos pagos, em cumprimento de decisão da Justiça Federal, mediante precatório ou requisição de pequeno valor, estão sujeitos à retenção do imposto sobre a renda na fonte, pela instituição financeira responsável pelo pagamento, à alíquota de 3% sobre o montante pago, sem quaisquer deduções, no momento em que, por qualquer forma, o rendimento se torne disponível para o beneficiário (Lei nº 10.833, de 29 de dezembro de 2003, arts. 27 e 93, inciso II; e Lei nº 10.865, de 30 de abril de 2004, art. 21). Fica dispensada a retenção do imposto quando o beneficiário declarar à instituição financeira responsável pelo pagamento que os rendimentos recebidos são isentos ou não tributáveis. O imposto retido na fonte é considerado antecipação do imposto apurado na Declaração de Ajuste Anual do Imposto sobre a Renda das pessoas físicas. Deve ser indicado como fonte pagadora o número do Cadastro Nacional da Pessoa Jurídica (CNPJ) da instituição financeira depositária do crédito. 2 - Decisão da Justiça do Trabalho Cabe à fonte pagadora, no prazo de 15 (quinze) dias da data da retenção de que trata o caput do art. 46 da Lei nº 8.541, de 23 de dezembro de 1992, comprovar, nos respectivos autos, o recolhimento do imposto sobre a renda na fonte incidente sobre os rendimentos pagos em cumprimento de decisão da Justiça do Trabalho (Lei nº 10.833, de 29 de dezembro de 2003, art. 28). Na hipótese de omissão da fonte pagadora relativamente à referida comprovação, e nos pagamentos de honorários periciais, competirá ao Juízo do Trabalho calcular o imposto sobre a renda na fonte e determinar o seu recolhimento à instituição financeira depositária do crédito. A não indicação pela fonte pagadora da natureza jurídica das parcelas objeto de acordo homologado perante a Justiça do Trabalho acarretará a incidência do imposto sobre a renda na fonte sobre o valor total da avença. 3 - Decisão da Justiça Estadual Deve ser apurado e recolhido utilizando o código de receita próprio, conforme a natureza do rendimento. No caso de rendimentos recebidos acumuladamente, deve-se observar o seguinte: A partir de 11 de março de 2015, os rendimentos submetidos à incidência do imposto sobre a renda com base na tabela progressiva, quando correspondentes a anos-calendário anteriores ao do recebimento, são tributados exclusivamente na fonte, no mês do recebimento ou crédito, em separado dos demais rendimentos recebidos no mês, inclusive os decorrentes de decisões das Justiças do Trabalho, Federal, Estaduais e do Distrito Federal. A mesma regra aplica-se, desde 28 de julho de 2010, aos rendimentos provenientes de aposentadoria, pensão, transferência para a reserva remunerada ou reforma, pagos pela Previdência Social da União, dos estados, do Distrito Federal e dos municípios, e aos rendimentos do trabalho. O disposto acima aplica-se ao décimo terceiro salário e a quaisquer acréscimos e juros referentes aos mesmos rendimentos. Não se sujeitam, porém, à incidência do imposto os juros de mora devidos pelo atraso no pagamento de remuneração por exercício de emprego, cargo ou função (Instrução Normativa RFB nº 1.500, de 2014, art. 36, § 4º). O imposto será retido pela pessoa física ou jurídica obrigada ao pagamento ou pela instituição financeira depositária do crédito, sendo calculado sobre o montante dos rendimentos pagos ou creditados, mediante a utilização de tabela progressiva resultante da multiplicação da quantidade de meses a que se referem os rendimentos pelos valores constantes da tabela progressiva mensal correspondente ao mês do recebimento ou crédito. Do montante recebido poderão ser excluídas despesas, relativas aos rendimentos tributáveis, com ação judicial necessária ao seu recebimento, inclusive de advogados, se tiverem sido pagas pelo contribuinte, sem indenização, e deduzidas as seguintes despesas: a) importâncias pagas em dinheiro a título de pensão alimentícia em face das normas do Direito de Família, quando em cumprimento de decisão judicial, de acordo homologado judicialmente ou de separação ou divórcio consensual realizado por escritura pública; e Para efeitos da aplicação da referida dedução, observe-se que: I - as importâncias pagas relativas ao suprimento de alimentos, em face do Direito de Família, serão aquelas em dinheiro e somente a título de prestação de alimentos provisionais ou a título de pensão alimentícia; II - tratando-se de sociedade conjugal, a dedução somente se aplica quando o provimento de alimentos for decorrente da dissolução daquela sociedade; III - o beneficiário da pensão não necessita se enquadrar nas condições descritas na pergunta 335 que trata da dedução de dependentes; IV - não alcança o provimento de alimentos decorrente de sentença arbitral, de que trata a Lei nº 9.307, de 23 de setembro de 1996. b) contribuições para a Previdência Social da União, dos estados, do Distrito Federal e dos municípios. A inclusão dos rendimentos recebidos acumuladamente e respectivos dados, na Declaração de Ajuste Anual (DAA), será feita mediante acesso ao menu “fichas da declaração” no Programa IRPF e seleção da ficha “Rendimentos Recebidos Acumuladamente”, para fins de preenchimento. (Lei nº 7.713, de 22 de dezembro de 1988, arts. 12-A e 12-B; Regulamento do Imposto sobre a Renda - RIR/2018, arts. 702 e 776, aprovado pelo Decreto nº 9.580, de 22 de novembro de 2018; Instrução Normativa RFB nº 1.500, de 29 de outubro de 2014, art. 36 a 44; Solução de Consulta Interna Cosit nº 3, de 8 de fevereiro de 2012; e Solução de Consulta Cosit nº 161, de 7 de agosto de 2023) Consulte as perguntas 248, 249, 251, 439 e 440",
+  "reason": "IN RFB 1.500 art. 36, par. 4 (added by IN RFB 2.141/2023) frees the default interest on late pay for employment, and the reference says that all interest is taxed."
+ },
+ "tax-0229": {
+  "answer": "O imposto sobre a renda relativo a rendimentos pagos, em cumprimento de decisão da Justiça Federal, mediante precatório ou requisição de pequeno valor, será retido na fonte pela instituição financeira responsável pelo pagamento e incidirá à alíquota de 3% (três por cento) sobre o montante pago, sem quaisquer deduções, no momento do pagamento ao beneficiário ou seu representante legal (verificar as orientações contidas na pergunta 229 e, em especial, o conteúdo a respeito da tributação de rendimentos recebidos acumuladamente, constante da pergunta 249) Vale ressaltar que o valor retido na fonte (3%) não é definitivo. O imposto retido será considerado antecipação do imposto apurado, ou seja, o contribuinte deverá informar por ocasião da declaração de ajuste anual, o valor dos rendimentos recebidos mediante precatório ou requisição de pequeno valor, e a respectiva antecipação, para fins de apuração do imposto sobre a renda devido. Exceção: quando se tratar de Rendimentos Recebidos Acumuladamente (RRA) relativos a anos-calendário anteriores ao do recebimento, inclusive os decorrentes de decisões da Justiça Federal, a tributação é exclusiva na fonte, em separado dos demais rendimentos, com tabela progressiva calculada pela quantidade de meses a que se referem, salvo opção irretratável do contribuinte pelo ajuste anual (Instrução Normativa RFB nº 1.500, de 2014, arts. 25, 36 e 37). A retenção do imposto é dispensada, quando o beneficiário declarar à instituição financeira responsável pelo pagamento que os rendimentos recebidos são isentos ou não tributáveis. Atenção: O Ato Declaratório PGFN Nº 2, de 10 de março de 2016, revogou o Ato Declaratório PGFN nº 1, de 27 de março de 2009, que considerava que o cálculo do imposto sobre a renda incidente sobre rendimentos pagos acumuladamente deveria ser realizado levando-se em consideração as tabelas e alíquotas das épocas próprias a que se referiram tais rendimentos, devendo o calculo ser mensal e não global. (Lei nº 10.833, de 29 de dezembro de 2003, art. 27; e Instrução Normativa RFB nº 1.500, de 29 de outubro de 2014, art. 25) Consulte as perguntas 229, 248, 249, 251",
+  "reason": "IN RFB 1.500 art. 25 excepts Chapter VII, and art. 36, par. 1, taxes accumulated income of earlier years only at source, also from federal courts. The reference only points to another question for it."
+ },
+ "tax-0294": {
+  "removed": true,
+  "reason": "The cited texts (Lei 11.795 art. 31 and Circular BCB 3.432 arts. 24 to 26) only deal with credits not used and the end of the group. Neither has a rule on income tax or on the declaration of assets."
+ },
+ "tax-0444": {
+  "answer": "Para que o contribuinte possa fazer uso da dedução dos valores relativos a doações na declaração, é necessário que as doações tenham sido efetuadas diretamente aos Fundos de assistência da criança e do adolescente que são controlados pelos Conselhos Municipais, Estaduais ou Nacional dos Direitos das Crianças e dos Adolescentes. As doações podem ser feitas em espécie ou em bens; no caso de bens, o doador deve comprovar a propriedade, baixá-los na declaração de bens e direitos e considerar o valor constante da última declaração, desde que não exceda o valor de mercado. A pessoa física também pode optar por doar em espécie diretamente na Declaração de Ajuste Anual, até 3% do imposto apurado, com pagamento até o vencimento da primeira quota ou quota única, desde que não use o desconto simplificado e entregue a declaração no prazo. As doações realizadas a orfanatos e similares não são equivalentes aos fundos aqui tratados e, por isso, são indedutíveis. Os fundos de assistência, que estão limitados a um por município, um por estado e um nacional, devem emitir comprovante em favor do doador, especificando o nome, o número de inscrição no Cadastro Nacional da Pessoa Jurídica (CNPJ) ou no Cadastro de Pessoas Físicas (CPF) do doador, a data e o valor recebido (ou a identificação dos bens doados), além do número de ordem do comprovante, o nome, o número de inscrição no CNPJ, o endereço do emitente, e ser assinado por pessoa competente e pelo presidente do Conselho correspondente. As doações em espécie devem ser depositadas em conta específica, em instituição financeira pública, vinculada ao respectivo Fundo. Consulte as observações relativas ao ECA do tópico I da pergunta 442. (Lei nº 9.250, de 26 de dezembro de 1995, art. 12, inciso I; Regulamento do Imposto sobre a Renda - RIR/2018, art. 98, aprovado pelo Decreto nº 9.580, de 22 de novembro de 2018; e Instrução Normativa RFB nº 1.131, de 20 de fevereiro de 2011)",
+  "reason": "RIR arts. 98 and 99 also allow donations in goods and donations made directly in the annual return (up to 3%), and IN RFB 1.131 art. 4, as changed by IN RFB 1.311/2012, requires the signature of the president of the council. The reference leaves these out."
+ },
+ "tax-0445": {
+  "removed": true,
+  "reason": "RIR arts. 162 to 177 say when the person becomes equal to a legal entity and when the property enters the assets of the firm (art. 175), but have no rule on how to treat it in the annual return of the person, which is what the question asks."
+ },
+ "tax-0480": {
+  "removed": true,
+  "reason": "The documents give the principles of the contracts and define rural partnership (Lei 4.504 art. 96, par. 1), but none defines the tenant (arrendatario), which is half of the question."
+ },
+ "tax-0513": {
+  "removed": true,
+  "reason": "Lei 9.532 art. 23 and IN SRF 84 art. 20 have only the general rule (market value or declared value). The rule of the reference, rural revenue for who hands over and rural expense for who receives, is not in the documents, and the question does not say that the assets are of a rural activity."
+ },
+ "tax-0530": {
+  "removed": true,
+  "reason": "The method of the reference (Ufir conversion with 597,06 and 0,6767, the percentage over the price, the ABNT report) is not in Lei 8.023 art. 4, RIR art. 54 or IN SRF 83 arts. 5 and 9, which only say what is rural revenue and what is capital gain."
+ },
+ "tax-0556": {
+  "answer": "O valor das benfeitorias realizadas no imóvel rural durante o ano-calendário é considerado investimento e pode ser deduzido como despesa de custeio e, neste caso, indicado, destacadamente, em Bens da Atividade Rural do Demonstrativo da Atividade Rural, nos  campos “Discriminação” e Valores em Reais. Caso o contribuinte opte por não considerar o valor das benfeitorias realizadas como despesa da atividade rural, poderá informá-las na Declaração de Bens e Direitos da Declaração de Ajuste Anual (DAA), indicando o valor despendido na situação em 31 de dezembro do próprio ano-calendário em que as benfeitorias foram realizadas (31/12/2023, para o ano-calendário de 2023), hipótese em que ele integra o custo de aquisição do imóvel. (Regulamento do Imposto sobre a Renda - RIR/2018, art. 55, aprovado pelo Decreto nº 9.580, de 22 de novembro de 2018; e Instrução Normativa SRF nº 83, de 11 de outubro de 2001, art. 8º)",
+  "reason": "Improvements made during the calendar year cannot be in the balance of 31 December of the year before. RIR art. 137, II, a lets building costs listed in the declaration of assets enter the acquisition cost, and art. 55 keeps the option of rural expense."
+ }
+}

@@ -224,7 +224,9 @@ def main(arguments: list[str]) -> int:
         return 2
     folder, answers, output, *noise = arguments
     questions = {q["id"]: q for q in json.loads((Path(folder) / "questions.json").read_text())}
-    records = [json.loads(line) for line in Path(answers).read_text().splitlines()]
+    # An earlier run may have answered questions that a review took out since.
+    records = [record for line in Path(answers).read_text().splitlines()
+               if (record := json.loads(line))["id"] in questions]
     verdicts = asyncio.run(judge_all(questions, records, int(noise[0]) if noise else 0, verdicts_in(Path(output))))
     Path(output).write_text("".join(json.dumps(verdict, ensure_ascii=False) + "\n" for verdict in verdicts))
     failed = sum("error" in verdict for verdict in verdicts)
