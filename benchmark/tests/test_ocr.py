@@ -1,0 +1,81 @@
+from looprag_benchmark.ocr_pages import half_of, reference_of
+from looprag_benchmark.ocr_score import compare, report
+
+LEFT = "O contrato de 1.250,40 reais começa em março e termina quando João assina"
+RIGHT = "Nenhuma cláusula posterior altera as condições já combinadas entre elas ontem"
+PAGE = [LEFT, RIGHT]
+
+
+def read(text, blocks=PAGE):
+    return compare({"id": "p", "blocks": blocks, "aside": ""}, text)
+
+
+def test_a_perfect_reading_has_every_share_at_one_and_more_spaces_change_nothing():
+    perfect = read("\n".join(PAGE))
+    assert perfect == {"words": 1.0, "order": 1.0, "accents": 1.0, "invented": 0}
+    assert read("  \n\n ".join(PAGE).replace(" ", "   ")) == perfect
+
+
+def test_one_changed_digit_or_a_missing_line_loses_words():
+    assert read("\n".join(PAGE).replace("1.250,40", "1.250,48"))["words"] < 1
+    assert read(LEFT)["words"] < 0.6
+    assert read("") == {"words": 0.0, "order": 0.0, "accents": 0.0, "invented": 0}
+
+
+def test_two_swapped_columns_and_two_joined_columns_lose_order_and_no_word():
+    halves = [(" ".join(side.split()[:6]), " ".join(side.split()[6:])) for side in PAGE]
+    joined = "\n".join(f"{left} {right}" for left, right in zip(*halves, strict=True))
+    for text in (f"{RIGHT}\n{LEFT}", joined):
+        assert read(text)["words"] == 1
+        assert read(text)["order"] < 0.9
+
+
+def test_a_word_without_its_accent_is_found_for_the_accents_only_when_the_accent_is_there():
+    reading = read("\n".join(PAGE).replace("ç", "c"))
+    assert reading["accents"] < 1
+    assert reading["words"] < 1
+
+
+def test_text_that_the_reference_leaves_out_is_not_invented_and_other_text_is():
+    page = {"id": "p", "blocks": [LEFT], "aside": "Página 7"}
+    assert compare(page, f"{LEFT} Página 7")["invented"] == 0
+    assert compare(page, f"{LEFT} xq zz")["invented"] == 2
+
+
+def test_a_page_with_no_words_counts_what_the_engine_invents():
+    assert compare({"id": "p", "blocks": [], "aside": ""}, "~ ee Wy") == {"invented": 2}
+
+
+def test_every_picture_of_a_document_is_in_the_same_half():
+    assert half_of("mdp-pt_report_7") == half_of("mdp-pt_report_7")
+    assert {half_of(f"d{n}") for n in range(20)} == {"development", "reserved"}
+
+
+def test_the_reference_follows_the_order_of_the_page_and_reads_the_cells_of_a_table():
+    blocks = [
+        {"category_type": "text_block", "order": 3, "text": "last"},
+        {"category_type": "title", "order": 1, "text": "First"},
+        {"category_type": "table", "order": 2, "html": "<table><tr><td>Rent</td><td>70&amp;5</td></tr></table>"},
+        {"category_type": "page_number", "text": "9"},
+        {"category_type": "text_block", "order": 4, "text": "cut", "ignore": True},
+        {"category_type": "equation_isolated", "order": 5, "latex": "x^2"},
+        {"category_type": "figure", "order": 6},
+    ]
+    assert reference_of(blocks) == (["First", "Rent 70&5", "last"], "9 cut x^2")
+
+
+def test_the_report_has_the_worst_tenth_and_no_text_of_a_page():
+    pages = [{"id": f"p{n}", "language": "pt", "kind": "photo", "blocks": PAGE, "aside": ""} for n in range(10)]
+    pages.append({"id": "cat", "language": "none", "kind": "no words", "blocks": [], "aside": ""})
+    texts = ["\n".join(PAGE)] * 9 + [""] + ["abc"]
+    readings = {"engine": [{"id": page["id"], "text": text, "seconds": 2.0, "megabytes": 300}
+                           for page, text in zip(pages, texts, strict=True)]}
+    text = report(pages, readings)
+    assert "| engine | pt | photo | 10 | 100.0 | 0.0 | 10.0 |" in text
+    assert "| engine | 1 | 1 | 1 |" in text
+    assert "contrato" not in text and "abc" not in text
+
+
+def test_a_page_that_an_engine_did_not_read_counts_as_a_page_without_text():
+    pages = [{"id": "p", "language": "pt", "kind": "photo", "blocks": PAGE, "aside": ""}]
+    assert "| engine | pt | photo | 1 | 0.0 | 0.0 | 100.0 |" in report(pages, {"engine": []})
