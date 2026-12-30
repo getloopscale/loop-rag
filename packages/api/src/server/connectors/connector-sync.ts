@@ -113,7 +113,7 @@ const READ_FAILURES = {
   internal_error: 'This item could not be read. The log of the worker has the reason.',
 } as const satisfies Record<ConnectionItemFailure['code'], string>;
 
-const TOO_LARGE_ERRORS = new Set(['S3ObjectTooLargeError', 'PageTooLargeError']);
+const TOO_LARGE_ERRORS = new Set(['S3ObjectTooLargeError', 'PageTooLargeError', 'DriveFileTooLargeError']);
 
 /** What happened, by the error of the provider. The text of the error stays in the log: it can have a credential. */
 function classify(error: unknown): ConnectionItemFailure['code'] | 'login_refused' | 'rate_limited' {
