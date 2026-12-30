@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- An `external_id` that starts with the id of a connection (`conn_…:`) gets a 422. Those are of the files that a connection brings. (#380)
 - The agent that writes wiki pages reads only what the whole workspace can read. (#380)
 
 ## [0.0.0-rc.108] - 2026-12-30

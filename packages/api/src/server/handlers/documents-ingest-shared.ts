@@ -17,6 +17,7 @@ import {
   type DocumentVersionCreatedEmitter,
 } from '../ingest/resolve-ingest.js';
 import type { Originals } from '../originals/originals.js';
+import { isRestrictedDocumentKey } from '../store/document-readers.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 import type { CreateDocumentInput, DocumentsRepository } from '../store/documents-store.js';
 import type { TrashRepository } from '../store/trash.js';
@@ -167,6 +168,9 @@ export async function createOrReturnCached(
   emitVersionCreated?: DocumentVersionCreatedEmitter,
   originals?: Originals,
 ): Promise<Response> {
+  if (input.external_id != null && isRestrictedDocumentKey(input.external_id)) {
+    return c.json({ error: 'reserved_external_id', detail: 'an external_id cannot start with the id of a connection' }, 422);
+  }
   const outcome = await resolveIngest(
     { repository, queue, afterCreate, emitVersionCreated },
     workspaceId,

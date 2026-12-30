@@ -11,11 +11,12 @@ CREATE TABLE "document_readers" (
 ALTER TABLE "connections" ADD COLUMN "readable_by" text DEFAULT 'workspace' NOT NULL;--> statement-breakpoint
 ALTER TABLE "connections" ADD COLUMN "readers_confirmed_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "connections" ADD COLUMN "unknown_reader_count" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
-ALTER TABLE "documents" ADD COLUMN "source_connection_id" text;--> statement-breakpoint
+-- In one statement, so PostgreSQL knows that every row is null and does not read the table to check them.
+ALTER TABLE "documents" ADD COLUMN "source_connection_id" text
+  CONSTRAINT "documents_source_connection_id_connections_id_fk" REFERENCES "public"."connections"("id") ON DELETE cascade;--> statement-breakpoint
 ALTER TABLE "document_readers" ADD CONSTRAINT "document_readers_connection_id_connections_id_fk" FOREIGN KEY ("connection_id") REFERENCES "public"."connections"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "document_readers" ADD CONSTRAINT "document_readers_document_fk" FOREIGN KEY ("workspace_id","document_id") REFERENCES "public"."documents"("workspace_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "document_readers_workspace" ON "document_readers" USING btree ("workspace_id");--> statement-breakpoint
-ALTER TABLE "documents" ADD CONSTRAINT "documents_source_connection_id_connections_id_fk" FOREIGN KEY ("source_connection_id") REFERENCES "public"."connections"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "documents_source_connection" ON "documents" USING btree ("source_connection_id") WHERE source_connection_id IS NOT NULL;--> statement-breakpoint
 ALTER TABLE "connections" ADD CONSTRAINT "connections_readable_by" CHECK ("connections"."readable_by" IN ('workspace', 'source'));--> statement-breakpoint
 ALTER TABLE "document_readers" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -33,13 +34,18 @@ END $$;--> statement-breakpoint
 -- person goes by, one in each line. Without it, as with a key that acts for nobody, it is every restricted one.
 -- A source that has not said for 23 hours who reads what may have taken an access away, so nobody reads it
 -- then. With the hour that an answer stays in the cache, a removed access ends within a day.
--- The worker reads everything.
-CREATE FUNCTION "documents_out_of_reach"() RETURNS TABLE ("document_id" text) LANGUAGE sql STABLE AS $$
+-- The worker reads everything, and so does what the API does to a whole collection, which sends '*'.
+-- With a setting of its own PostgreSQL does not merge the function into the query, so it plans with the 1,000
+-- rows of ROWS and always looks a row up in a hash. With the true number of a workspace with very many
+-- restricted documents, it could go through all of them again for each row.
+CREATE FUNCTION "documents_out_of_reach"() RETURNS TABLE ("document_id" text)
+  LANGUAGE sql STABLE PARALLEL SAFE ROWS 1000 SET search_path = pg_catalog AS $$
   SELECT r.document_id
     FROM public.document_readers r
     LEFT JOIN public.connections c ON c.id = r.connection_id
    WHERE r.workspace_id = current_setting('app.workspace_id', true)
      AND NOT EXISTS (SELECT 1 FROM pg_roles w WHERE w.rolname = 'rag_worker' AND pg_has_role(w.oid, 'MEMBER'))
+     AND current_setting('app.readers', true) IS DISTINCT FROM '*'
      AND NOT (r.readers && string_to_array(coalesce(current_setting('app.readers', true), ''), E'\n')
               AND coalesce(c.readers_confirmed_at > now() - interval '23 hours', false))
 $$;--> statement-breakpoint

@@ -557,6 +557,8 @@ of Drive instead, with `"readable_by": "source"` when you connect it:
   Drive cannot be reached for 23 hours, nobody finds the files until it answers again.
 - Drive does not say who is in a Google group, and a file open to whoever has its link is not in the search
   of Drive. Those readers do not find the file here. `GET /v1/connectors/:id/readers?email=` says why.
+- Everybody in the workspace can still see how many files the connection brought, and a webhook of the
+  workspace gets their ids. Neither has a name or a text.
 
 ## Answer quality
 

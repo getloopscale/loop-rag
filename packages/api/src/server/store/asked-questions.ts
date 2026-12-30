@@ -10,6 +10,8 @@ export interface AskedQuestion {
   /** The id of the answer. */
   readonly id: string;
   readonly question: string;
+  /** What the person wrote, when `question` was completed from the turns before it. */
+  readonly asked?: string;
   readonly askedBy: string | null;
   readonly collectionIds: readonly string[];
   readonly outcome: 'answered' | 'no_evidence';
@@ -70,15 +72,21 @@ export function questionKey(question: string): string {
 
 export function createAskedQuestions(pool: Pick<Pool, 'query'>): AskedQuestions {
   return {
-    async keep(workspaceId, { id, question, askedBy, collectionIds, outcome, answer, documentIds }) {
+    async keep(workspaceId, { id, question, asked, askedBy, collectionIds, outcome, answer, documentIds }) {
       await pool.query(
         `INSERT INTO asked_questions (id, workspace_id, question, question_key, asked_by, collection_ids, outcome, answer, document_ids)
-         SELECT $2, $1, $3, $4, $5, $6, $7,
-                -- The people in charge read this list, and the answer can have what only its reader may see.
-                CASE WHEN EXISTS (SELECT 1 FROM connections c WHERE c.workspace_id = $1 AND c.readable_by = 'source'
-                                     AND c.collection_id = ANY ($6)) THEN '' ELSE $8 END, $9
-           FROM question_settings WHERE workspace_id = $1 AND retention_days > 0`,
-        [workspaceId, id, question, questionKey(question), askedBy, collectionIds, outcome, answer, documentIds],
+         SELECT $2, $1, CASE WHEN restricted THEN $10 ELSE $3 END, CASE WHEN restricted THEN $11 ELSE $4 END, $5, $6, $7,
+                CASE WHEN restricted THEN '' ELSE $8 END, $9
+           FROM question_settings,
+                -- The people in charge read this list. The answer can have what only its reader may see, and so
+                -- can a question that was completed from the answers before it.
+                LATERAL (SELECT EXISTS (SELECT 1 FROM connections c WHERE c.workspace_id = $1 AND c.readable_by = 'source'
+                                           AND c.collection_id = ANY ($6)) AS restricted) r
+          WHERE workspace_id = $1 AND retention_days > 0`,
+        [
+          workspaceId, id, question, questionKey(question), askedBy, collectionIds, outcome, answer, documentIds,
+          asked ?? question, questionKey(asked ?? question),
+        ],
       );
     },
 

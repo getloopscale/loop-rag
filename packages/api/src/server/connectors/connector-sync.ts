@@ -23,10 +23,10 @@ import { createJsonLogger } from '../shared/logger.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import type { ConnectionItems, ItemCounts, StoredItem } from '../store/connection-items.js';
 import { SYNC_LEASE_MS, type Connection, type ConnectionsRepository } from '../store/connections-store.js';
-import { NOBODY, type DocumentReaders } from '../store/document-readers.js';
+import { NOBODY, restrictedDocumentKey, type DocumentReaders } from '../store/document-readers.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 
-import type { CredentialVault } from './credential-vault.js';
+import { credentialBinding, type CredentialVault } from './credential-vault.js';
 import {
   OAuthRevokedError,
   type OAuthCredential,
@@ -98,6 +98,8 @@ export interface SyncResult {
 
 /** A source without a feed of removals is listed whole this often. */
 const COMPLETE_LISTING_EVERY_MS = 24 * 60 * 60 * 1000;
+/** How often a run that goes on reads again who can read what. */
+const READERS_EVERY_MS = 60 * 60 * 1000;
 /** So many items in a row that the source refuses or does not answer: the problem is the source. */
 const FAILURES_IN_A_ROW = 5;
 const PAGE = 200;
@@ -159,16 +161,17 @@ async function openCredential(deps: ConnectorSyncDeps, conn: Connection): Promis
   if (deps.vault === undefined) {
     throw new Error(`connection ${conn.id} has an encrypted credential but no vault is configured`);
   }
+  const boundTo = credentialBinding(conn.readable_by);
   const decrypted = deps.vault.decrypt({
     ciphertext: conn.encrypted_credentials,
     iv: conn.credentials_iv,
     tag: conn.credentials_tag,
-  });
+  }, boundTo);
   const oauthService = deps.tokenService(conn.provider_id);
   if (oauthService === undefined) return decrypted;
   const resolved = await oauthService.resolveAccessToken(JSON.parse(decrypted) as OAuthCredential);
   if (resolved.updated !== undefined) {
-    const enc = deps.vault.encrypt(JSON.stringify(resolved.updated));
+    const enc = deps.vault.encrypt(JSON.stringify(resolved.updated), boundTo);
     await deps.connectionsRepo.updateCredential(conn.workspace_id, conn.id, {
       encrypted_credentials: enc.ciphertext,
       credentials_iv: enc.iv,
@@ -259,11 +262,22 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
   /** Who reads each item. Undefined when everybody in the workspace does. */
   let readers: ReadonlyMap<string, ItemReaders> | undefined;
 
-  /**
-   * The id that the document of an item has. A restricted one is of its connection alone: another connection
-   * may bring the same item for everybody.
-   */
-  const documentKey = (externalId: string): string => (conn.readable_by === 'source' ? `${conn.id}:${externalId}` : externalId);
+  let readersReadAt = 0;
+
+  const documentKey = (externalId: string): string =>
+    conn.readable_by === 'source' ? restrictedDocumentKey(conn.id, externalId) : externalId;
+
+  async function readReaders(connector: Connector): Promise<void> {
+    if (connector.listReaders === undefined || deps.documentReaders === undefined) {
+      throw new Error(`the readers of ${conn.provider_id} cannot be read`);
+    }
+    const asked = new Date();
+    const listed = await connector.listReaders();
+    if (lease.lost) throw new SyncLostError();
+    await deps.documentReaders.refresh(conn, listed, asked);
+    readers = listed;
+    readersReadAt = asked.getTime();
+  }
 
   async function keepFailure(item: SourceRef, failure: ConnectionItemFailure, error: unknown): Promise<void> {
     totals.failed += 1;
@@ -279,6 +293,8 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
 
   async function bring(connector: Connector, item: SourceRef): Promise<void> {
     if (lease.lost) throw new SyncLostError();
+    // A first run can take longer than a list of readers is good for.
+    if (readers !== undefined && Date.now() - readersReadAt > READERS_EVERY_MS) await readReaders(connector);
     let content;
     try {
       if (item.error !== undefined) throw item.error;
@@ -406,15 +422,7 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
   return {
     start,
     totals,
-    async readReaders(connector) {
-      if (connector.listReaders === undefined || deps.documentReaders === undefined) {
-        throw new Error(`the readers of ${conn.provider_id} cannot be read`);
-      }
-      const listed = await connector.listReaders();
-      if (lease.lost) throw new SyncLostError();
-      await deps.documentReaders.refresh(conn, listed, start);
-      readers = listed;
-    },
+    readReaders,
     readFailedAgain,
     async readSource(connector) {
       const listedAt = conn.last_listed_at === null ? 0 : Date.parse(conn.last_listed_at);

@@ -14,7 +14,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 
-import type { CredentialVault } from '../connectors/credential-vault.js';
+import { credentialBinding, type CredentialVault } from '../connectors/credential-vault.js';
 import { serializeGithubConfig } from '../connectors/github-connector.js';
 import type { OAuthCredential } from '../connectors/oauth-token-service.js';
 import { serializeS3Config } from '../connectors/s3-client.js';
@@ -151,7 +151,7 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     // Store an initial credential with an expired access token so the FIRST sync
     // refreshes it (the connect flow only carries the long-lived refresh_token).
     const cred: OAuthCredential = { accessToken: '', refreshToken: body.refresh_token, expiresAt: 0 };
-    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    const enc = deps.vault.encrypt(JSON.stringify(cred), credentialBinding(readableBy));
     const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
       collection_id: body.collection_id,
       provider_id: 'google-drive',

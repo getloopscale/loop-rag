@@ -62,6 +62,6 @@ describe('withWorkspaceScope', () => {
 
   it('does not hand the readers of a request to a scope inside it', async () => {
     const seen = await withWorkspaceScope('ws-a', () => withWorkspaceScope('ws-a', async () => currentScope()), ['anyone']);
-    expect(seen?.readers).toEqual([]);
+    expect(seen).toEqual({ workspaceId: 'ws-a', readers: [] });
   });
 });

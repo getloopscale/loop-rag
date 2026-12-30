@@ -43,6 +43,12 @@ export interface CrossWorkspaceScope {
   readonly reason: string;
 }
 
+/**
+ * For what is done to a whole collection, whoever asks: its restricted documents too. A name from a source
+ * always has a prefix, so nobody can go by this one. Never for a read whose result goes to a person.
+ */
+export const EVERY_READER: readonly string[] = ['*'];
+
 type Scope = WorkspaceScope | CrossWorkspaceScope;
 
 const STORE = new AsyncLocalStorage<Scope>();

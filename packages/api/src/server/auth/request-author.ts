@@ -9,7 +9,10 @@ import { ACT_FOR_USER_SCOPE } from './scope-hierarchy.js';
 /** The person a platform credential acts for. The LoopScale edge removes it from client requests. */
 export const USER_HEADER = 'x-loopscale-user-id';
 
-/** The address of that person, sent only once it was verified. The edge removes it too. */
+/**
+ * The address of that person, which the platform sends only once it was verified. The edge lets a client send
+ * it, so the scope of the credential is the one thing that makes it true.
+ */
 export const EMAIL_HEADER = 'x-loopscale-user-email';
 
 /**

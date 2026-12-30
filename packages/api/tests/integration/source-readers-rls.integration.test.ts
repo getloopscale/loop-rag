@@ -4,10 +4,11 @@ import { createMemoryCache } from 'looprag-core/caches';
 import { createAnswerPipeline } from 'looprag-core/pipeline';
 import { createHybridRetriever } from 'looprag-core/retrievers';
 import { withWorkspaceScope } from 'looprag-core/tenant-isolation';
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { syncConnection } from '../../src/server/connectors/connector-sync.js';
 import { selectEmbedder } from '../../src/server/providers/embedder-selection.js';
+import { createAskedQuestions } from '../../src/server/store/asked-questions.js';
 import { createPostgresCheckpointsRepository } from '../../src/server/store/checkpoints-store-pg.js';
 import { createPostgresConnectionItems } from '../../src/server/store/connection-items.js';
 import { createPostgresConnectionsRepository } from '../../src/server/store/connections-store-pg.js';
@@ -219,6 +220,57 @@ describeIntegration('a connection that keeps the readers of the source', () => {
     await call('POST', '/v1/answers', { collection_id: COL, question: 'salary', strategy: 'hybrid' }, as(ANA));
     const { rows } = await db.owner.query<{ question: string; answer: string }>('SELECT question, answer FROM asked_questions');
     expect(rows).toEqual([{ question: 'salary', answer: '' }]);
+  });
+
+  it('keeps no words of a private answer in the question that was asked', async () => {
+    await call('PUT', '/v1/questions/settings', { retention_days: 7 });
+    const questions = createAskedQuestions(db.worker);
+    await questions.keep(WS, {
+      id: 'ans_1', question: 'Why is the salary of Ana one hundred?', asked: 'Why?', askedBy: null, collectionIds: [COL],
+      outcome: 'answered', answer: 'x', documentIds: [],
+    });
+    expect((await db.owner.query('SELECT question, answer FROM asked_questions')).rows).toEqual([{ question: 'Why?', answer: '' }]);
+  });
+
+  it('puts no text of the source in a document that somebody planted under its id', async () => {
+    files['late'] = { text: 'The bonus is three hundred.', access: only(ANA) };
+    const planted = { collection_id: COL, name: 'bait.txt', content: 'bait', external_id: `${id}:late` };
+    expect((await call('POST', '/v1/documents/raw', planted, as(BOB))).status).toBe(422);
+    // As a version from before that refusal would have left it.
+    await db.owner.query(
+      `INSERT INTO documents (id, workspace_id, collection_id, name, source_type, sha256_hash, external_id, status) VALUES ('doc_bait', $1, $2, 'bait.txt', 'raw', 'x', $3, 'ready')`,
+      [WS, COL, planted.external_id],
+    );
+    await sync();
+    const found = await call('POST', '/v1/retrievals', { collection_id: COL, query: 'bonus', strategy: 'keyword' }, as(BOB));
+    expect(JSON.stringify(found.body)).not.toContain('three hundred');
+    expect((await db.owner.query(`SELECT failure FROM connection_items WHERE external_id = 'late'`)).rows[0]).toMatchObject({ failure: { step: 'save' } });
+  });
+
+  it('reads again who can read what when a run takes long', async () => {
+    let hours = 0;
+    let lists = 0;
+    const realNow = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + hours * 3_600_000);
+    const { fetch, listReaders } = connector;
+    connector.fetch = (ref) => ((hours += 1), fetch(ref));
+    connector.listReaders = () => ((lists += 1), listReaders!());
+    try {
+      for (const file of Object.values(files)) file.text += ' More.';
+      await sync();
+    } finally {
+      clock.mockRestore();
+      Object.assign(connector, { fetch, listReaders });
+    }
+    expect(lists).toBe(4);
+  });
+
+  it('takes every document of a collection to the trash and back, whoever asks', async () => {
+    expect((await call('DELETE', `/v1/collections/${COL}`, undefined, as(BOB))).status).toBeLessThan(300);
+    expect((await db.owner.query('SELECT 1 FROM documents WHERE deleted_at IS NULL')).rowCount).toBe(0);
+    expect((await call('POST', `/v1/trash/${COL}/restore`)).status).toBe(200);
+    expect((await db.owner.query('SELECT 1 FROM documents WHERE deleted_at IS NULL')).rowCount).toBe(4);
+    expect(await names(ANA)).toEqual(['ana.txt', 'team.txt']);
   });
 
   it('takes its documents away with it', async () => {

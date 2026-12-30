@@ -702,9 +702,18 @@ export function createPostgresDocumentsRepository(
             version: sql`${documents.version} + 1`,
             updated_at: new Date(),
           })
-          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
+          .where(
+            and(
+              eq(documents.id, id),
+              eq(documents.workspace_id, workspaceId),
+              sql`${documents.source_connection_id} IS NOT DISTINCT FROM ${input.restricted?.connection_id ?? null}`,
+            ),
+          )
           .returning();
-        if (updated === undefined) return undefined;
+        if (updated === undefined) {
+          // Its text would go to the readers of the other one (#380).
+          throw new Error(`document ${id} has the external_id of an item, but it is not of the same connection`);
+        }
         await writeText(tx, updated, metadata, { previous: existing, author: input.author, original_id: input.original_id });
         return _mapRow(updated, textOf(metadata));
       });

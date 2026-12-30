@@ -19,6 +19,14 @@ export interface ItemAccess extends ItemReaders {
   readonly document_id: string;
 }
 
+/**
+ * The `external_id` that the document of a restricted item has. It is of its connection alone: another
+ * connection may bring the same item for everybody. Nobody else can send one (`isRestrictedDocumentKey`), or a
+ * document made before the item came would get its text.
+ */
+export const restrictedDocumentKey = (connectionId: string, externalId: string): string => `${connectionId}:${externalId}`;
+export const isRestrictedDocumentKey = (externalId: string): boolean => /^conn_[a-z0-9]+:/.test(externalId);
+
 const PAGE = 1_000;
 /** For an item of which the source said nothing. */
 export const NOBODY: ItemReaders = { readers: [], unknown: 'not_shown' };
