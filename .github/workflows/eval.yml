@@ -126,10 +126,8 @@ on:
         type: boolean
         default: false
       ocr_half:
-        description: Measure only OCR, on this half of the real pages (#538). It calls no paid model
-        type: choice
-        options: ['', development, reserved]
-        default: ''
+        description: Measure only OCR, on the development or the reserved half of the real pages (#538). It calls no paid model
+        type: string
       ocr_engines:
         description: The engines to measure there, among product, tesseract, ppocr-tiny and ppocr-small
         type: string
