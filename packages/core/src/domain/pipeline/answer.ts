@@ -23,7 +23,8 @@ import { AnswerSchema } from 'looprag-contract/answer';
 import type { GenerateOptions, Message } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
-import { addUsage, closest, gatherEvidence, searchFirst } from './_internal/evidence.js';
+import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
+import { addUsage, closest, firstSearch, gatherEvidence } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
 import { isRefusal, refusalFor } from './_internal/refusal.js';
 import { PipelineError } from './types.js';
@@ -45,7 +46,7 @@ export async function answerImpl(
   const createdAt = new Date().toISOString();
 
   try {
-    const found = await searchFirst(deps, question, opts);
+    const found = await correctiveRetrieve(deps, question, firstSearch(opts));
     if (found.length === 0) {
       return AnswerSchema.parse({
         id: ansId,

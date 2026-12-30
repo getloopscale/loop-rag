@@ -123,8 +123,6 @@ export interface QueryOptions {
 export interface AnswerOptions extends QueryOptions {
   /** How to run the searches that the model asks for. Default: like the search of the question. */
   further_strategy?: RetrieveParams['strategy'];
-  /** Also search by words for the question, and choose from both lists. Default: only `strategy`. */
-  first_also_by_words?: boolean;
   model?: string;
   temperature?: number;
   maxTokens?: number;
