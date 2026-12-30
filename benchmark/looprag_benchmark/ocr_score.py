@@ -1,11 +1,13 @@
 """How well an engine reads the pages of `ocr_pages`. No model judges anything here.
 
-  python -m looprag_benchmark.ocr_score <pages.json> <engine>=<readings.jsonl> ...
+  python -m looprag_benchmark.ocr_score <numbers.csv> <pages.json> <engine>=<readings.jsonl> ...
 
 A reading is a line `{"id", "text", "seconds", "megabytes"}`. The report has numbers and no text of a page,
-because the logs of this repository are public and some pages have names of people.
+because the logs of this repository are public and some pages have names of people. The file has the
+numbers of each page, to compare what would happen if one engine read only the pages that another cannot.
 """
 
+import csv
 import json
 import re
 import statistics
@@ -96,13 +98,28 @@ def report(pages: list[dict], readings: dict[str, list[dict]]) -> str:
     return "\n".join(lines + without_words) + "\n"
 
 
+def by_page(pages: list[dict], readings: dict[str, list[dict]]) -> list[dict]:
+    known = {page["id"]: page for page in pages}
+    return [{"engine": engine, "id": row["id"], "language": known[row["id"]]["language"],
+             "kind": known[row["id"]]["kind"], **compare(known[row["id"]], row["text"]),
+             "read": len(words(row["text"])), "lines": row.get("lines"), "confidence": row.get("confidence"),
+             "seconds": row["seconds"], "megabytes": row["megabytes"]}
+            for engine, rows in readings.items() for row in rows]
+
+
 def main() -> None:
-    pages = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    pages = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
     readings = {}
-    for argument in sys.argv[2:]:
+    for argument in sys.argv[3:]:
         engine, path = argument.split("=", 1)
         with open(path, encoding="utf-8") as file:
             readings[engine] = [json.loads(line) for line in file]
+    with open(sys.argv[1], "w", encoding="utf-8", newline="") as file:
+        columns = ["engine", "id", "language", "kind", "words", "order", "accents", "invented", "read", "lines",
+                   "confidence", "seconds", "megabytes"]
+        writer = csv.DictWriter(file, columns)
+        writer.writeheader()
+        writer.writerows(by_page(pages, readings))
     print(report(pages, readings))
 
 

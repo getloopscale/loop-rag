@@ -129,7 +129,7 @@ on:
         description: Measure only OCR, on the development or the reserved half of the real pages (#538). It calls no paid model
         type: string
       ocr_engines:
-        description: The engines to measure there, among product, tesseract, ppocr-tiny and ppocr-small
+        description: The engines to measure there, among product, wasm-small-small, tesseract and ppocr-small
         type: string
         default: product
 
@@ -174,6 +174,11 @@ jobs:
           read -ra engines <<< "$ENGINES"
           benchmark/ocr/run.sh "$HALF" "$RUNNER_TEMP/ocr" "${engines[@]}"
           cat "$RUNNER_TEMP/ocr"/*.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the numbers of each page
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ocr-${{ inputs.ocr_half }}
+          path: ${{ runner.temp }}/ocr
 
   benchmark:
     name: benchmark, ${{ inputs.benchmark_system }} on the ${{ inputs.benchmark_half }} half

@@ -1,5 +1,5 @@
 from looprag_benchmark.ocr_pages import half_of, reference_of
-from looprag_benchmark.ocr_score import compare, report
+from looprag_benchmark.ocr_score import by_page, compare, report
 
 LEFT = "O contrato de 1.250,40 reais começa em março e termina quando João assina"
 RIGHT = "Nenhuma cláusula posterior altera as condições já combinadas entre elas ontem"
@@ -79,3 +79,10 @@ def test_the_report_has_the_worst_tenth_and_no_text_of_a_page():
 def test_a_page_that_an_engine_did_not_read_counts_as_a_page_without_text():
     pages = [{"id": "p", "language": "pt", "kind": "photo", "blocks": PAGE, "aside": ""}]
     assert "| engine | pt | photo | 1 | 0.0 | 0.0 | 100.0 |" in report(pages, {"engine": []})
+
+
+def test_the_numbers_of_a_page_have_no_text_of_it():
+    page = {"id": "p", "language": "pt", "kind": "scan", "blocks": [LEFT], "aside": ""}
+    [row] = by_page([page], {"product": [{"id": "p", "text": LEFT, "confidence": 0.9, "seconds": 2, "megabytes": 3}]})
+    assert (row["words"], row["read"], row["confidence"]) == (1.0, len(LEFT.split()), 0.9)
+    assert "contrato" not in str(row)

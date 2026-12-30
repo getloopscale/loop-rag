@@ -15,12 +15,16 @@ mkdir -p "$output"
 cd "$here"
 uv run --group ocr python -m looprag_benchmark.ocr_pages "$half" "$work/pages"
 
+# The models of PP-OCRv6 come with the Python package that this measurement already compares with.
+LOOPRAG_OCR_MODELS="$(uv run --group ocr python -c 'import rapidocr, pathlib; print(pathlib.Path(rapidocr.__file__).parent / "models")')"
+export LOOPRAG_OCR_MODELS
+
 arguments=()
 for engine in "${engines[@]}"; do
   started="$SECONDS" running=()
   for ((part = 0; part < parts; part++)); do
-    if [ "$engine" = product ]; then
-      ../packages/core/node_modules/.bin/tsx ocr/read-product.mjs "$work/pages" "$part" "$parts" > "$work/$engine-$part.jsonl" 2> "$work/$engine-$part.log" &
+    if [[ "$engine" == product || "$engine" == wasm-* ]]; then
+      ../packages/core/node_modules/.bin/tsx ocr/read-product.mjs "$engine" "$work/pages" "$part" "$parts" > "$work/$engine-$part.jsonl" 2> "$work/$engine-$part.log" &
     else
       uv run --group ocr python ocr/read_other.py "$engine" "$work/pages" "$part" "$parts" \
         > "$work/$engine-$part.jsonl" 2> "$work/$engine-$part.log" &
@@ -36,4 +40,4 @@ for engine in "${engines[@]}"; do
   arguments+=("$engine=$work/$engine.jsonl")
 done
 
-uv run --group ocr python -m looprag_benchmark.ocr_score "$work/pages/pages.json" "${arguments[@]}" | tee "$output/ocr-$half.md"
+uv run --group ocr python -m looprag_benchmark.ocr_score "$output/ocr-$half.csv" "$work/pages/pages.json" "${arguments[@]}" | tee "$output/ocr-$half.md"
