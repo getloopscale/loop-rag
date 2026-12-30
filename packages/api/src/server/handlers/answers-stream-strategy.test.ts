@@ -17,7 +17,7 @@ import {
 
 const CITATIONS: AnswerDelta = { type: 'citations', citations: [], retrieved_chunks: [] };
 const DELTA: AnswerDelta = { type: 'delta', text: 'hello' };
-const DONE: AnswerDelta = { type: 'done', outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+const DONE: AnswerDelta = { type: 'done', outcome: 'answered' as const, has_sources: true, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
 
 /** Pipeline stub whose answerStream records the options it was called with. */
 function capturingPipeline(deltas: AnswerDelta[]): {

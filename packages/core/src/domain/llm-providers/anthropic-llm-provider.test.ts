@@ -130,13 +130,25 @@ describe('createAnthropicLlmProvider.generate', () => {
 
   it('forwards temperature and the abort signal to the client', async () => {
     const { client, calls } = fakeClient(anthropicMessage());
-    const provider = createAnthropicLlmProvider({ apiKey: 'sk-test', client });
+    const provider = createAnthropicLlmProvider({ apiKey: 'sk-test', client, model: 'claude-haiku-4-5' });
     const controller = new AbortController();
     await provider.generate([{ role: 'user', content: 'q' }], {
       temperature: 0.2,
       signal: controller.signal,
     });
     expect(calls[0]!['temperature']).toBe(0.2);
+  });
+
+  it.each([
+    ['claude-3-5-haiku-20241022', true],
+    ['claude-sonnet-4-20250514', true],
+    ['claude-opus-4-6', true],
+    ['claude-opus-4-7', false],
+    ['claude-haiku-5-5', false],
+  ])('sends the temperature only to a model that takes it: %s', async (model, sent) => {
+    const { client, calls } = fakeClient(anthropicMessage());
+    await createAnthropicLlmProvider({ apiKey: 'sk-test', client, model }).generate([{ role: 'user', content: 'q' }], { temperature: 0.2 });
+    expect('temperature' in calls[0]!).toBe(sent);
   });
 
   it('maps a null stop_reason to "stop"', async () => {

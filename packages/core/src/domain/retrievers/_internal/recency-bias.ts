@@ -23,6 +23,9 @@ export interface RecencyBiasable {
   readonly created_at: Date | string | number;
 }
 
+/** The bias of a passage halves about every 7 days. */
+export const RECENCY_DECAY_DEFAULT = 0.004;
+
 const MS_PER_HOUR = 3_600_000;
 /** Clamp bounds for the decay knob (EC-5): keep the term in (0, 1]. */
 const MIN_DECAY = 1e-9;

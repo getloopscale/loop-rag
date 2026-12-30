@@ -53,6 +53,7 @@ import {
   nextStage,
   type IngestStage,
 } from './server/ingest/ingest-state-machine.js';
+import { warnWithoutFfmpeg } from './server/ingest/video-frames.js';
 import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
 import { originalStorageFrom } from './server/originals/original-storage.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
@@ -933,6 +934,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       return;
     }
   }
+
+  // A connector can bring a video too.
+  void warnWithoutFfmpeg(warn);
 
   // T4.1: LOOPRAG_ALLOW_PLACEHOLDER_WORKER env gate REMOVED. With real
   // executeStage wired below (T3.1 + lib stage closures from T1.1-T1.4),

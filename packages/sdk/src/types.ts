@@ -117,6 +117,8 @@ export type AnswerDelta =
       readonly created_at: string;
       /** `no_evidence`: the documents have no answer. Absent when the server is older than this field. */
       readonly outcome?: 'answered' | 'no_evidence';
+      /** Whether the answer cites at least one passage. Absent when the server is older than this field. */
+      readonly has_sources?: boolean;
       /** M0 self-rag-self-check: present when the request set `self_check: true`. */
       readonly confidence?: 'high' | 'medium' | 'low';
     };

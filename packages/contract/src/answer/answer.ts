@@ -44,6 +44,8 @@ export const AnswerSchema = z.object({
   answer: z.string().nullable(),
   /** Absent in the answers of a server older than this field. */
   outcome: AnswerOutcomeSchema.optional(),
+  /** Whether the answer cites at least one passage. False: nothing in the documents was shown to support it. */
+  has_sources: z.boolean().optional(),
   citations: z.array(CitationSchema).default([]),
   retrieved_chunks: z.array(ScoredChunkSchema).optional(),
   confidence: ConfidenceSchema.optional(),

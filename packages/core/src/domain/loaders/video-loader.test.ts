@@ -100,4 +100,18 @@ describe('createVideoLoader (M2 T2.1)', () => {
     });
     await expect(collect(loader, Buffer.from('mp4'))).rejects.toBeInstanceOf(FrameExtractionError);
   });
+
+  it('does not pay for a transcript when the frames cannot be taken', async () => {
+    let transcripts = 0;
+    const loader = createVideoLoader({
+      mode: 'audio_video',
+      transcribe: () => {
+        transcripts++;
+        return Promise.resolve({ text: 'spoken words' });
+      },
+      sample: () => Promise.reject(new FrameExtractionError('ffmpeg process error (ffmpeg)', null, {})),
+    });
+    await expect(collect(loader, Buffer.from('mp4'))).rejects.toBeInstanceOf(FrameExtractionError);
+    expect(transcripts).toBe(0);
+  });
 });

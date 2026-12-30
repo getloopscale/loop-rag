@@ -31,12 +31,13 @@ import type { Pipeline } from 'looprag-core/pipeline';
 import { RerankerError } from 'looprag-core/rerankers';
 import { RetrieverError } from 'looprag-core/retrievers';
 
-import { furtherStrategy } from './_internal/further-strategy.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
+import { RERANKER_NOT_CONFIGURED } from '../providers/reranker-selection.js';
 import { isInfraRetrieverError, jsonErr } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 
+import { furtherStrategy } from './_internal/further-strategy.js';
 import { AnswerRequestSchema, type AnswersRoutesDeps } from './answers.js';
 
 /** The minimal SSE-writer surface `pumpAnswerStream` needs — a testable subset
@@ -264,6 +265,7 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
         path,
       });
     }
+    if (parsed.data.rerank && deps.canRerank === false) return jsonErr(c, 422, RERANKER_NOT_CONFIGURED);
     const req = parsed.data;
 
     if (req.question.trim().length === 0) {

@@ -40,6 +40,7 @@ import type { Pool } from 'pg';
 import { assertTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
 import { HAS_LIVE_JOB_SQL } from '../queue/ingest-recovery.js';
 
+import { bumpCacheEpoch } from './collections-store-pg.js';
 import { storedMetadata, TEXT_METADATA_KEYS } from './document-metadata.js';
 import {
   CollectionNotFoundError,
@@ -524,11 +525,15 @@ export function createPostgresDocumentsRepository(
     },
 
     async delete(workspaceId: string, id: string): Promise<boolean> {
-      const deleted = await db
-        .delete(documents)
-        .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
-        .returning({ id: documents.id });
-      return deleted.length > 0;
+      return db.transaction(async (tx) => {
+        const [deleted] = await tx
+          .delete(documents)
+          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
+          .returning({ collection_id: documents.collection_id });
+        if (deleted === undefined) return false;
+        await bumpCacheEpoch(tx, workspaceId, deleted.collection_id);
+        return true;
+      });
     },
 
     async deleteAtomic(

@@ -48,6 +48,7 @@ import type { Reranker } from 'looprag-core/rerankers';
 import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
+import { RERANKER_NOT_CONFIGURED } from '../providers/reranker-selection.js';
 import type { DispatchingRetriever } from '../providers/retriever-selection.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
@@ -123,7 +124,7 @@ export const retrievalsRouteDefs = [
     method: 'post', path: '/v1/retrievals', security: [{ bearerAuth: [] }], tags: ['retrievals'],
     request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional().openapi({ description: "Retriever selection. Default vector. 'graph' and 'global' were REMOVED in v9-M2 (ADR 0009); sending either returns 422 naming the removal." }), top_k: oz.number().optional(), filter: oz.record(oz.string(), oz.unknown()).optional().openapi({ description: 'Mongo-style metadata filter (max depth 8). Value operators: $eq $ne $gt $gte $lt $lte $in $nin. Logical operators: $and / $or (array of filters) and $not (GROUP-level wrapper `{"$not": {<filter>}}` — a deliberate divergence from MongoDB field-level `$not`; field-level `{field: {"$not": ...}}` is unsupported). Negation ($ne/$nin/single-field $not) is NULL-safe: a document missing the key matches. An unknown operator returns 422 invalid_request.' }), collection_id: oz.string(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias scores toward recently-ingested chunks (additive time-decay on chunks.created_at). Default false.' }), max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap how many chunks any single document contributes to the result set (1..50).' }) }) } } } },
     responses: {
-      200: { description: 'Retrieval results. NOTE: `results[].score` semantics depend on `strategy` — `vector` returns cosine similarity (~0.7–1.0), `keyword` returns Postgres `ts_rank`, `hybrid` returns Reciprocal Rank Fusion scores (small positive fractions ~1/60). Do NOT compare scores across strategies. When `rerank=true`, the array order is authoritative (sorted by `rerank_score` from the configured reranker); the `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order, `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPRAG_RERANKER=local`.', content: { 'application/json': { schema: oz.object({ trace_id: oz.string(), results: oz.array(oz.object({}).passthrough()) }) } } },
+      200: { description: 'Retrieval results. NOTE: `results[].score` semantics depend on `strategy` — `vector` returns cosine similarity (~0.7–1.0), `keyword` returns Postgres `ts_rank`, `hybrid` returns Reciprocal Rank Fusion scores (small positive fractions ~1/60). Do NOT compare scores across strategies. When `rerank=true`, the array order is authoritative (sorted by `rerank_score` from the configured reranker); the `score` field remains the pre-rerank retrieval score. A server started without `LOOPRAG_RERANKER=local` has no reranker and answers 422 `reranker_not_configured`.', content: { 'application/json': { schema: oz.object({ trace_id: oz.string(), results: oz.array(oz.object({}).passthrough()) }) } } },
       400: { description: 'Empty query / invalid JSON', content: { 'application/json': { schema: orErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: orErr } } },
       429: { description: 'The circuit breaker for the embeddings provider backing this retrieval is OPEN, so the call was SHED — the provider was never contacted (v9-M3 T3.1, ADR D2/D3). A 4xx rather than a 5xx on purpose: nothing broke here, and a client library retrying a 5xx immediately would resend exactly the traffic being shed. Back off and retry after `Retry-After` seconds, which follows the configured cooldown. Body carries `provider` and `state`.', content: { 'application/json': { schema: orErr } } },
@@ -164,6 +165,7 @@ export function registerRetrievalsRoutes(
         path,
       });
     }
+    if (parsed.data.rerank && deps.reranker === undefined) return jsonErr(c, 422, RERANKER_NOT_CONFIGURED);
     const req: RetrievalRequest = parsed.data;
 
     // EC-2 absorbed: whitespace-only query → 400 empty_query

@@ -30,6 +30,9 @@ services:
     image: pgvector/pgvector:0.8.7-pg19-trixie@sha256:ace863afa68a13560603dc7366fad0adb4f5ddd0a21c8f06418195f32e03fa08
     container_name: looprag_pgvector
     restart: unless-stopped
+    # When Docker cuts a health check at its timeout, PostgreSQL as process 1 inherits what the check left
+    # running, takes its exit for a crash and restarts every server process (#371). An init inherits it here.
+    init: true
     # SECURITY (audit #9, CWE-1188): the defaults below are for LOCAL DEV ONLY.
     # Production MUST set a strong POSTGRES_PASSWORD (and ideally POSTGRES_USER)
     # via env/secret — never ship the `looprag` default to a real deployment.

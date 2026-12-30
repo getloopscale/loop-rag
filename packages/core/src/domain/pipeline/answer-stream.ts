@@ -40,7 +40,7 @@ export async function* answerStreamImpl(
   if (found.length === 0) {
     yield { type: 'delta', text: refusalFor(question) };
     yield { type: 'citations', citations: [], retrieved_chunks: [] };
-    yield { type: 'done', id: ansId, trace_id: traceId, created_at: createdAt, outcome: 'no_evidence' };
+    yield { type: 'done', id: ansId, trace_id: traceId, created_at: createdAt, outcome: 'no_evidence', has_sources: false };
     return;
   }
   const generateOpts: GenerateOptions = {};
@@ -111,6 +111,7 @@ export async function* answerStreamImpl(
     trace_id: traceId,
     created_at: createdAt,
     outcome: refused ? 'no_evidence' : 'answered',
+    has_sources: !refused && citations.length > 0,
     ...(confidence !== undefined ? { confidence } : {}),
   };
 }

@@ -17,12 +17,10 @@ describe('selectReranker (T1.1)', () => {
 
   it('test_select_reranker_env_local_returns_local', () => {
     const r = selectReranker({ env: { LOOPRAG_RERANKER: 'local' } });
-    expect(r.provider).not.toBe('stub');
-    expect(r.provider).toBe('local');
+    expect(r?.provider).toBe('local');
   });
 
-  it('test_select_reranker_defaults_to_stub', () => {
-    const r = selectReranker({ env: {} });
-    expect(r.provider).toBe('stub');
+  it('has none when nobody asked for one', () => {
+    expect(selectReranker({ env: {} })).toBeUndefined();
   });
 });

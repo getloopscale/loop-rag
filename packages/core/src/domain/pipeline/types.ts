@@ -147,7 +147,7 @@ export interface AnswerOptions extends QueryOptions {
 export type AnswerDelta =
   | { type: 'delta'; text: string }
   | { type: 'citations'; citations: Answer['citations']; retrieved_chunks: ScoredChunk[] }
-  | { type: 'done'; id: string; trace_id: string; created_at: string; outcome: AnswerOutcome; confidence?: Confidence };
+  | { type: 'done'; id: string; trace_id: string; created_at: string; outcome: AnswerOutcome; has_sources: boolean; confidence?: Confidence };
 
 export interface Pipeline {
   ingest(input: IngestInput): Promise<IngestResult>;

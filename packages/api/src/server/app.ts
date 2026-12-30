@@ -60,19 +60,19 @@ import { registerMembersRoutes } from './handlers/members.js';
 import { registerOriginalsRoutes } from './handlers/originals.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
 import { registerSearchRoutes } from './handlers/search.js';
+import { registerTrashRoutes } from './handlers/trash.js';
 import { registerUsageRoutes } from './handlers/usage.js';
 import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
-import { registerTrashRoutes } from './handlers/trash.js';
 import { registerWikiVersionsRoutes } from './handlers/wiki-versions.js';
+import type { ServiceMetrics } from './metrics/service-metrics.js';
 import { bearerAuth } from './middleware/auth.js';
 import { observability } from './middleware/observability.js';
-import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { questionQuota } from './middleware/question-quota.js';
+import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { requestBodyLimit } from './middleware/request-body-limit.js';
-import type { ServiceMetrics } from './metrics/service-metrics.js';
-import type { Originals } from './originals/originals.js';
 import { workspaceScope } from './middleware/workspace-scope.js';
+import type { Originals } from './originals/originals.js';
 import { mapPgError } from './persistence/pg-error-http.js';
 import { resolveAnalyticsSink } from './providers/analytics-selection.js';
 import { resolveCache } from './providers/cache-selection.js';
@@ -117,13 +117,13 @@ import { createInMemoryMembersRepository } from './store/members-store.js';
 import type { MembersRepository } from './store/members-store.js';
 import { createPostgresPageVersionsReader, type PageVersionsReader } from './store/page-versions.js';
 import { createPgRateLimitCounts } from './store/rate-limit-counts.js';
+import { createPostgresTrashRepository } from './store/trash.js';
 import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
-import { createPostgresTrashRepository } from './store/trash.js';
 import { createWikiPagesReader } from './store/wiki-pages.js';
-import { createPostgresWorkspaceUsage, limitsFromEnv, QuotaExceededError } from './store/workspace-usage.js';
 import { createWorkspaceSearch } from './store/workspace-search.js';
+import { createPostgresWorkspaceUsage, limitsFromEnv, QuotaExceededError } from './store/workspace-usage.js';
 import type { DnsResolver } from './webhooks/url-safety.js';
 import { enqueueWebhookDelivery } from './webhooks/webhook-enqueuer.js';
 
@@ -434,7 +434,7 @@ function resolveCredentialVault(options: CreateAppOptions): CredentialVault | un
 function buildPipelineDeps(options: CreateAppOptions, cache: Cache, breakers: BreakerRegistry): {
   retriever: Retriever | undefined;
   pipeline: Pipeline | undefined;
-  reranker: Reranker;
+  reranker: Reranker | undefined;
   embedder: Embedder;
 } {
   // M9 T2.2: wrap the selected embedder with the transparent caching decorator.
@@ -455,9 +455,7 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache, breakers: Br
     (options.pool !== undefined
       ? createDispatchingRetriever({ pool: options.pool, embedder })
       : undefined);
-  // r4-api-reranking: reranker is ALWAYS resolved (stub default) — injected into
-  // the answer pipeline (queryImpl reranks when rerank=true) AND threaded into the
-  // retrievals handler deps (post-retrieve rerank step).
+  // Used by the answer pipeline and by /v1/retrievals. Without one, both refuse `rerank: true`.
   const reranker = selectReranker(
     options.reranker !== undefined ? { explicit: options.reranker } : {},
   );
@@ -495,7 +493,7 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache, breakers: Br
           }),
           embedder,
           retriever,
-          reranker,
+          ...(reranker !== undefined ? { reranker } : {}),
           llmProvider,
           ...(grader !== undefined ? { grader } : {}),
           ...(rewriter !== undefined ? { rewriter } : {}),
@@ -805,7 +803,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     registerRetrievalsRoutes(app, {
       collectionsRepo,
       retriever,
-      reranker,
+      ...(reranker !== undefined ? { reranker } : {}),
       analyticsSink,
       cache,
       ...(options.logger !== undefined ? { logger: options.logger } : {}),
@@ -815,6 +813,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     registerAnswersRoutes(app, {
       collectionsRepo,
       pipeline,
+      canRerank: reranker !== undefined,
       analyticsSink,
       cache,
       answerModelTag,
@@ -829,6 +828,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     registerAnswersStreamRoute(app, {
       collectionsRepo,
       pipeline,
+      canRerank: reranker !== undefined,
       analyticsSink,
       ...(options.logger !== undefined ? { logger: options.logger } : {}),
     });

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An answer has `has_sources`, also in the `done` event of the stream. It is false when the answer cites no passage, so a client can tell it from a cited one without reading the text. (#362)
+- The API and the worker say when they start that `ffmpeg` does not run there. Without it, a video can only be read with `video_mode=audio_only`. (#462)
+
+### Changed
+
+- A request with `rerank: true` gets a 422, `reranker_not_configured`, when the server has no reranker. It used to get the same order back, as if the passages had been compared. Set `LOOPRAG_RERANKER=local` to have one. (#365)
+- A hybrid search fails when its search by words fails. It used to answer with the search by meaning alone and say nothing. (#365)
+- The Anthropic provider uses `claude-haiku-5-5` by default. Anthropic retired the one it used in February 2026. `temperature` is no longer sent to the models that refuse it. (#409)
+
+### Fixed
+
+- `recency_bias` and `max_chunks_per_document` work in the hybrid search and in the search by words. The first ignored the words when it had one of them, and the second refused the request. (#365)
+- Two passages cited in one pair of brackets, as in `[abc1234, def5678]`, are both citations. Both were lost. (#362)
+- A cached answer is not served after a passage is edited, or after a connector removes a document. (#349)
+- A video is not transcribed, which is paid, when its frames cannot be taken. (#462)
+- In the local stack, a health check cut by its timeout no longer restarts PostgreSQL. (#371)
+
 ## [0.0.0-rc.107] - 2026-12-29
 
 ### Changed
