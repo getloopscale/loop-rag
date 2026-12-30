@@ -53,7 +53,7 @@ describe('createUnpdfLoader — M1 coordinate cleanup', () => {
       extractTextItems: () => Promise.resolve([tablePage]),
       textOnly: false, // hi_res → detect tables
       // avoid the real image path (no OCR): inject an empty image extractor
-      extractImages: () => Promise.resolve([]),
+      openPictures: () => Promise.resolve({ isCovered: () => Promise.resolve(false), drawn: () => Promise.resolve(null), each: () => Promise.resolve([]) }),
     });
     const chunks = await collect(loader.load(Buffer.from('%PDF-stub')));
     const tableChunk = chunks.find((c) => c.meta.contentType === 'table');

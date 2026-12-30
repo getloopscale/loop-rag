@@ -39,7 +39,7 @@ describe.skipIf(!hasFixture)('unpdf-loader M1 cleanup (real multi-column PDF)', 
     // financial 10-K. Honest: borderless tables are the heuristic's ceiling, so we assert the path
     // stays sound (coherent text preserved) + report the table count, not a hard table floor.
     const buf = readFileSync(PDF_PATH);
-    const chunks = await collect(createUnpdfLoader({ textOnly: false, extractImages: () => Promise.resolve([]) }).load(buf));
+    const chunks = await collect(createUnpdfLoader({ textOnly: false, openPictures: () => Promise.resolve({ isCovered: () => Promise.resolve(false), drawn: () => Promise.resolve(null), each: () => Promise.resolve([]) }) }).load(buf));
     expect(chunks.length).toBeGreaterThan(1);
     expect(chunks.map((c) => c.text).join('\n')).toContain('Uber'); // text still coherent (no scramble)
     const tableCount = chunks.filter((c) => c.meta.contentType === 'table').length;

@@ -229,14 +229,16 @@ governed by `video_mode` instead.
 
 ### Scanned / image-only PDFs (`ocr_gap`)
 
-A PDF with next to no text is a scan, and the service reads its pages with OCR, in English, Portuguese
-and Spanish. It does so in both modes and needs no option.
+A page with next to no text and a picture over most of it is a scan, and the service reads it with
+OCR, in English, Portuguese and Spanish, also when the other pages have text. A PDF with next to no
+text at all has every picture read.
 
-When OCR finds no more text than the PDF already had, or the PDF has more than 50 pages, the document
-gets `metadata.ocr_gap = true`: a part of it could not be read. Only the server sets it, and the log
+When a scanned page gives no text, or comes after the first 50 pictures, the document gets
+`metadata.ocr_gap = true`: a part of it could not be read. Only the server sets it, and the log
 has a line that starts with `[ingest] ocr_gap detected`.
 
-"Next to no text" is fewer than 300 characters per page. `LOOPRAG_OCR_GAP_CHARS_PER_PAGE` changes that.
+"Next to no text" is fewer than 300 characters in the page. For the whole PDF it is the average, and
+`LOOPRAG_OCR_GAP_CHARS_PER_PAGE` changes it.
 
 For long or difficult scans, run an external
 [`docling-serve`](https://github.com/docling-project/docling-serve) and set `LOOPRAG_DOCLING_URL`. It then
