@@ -63,8 +63,9 @@ def questions_in(folder: Path) -> dict[str, dict]:
 
 def stages_of(questions: dict[str, dict], output: Path) -> dict[str, list[tuple[str, bool]]]:
     """For each stage, the question of each answer and whether every expected document was still there."""
-    ranks, answers = lines_of(output / "ranks.jsonl"), lines_of(output / "answers.jsonl")
-    verdicts = lines_of(output / "verdicts.jsonl")
+    # An earlier run may have answered questions that a review took out since.
+    ranks, answers, verdicts = ([one for one in lines_of(output / f"{name}.jsonl") if one["id"] in questions]
+                                for name in ("ranks", "answers", "verdicts"))
     kept: dict[str, list[tuple[str, bool]]] = {}
     for search in SEARCHES:
         for depth in DEPTHS:

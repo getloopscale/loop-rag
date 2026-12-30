@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from looprag_benchmark.stages import CHOOSER, choice_in, difference, report
+from looprag_benchmark.stages import CHOOSER, choice_in, difference, questions_in, report, stages_of
 
 PROMPT = ("Passages:\n[abc1234] (news-0001.md > One > Part)\nfirst text\n\n[abc1235] (finance-V-2008-page_17 > Visa)\n"
           "see [zzz9999] (not a passage)\n\nSEARCH already made: more\nQuestion: which one?")
@@ -114,3 +114,16 @@ def test_a_run_that_only_searched_is_reported_and_compared_by_its_searches(tmp_p
     compared = difference(tmp_path, whole, searches)
     assert "| keyword, first 50 | all | 0.0% | 100.0% | +100.0 |" in compared
     assert "given to the answer" not in compared
+
+
+def test_an_answer_to_a_question_that_a_review_took_out_does_not_count(tmp_path):
+    folder, output = tmp_path / "set", tmp_path / "output"
+    folder.mkdir()
+    output.mkdir()
+    (folder / "questions.json").write_text(json.dumps([{"id": "q0", "group": "tax", "text": "t0", "documents": ["a"]}]))
+    write(output / "answers.jsonl", [{"id": name, "seconds": 1, "passages": [{"document": "a.md"}]}
+                                     for name in ("q0", "q1")])
+    write(output / "verdicts.jsonl", [{"id": "q0", "outcome": "wrong"}, {"id": "q1", "outcome": "correct"}])
+    kept = stages_of(questions_in(folder), output)
+    assert kept["given to the answer"] == [("q0", True)]
+    assert kept["right answers"] == [("q0", False)]

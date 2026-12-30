@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A filter in `POST /v1/retrievals` also reads the metadata that a client sent with the document. It read the fields of the passages only, so a filter such as `{"office": "lisbon"}` found nothing, and `$ne` excluded nothing. A change of the metadata counts in the next search, without indexing the document again. (#522)
+
 ## [0.0.0-rc.109] - 2026-12-30
 
 ### Added

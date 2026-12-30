@@ -1,7 +1,7 @@
 /**
  * SQL filter composer — translates R0.1 `MetadataFilter` Mongo dialect
- * into parameterized PostgreSQL `WHERE` fragments for use with the
- * `chunks.metadata` JSONB column.
+ * into parameterized PostgreSQL `WHERE` fragments over the metadata of a
+ * passage (`FIELDS` below).
  *
  * Per plan r1-4-retrievers v1.1 ADR D2 + T1.2 + EC-2 + EC-5 + EC-9:
  *  - PRE-FILTER strategy: composed `WHERE` is glued inline with
@@ -54,6 +54,12 @@ export const SUPPORTED_OPERATORS = [
   '$not',
 ] as const;
 
+/**
+ * What a filter reads: the fields that the client gave to the document, and those of the passage, which win.
+ * The first are read from the document, so a change of them counts at once, without indexing it again.
+ */
+const FIELDS = '(d.metadata || c.metadata)';
+
 const NUMERIC_OPERATORS = new Set(['$gt', '$gte', '$lt', '$lte']);
 const NUMERIC_SQL_OPS: Record<string, string> = {
   $gt: '>',
@@ -84,7 +90,7 @@ const PROMOTED_COLUMNS = new Set(['content_type', 'media_track']);
  * / F-10 / M-1 by /review r1-4-x-retrievers-hardening.
  *
  * F-4 absorbed: emit fragments hardcode the `c.` alias for the chunks
- * table. Callers MUST alias `chunks AS c` in their SQL composition. If a
+ * table and `d.` for documents. Callers MUST alias both in their SQL composition. If a
  * future consumer requires a different alias, parameterize via
  * `opts.tableAlias` (deferred per ADR D2 R1.4.x.1 path a — YAGNI; current
  * consumer count = 1). */
@@ -212,7 +218,7 @@ function composeNot(raw: unknown, builder: ParamBuilder, depth: number): string 
       }
       const nullKeyPh = builder.bind(key);
       const innerPred = composeField(key, obj[key], builder);
-      return `(c.metadata->>${nullKeyPh}::text IS NULL OR NOT (${innerPred}))`;
+      return `(${FIELDS}->>${nullKeyPh}::text IS NULL OR NOT (${innerPred}))`;
     }
   }
   const inner = composeNode(raw, builder, depth + 1);
@@ -245,7 +251,7 @@ function composeField(
   }
   const keyPh = builder.bind(key);
   const valPh = builder.bind(rawValue);
-  return `c.metadata->>${keyPh}::text = ${valPh}::text`;
+  return `${FIELDS}->>${keyPh}::text = ${valPh}::text`;
 }
 
 function composeOperatorObject(
@@ -279,14 +285,14 @@ function composeOperator(
 
   if (op === '$eq') {
     const vPh = builder.bind(val);
-    return `c.metadata->>${keyPh}::text = ${vPh}::text`;
+    return `${FIELDS}->>${keyPh}::text = ${vPh}::text`;
   }
   if (op === '$ne') {
     // M4 (ADR D2): NULL-safe negation — an absent-key row (extract IS NULL)
     // MUST match `$ne` per Mongo semantics. Bare `<>` would yield NULL → drop
     // the row (the r2r footgun, filters.py:372). Reuse the SAME key placeholder.
     const vPh = builder.bind(val);
-    return negateNullSafe(keyPh, `c.metadata->>${keyPh}::text = ${vPh}::text`);
+    return negateNullSafe(keyPh, `${FIELDS}->>${keyPh}::text = ${vPh}::text`);
   }
   if (NUMERIC_OPERATORS.has(op)) {
     if (typeof val !== 'number') {
@@ -305,7 +311,7 @@ function composeOperator(
     // that filters out missing fields AND non-number jsonb types BEFORE
     // the cast — caught only because we ran against a real corpus with
     // mixed-type metadata per EC-6 seed.
-    return `(jsonb_typeof(c.metadata->${keyPh}::text) = 'number' AND (c.metadata->>${keyPh}::text)::numeric ${sqlOp} ${vPh}::numeric)`;
+    return `(jsonb_typeof(${FIELDS}->${keyPh}::text) = 'number' AND (${FIELDS}->>${keyPh}::text)::numeric ${sqlOp} ${vPh}::numeric)`;
   }
   if (op === '$in' || op === '$nin') {
     if (!Array.isArray(val)) {
@@ -326,7 +332,7 @@ function composeOperator(
       });
     }
     const vPh = builder.bind(val as MetadataValue[]);
-    const inExpr = `c.metadata->>${keyPh}::text = ANY(${vPh}::text[])`;
+    const inExpr = `${FIELDS}->>${keyPh}::text = ANY(${vPh}::text[])`;
     // M4 (ADR D2): `$nin` is a negation → NULL-safe so absent-key rows match.
     return op === '$in' ? inExpr : negateNullSafe(keyPh, inExpr);
   }
@@ -337,7 +343,7 @@ function composeOperator(
       throw new RetrieverError(`${op} expects a string`, null, { received: typeof val });
     }
     const vPh = builder.bind(val);
-    return `jsonb_exists(c.metadata->${keyPh}::text, ${vPh}::text)`;
+    return `jsonb_exists(${FIELDS}->${keyPh}::text, ${vPh}::text)`;
   }
   throw new RetrieverError('unknown value-level operator', null, {
     key,
@@ -400,5 +406,5 @@ function composePromotedOperator(
  * (contract `MetadataValueSchema`), so a JSON-null value is unreachable via the
  * validated path; only the EC-9 schema-bypass path could observe the difference. */
 function negateNullSafe(keyPh: string, predicate: string): string {
-  return `(c.metadata->>${keyPh}::text IS NULL OR NOT (${predicate}))`;
+  return `(${FIELDS}->>${keyPh}::text IS NULL OR NOT (${predicate}))`;
 }
