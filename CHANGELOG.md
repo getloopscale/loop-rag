@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.109] - 2026-12-30
+
 ### Added
 
 - A Google Drive connection can keep the readers of Drive: with `readable_by: "source"`, a person finds a file only when Drive lets them read it, in the search, the answers, the documents and the cache. The person is the one of the `X-LoopScale-User-Email` header, which only a credential with `rag:act-for-user` can send. Without the header, no file of such a connection is found. An access that ends in Drive ends here in the next run, about an hour later, and within a day when Drive cannot be reached. Everybody in the workspace still reads what other connections bring. (#380)
@@ -14,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The packages `looprag`, `looprag-contract` and `looprag-mcp` have the LoopScale Client License from 0.4.0: free to use with a LoopScale service, and no longer MIT. Versions up to 0.3.0 stay under MIT. (#353)
 - An `external_id` that starts with the id of a connection (`conn_…:`) gets a 422. Those are of the files that a connection brings. (#380)
 - The agent that writes wiki pages reads only what the whole workspace can read. (#380)
 
