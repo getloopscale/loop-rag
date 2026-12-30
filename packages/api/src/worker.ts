@@ -48,6 +48,7 @@ import type PgBoss from 'pg-boss';
 
 import { parseBatchSize } from './env-flags.js';
 import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
+import { toDocumentFailure } from './server/ingest/ingest-failure.js';
 import {
   isTerminal,
   nextStage,
@@ -105,23 +106,6 @@ export interface IngestJobPayload {
   readonly data: IngestJobData;
 }
 
-export interface WebhookDeliveryWriter {
-  /**
-   * F-xval-1 fix: persist a webhook_deliveries row per document status
-   * transition. Real HTTP delivery is deferred to R4.1.6; this slice
-   * seeds the table so the downstream slice has data to consume.
-   */
-  recordStatusTransition(args: {
-    doc_id: string;
-    // r4-api-workspace-isolation — the owning workspace, threaded so webhook
-    // emission only reaches same-workspace endpoints.
-    workspace_id: string;
-    from: string;
-    to: string;
-    at: Date;
-  }): Promise<void>;
-}
-
 // F-wire-5 absorbed: parameter type for createIngestJobHandler — consumed
 // only in this file. The exported factory IS the public contract; this
 // shape descriptor doesn't need a separate import surface.
@@ -136,12 +120,6 @@ interface IngestJobDeps {
    */
   readonly executeStage: ExecuteStageFn;
   readonly logger: DrainLogger;
-  /**
-   * F-xval-1 fix: writes webhook_deliveries rows on each status
-   * transition (pending→processing, processing→ready, processing→failed,
-   * etc.). Optional — when undefined, the worker just doesn't emit.
-   */
-  readonly webhookWriter?: WebhookDeliveryWriter;
   /**
    * M9 caching layer — when present, the worker bumps the document's
    * collection `cache_epoch` on ingest COMPLETION (the authoritative
@@ -286,15 +264,6 @@ export function createIngestJobHandler(
         // stamp closes the enqueue-window and makes the fence below reliable.
         // Only the job id is written: `initial` may already be older than the row (#342).
         await deps.docsRepo.update(workspaceId, docId, { status: 'processing', job_id: job.id });
-        if (deps.webhookWriter !== undefined) {
-          await deps.webhookWriter.recordStatusTransition({
-            doc_id: docId,
-            workspace_id: workspaceId,
-            from: 'pending',
-            to: 'processing',
-            at: new Date(),
-          });
-        }
       }
 
       let ctx: PipelineCtx = {};
@@ -359,15 +328,6 @@ export function createIngestJobHandler(
         { status: 'processing', jobId: job.id },
       );
       if (finalOutcome.outcome !== 'updated') return; // superseded / deleted — the fresh job owns it
-      if (deps.webhookWriter !== undefined) {
-        await deps.webhookWriter.recordStatusTransition({
-          doc_id: docId,
-            workspace_id: workspaceId,
-          from: 'processing',
-          to: 'ready',
-          at: new Date(),
-        });
-      }
 
       // Issue #86 — emit per-tier ingest metering at the authoritative completion
       // point (one row per successfully-ingested document). Fail-soft: a metering
@@ -427,16 +387,7 @@ export function createIngestJobHandler(
           deps.logger.info({ err: String(err), docId, retry: job.data.retry ?? 0 }, 'ingest failed for now; trying again later');
           return;
         }
-        if (owned) await deps.docsRepo.update(workspaceId, docId, { status: 'failed' });
-        if (owned && deps.webhookWriter !== undefined) {
-          await deps.webhookWriter.recordStatusTransition({
-            doc_id: docId,
-            workspace_id: workspaceId,
-            from: 'processing',
-            to: 'failed',
-            at: new Date(),
-          });
-        }
+        if (owned) await deps.docsRepo.update(workspaceId, docId, { status: 'failed', failure: toDocumentFailure(err) });
       } catch (transitionErr) {
         deps.logger.error(
           { err: transitionErr, docId },

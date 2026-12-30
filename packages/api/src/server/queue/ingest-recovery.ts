@@ -3,6 +3,7 @@
  * the queue refused the job after the document was saved. It spans every workspace, so only the
  * worker runs it, as the purge of the trash.
  */
+import type { DocumentFailure } from 'looprag-contract/document';
 import { classifyExternalFailure } from 'looprag-core/resilience';
 import type { Pool, PoolClient } from 'pg';
 import type PgBoss from 'pg-boss';
@@ -61,6 +62,11 @@ export async function holdIngestLease(
   return { stop: () => clearInterval(timer) };
 }
 
+const WORKER_STOPPED: DocumentFailure = {
+  code: 'worker_stopped',
+  message: `The worker stopped ${String(MAX_RECOVERIES + 1)} times while it indexed this document. It may be too large.`,
+};
+
 type IngestQueue = Pick<PgBoss, 'send' | 'getDb'>;
 
 /** Sends a new job for a document whose row the transaction holds, and makes that job its owner. */
@@ -74,7 +80,7 @@ async function sendAgain(
   const db: TransactionSql = { executeSql: (text, values) => client.query<Record<string, unknown>>(text, values) };
   const jobId = await sendIngestJob(queue, workspaceId, documentId, { ...options, db });
   await client.query(
-    `UPDATE documents SET status = 'pending', updated_at = now(), ingest_job_id = $3,
+    `UPDATE documents SET status = 'pending', failure = NULL, updated_at = now(), ingest_job_id = $3,
             metadata = CASE WHEN metadata ? 'raw_content' THEN jsonb_set(metadata, '{job_id}', to_jsonb($3::text)) ELSE metadata - 'job_id' END
       WHERE workspace_id = $1 AND id = $2`,
     [workspaceId, documentId, jobId],
@@ -172,9 +178,9 @@ export function recoverStuckDocuments(
       const { recovery = 0, lane = 'import' } = job ?? {};
       if (recovery >= MAX_RECOVERIES) {
         await client.query(
-          `UPDATE documents SET status = 'failed', updated_at = now(), errors = array_append(errors, $3)
+          `UPDATE documents SET status = 'failed', updated_at = now(), failure = $3
             WHERE workspace_id = $1 AND id = $2`,
-          [workspaceId, id, `the worker stopped ${String(MAX_RECOVERIES + 1)} times while it indexed this document`],
+          [workspaceId, id, JSON.stringify(WORKER_STOPPED)],
         );
         result.failed.push(id);
         continue;

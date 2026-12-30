@@ -5,7 +5,7 @@
  *
  * Consumed by:
  * - Collections handlers (T5.1): emit `collection.*` after resource mutation
- * - WebhookDeliveryWriter extension (T3.2): emit `document.*` from worker
+ * - The re-ingest of a document: emit `document.version_created`. A trigger writes its other events
  *
  * Per ADR D3 (polling-based emission): writes `webhook_deliveries` row
  * and enqueues a `loopscale_webhook_delivery` pg-boss job per active endpoint.

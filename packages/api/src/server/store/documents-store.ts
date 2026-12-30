@@ -12,12 +12,14 @@
  * @see schema collections.id → documents.collection_id FK cascade (R0.2)
  * @see T1.2 (sha256_hash + idempotency_key columns + partial unique idxs)
  */
+import type { DocumentFailure } from 'looprag-contract/document';
 import { createId } from '@paralleldrive/cuid2';
 
 import { assertTransition } from '../ingest/ingest-state-machine.js';
 import type { DocumentStatus } from '../ingest/ingest-state-machine.js';
 
 import { replaceCallerMetadata, withoutText } from './document-metadata.js';
+import { encodeListCursor, type ListCursor } from './list-cursor.js';
 import {
   continuesEdit,
   type Author,
@@ -50,6 +52,8 @@ export interface Document {
   /** Monotonic revision counter; 1 on create, +1 each time the content is replaced. */
   readonly version: number;
   readonly metadata: Readonly<Record<string, unknown>>;
+  /** Why it failed. Null in any other status, and for one that failed before the reason was kept. */
+  readonly failure?: DocumentFailure | null;
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -80,6 +84,8 @@ export interface CreateDocumentInput {
 export interface UpdateDocumentInput {
   readonly name?: string;
   readonly status?: DocumentStatus;
+  /** Given with the status `failed`. Any other status clears it. */
+  readonly failure?: DocumentFailure;
   readonly source_uri?: string | null;
   /** Replaces the whole object, server state included. For the ingest paths. */
   readonly metadata?: Record<string, unknown>;
@@ -129,12 +135,6 @@ export interface ListDocumentsOptions {
   readonly collection_id?: string;
 }
 
-/** Where a page of a list starts: right after this document, in order of creation. */
-export interface DocumentCursor {
-  /** ISO time as the store keeps it. PostgreSQL has microseconds, which a Date would lose. */
-  readonly created_at: string;
-  readonly id: string;
-}
 
 export interface DocumentPageOptions extends ListDocumentsOptions {
   readonly source_type?: Document['source_type'];
@@ -142,7 +142,7 @@ export interface DocumentPageOptions extends ListDocumentsOptions {
   readonly limit: number;
   /** Ignored when `after` is given. */
   readonly offset?: number;
-  readonly after?: DocumentCursor;
+  readonly after?: ListCursor;
 }
 
 export interface DocumentPage {
@@ -150,26 +150,6 @@ export interface DocumentPage {
   readonly items: Document[];
   /** Null when there is nothing after this page. */
   readonly next_cursor: string | null;
-}
-
-const CURSOR_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/;
-
-export function encodeDocumentCursor(cursor: DocumentCursor): string {
-  return Buffer.from(JSON.stringify([cursor.created_at, cursor.id])).toString('base64url');
-}
-
-/** Undefined when the text is not a cursor this server made. */
-export function decodeDocumentCursor(encoded: string): DocumentCursor | undefined {
-  try {
-    const value: unknown = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
-    if (!Array.isArray(value) || value.length !== 2) return undefined;
-    const [createdAt, id] = value as unknown[];
-    if (typeof createdAt !== 'string' || typeof id !== 'string') return undefined;
-    if (!CURSOR_TIME.test(createdAt) || Number.isNaN(Date.parse(createdAt))) return undefined;
-    return { created_at: createdAt, id };
-  } catch {
-    return undefined;
-  }
 }
 
 /** A page out of `rows`, which hold one row more than the page when something follows it. */
@@ -183,7 +163,7 @@ export function toDocumentPage(
     items: page.map(({ document }) => ({ ...document, metadata: withoutText(document.metadata) })),
     next_cursor:
       rows.length > limit && last !== undefined
-        ? encodeDocumentCursor({ created_at: last.created_at, id: last.document.id })
+        ? encodeListCursor({ created_at: last.created_at, id: last.document.id })
         : null,
   };
 }
@@ -342,6 +322,7 @@ function applyUpdate(existing: Document, input: UpdateDocumentInput): Document {
     ...existing,
     name: input.name ?? existing.name,
     status: input.status ?? existing.status,
+    failure: nextFailure(existing, input),
     source_uri: input.source_uri === undefined ? existing.source_uri : input.source_uri,
     metadata: nextMetadata(existing.metadata, input),
     version: input.bump_version === true ? existing.version + 1 : existing.version,
@@ -584,4 +565,10 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
       return Promise.resolve(versions.get(documentId)?.find((v) => v.version === version));
     },
   };
+}
+
+/** The reason a document has after a write: only a write of the status changes it. */
+export function nextFailure(existing: Document, input: UpdateDocumentInput): DocumentFailure | null {
+  if (input.status === undefined) return existing.failure ?? null;
+  return input.status === 'failed' ? (input.failure ?? null) : null;
 }

@@ -28,8 +28,12 @@ export interface WebhookBackgroundDeps {
   readonly logger: Pick<Console, 'warn' | 'info' | 'error'>;
 }
 
-const DEFAULT_RECONCILE_MS = 30_000;
-const DEFAULT_ORPHAN_AGE_MS = 60_000;
+/**
+ * The events of a document only leave through the reconciler, so this is how long they wait (#350).
+ * An event that is also being sent is not sent twice: both use the delivery as the key of the job.
+ */
+const DEFAULT_RECONCILE_MS = 5_000;
+const DEFAULT_ORPHAN_AGE_MS = 5_000;
 
 /**
  * Registers the `webhook_delivery` consumer and starts the reconciler. The returned handle
