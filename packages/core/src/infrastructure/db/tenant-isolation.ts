@@ -8,6 +8,7 @@
  * @see migrations/0027_rls_fail_closed.sql — the policies these satisfy
  */
 export {
+  EVERY_READER,
   withWorkspaceScope,
   withCrossWorkspaceScope,
   currentScope,

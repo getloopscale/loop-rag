@@ -47,6 +47,7 @@ import { type Cache, retrievalCacheKey } from 'looprag-core/caches';
 import type { Reranker } from 'looprag-core/rerankers';
 import { z } from 'zod';
 
+import { requestReaders } from '../auth/request-author.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { RERANKER_NOT_CONFIGURED } from '../providers/reranker-selection.js';
 import type { DispatchingRetriever } from '../providers/retriever-selection.js';
@@ -54,6 +55,7 @@ import { jsonErr } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
+import type { ReaderTag } from '../store/document-readers.js';
 
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
 
@@ -93,6 +95,8 @@ type RetrievalRequest = z.infer<typeof RetrievalRequestSchema>;
 
 export interface RetrievalsRoutesDeps {
   readonly collectionsRepo: CollectionsRepository;
+  /** Keeps the cached results of one reader from another (#380). */
+  readonly readerTag?: ReaderTag | undefined;
   /**
    * The strategy-dispatching retriever. Typed as `DispatchingRetriever` (ROADMAP-v7 M5)
    * so the handler can pass the per-request fallback observer as the 2nd `retrieve`
@@ -192,6 +196,8 @@ export function registerRetrievalsRoutes(
       });
     }
 
+    const tag = async (): Promise<string> =>
+      (await deps.readerTag?.(getPrincipal(c).workspaceId, [req.collection_id], requestReaders(c))) ?? '';
     try {
       // M9 exact retrieval cache: key includes the collection epoch (D2). The
       // trace_id is per-request, so we cache only the `ScoredChunk[]` results
@@ -200,7 +206,7 @@ export function registerRetrievalsRoutes(
         deps.cache !== undefined
           ? retrievalCacheKey({
               workspaceId: getPrincipal(c).workspaceId,
-              collectionId: req.collection_id,
+              collectionId: req.collection_id + (await tag()),
               epoch: collection.cache_epoch,
               query: req.query,
               top_k: req.top_k,

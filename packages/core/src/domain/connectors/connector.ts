@@ -41,6 +41,14 @@ export interface SourceContent {
   readonly page_starts?: readonly (readonly [offset: number, page: number | null])[];
 }
 
+/** Who can read an item at its source, in the names that `document_readers` has. */
+export interface ItemReaders {
+  /** `user:ana@example.com`, `domain:example.com` or `anyone`, in lower case. Empty is nobody. */
+  readonly readers: readonly string[];
+  /** The list may miss somebody: it was shared with a group, or the source does not show who reads it. */
+  readonly unknown?: 'groups' | 'not_shown';
+}
+
 /** The result of a discover pass — the sources plus the next incremental cursor. */
 export interface DiscoverResult {
   readonly sources: AsyncIterable<SourceRef>;
@@ -64,6 +72,8 @@ export interface Connector {
   readonly reportsRemovals?: boolean;
   discover(cursor?: string): Promise<DiscoverResult>;
   fetch(ref: SourceRef): Promise<SourceContent>;
+  /** Who can read each item now, by external id. Without it, a connection cannot be `readable_by` = `source`. */
+  listReaders?(): Promise<ReadonlyMap<string, ItemReaders>>;
 }
 
 /** OAuth authorize parameters for a provider (declarative, Nango providers.yaml analogue). */

@@ -38,6 +38,7 @@ function makeRow(overrides: Partial<DocumentRow> = {}): DocumentRow {
     verified_by: null,
     verified_at: null,
     verified_until: null,
+    source_connection_id: null,
     deleted_at: null,
     ingest_job_id: null,
     ingest_lease_until: null,

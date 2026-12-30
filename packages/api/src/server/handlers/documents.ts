@@ -36,6 +36,7 @@ import {
   prependLogEntry,
   buildBundleEntries,
 } from 'looprag-core/pipeline';
+import { withWorkspaceScope } from 'looprag-core/tenant-isolation';
 import { create as tarCreate } from 'tar';
 import { z } from 'zod';
 
@@ -288,7 +289,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (deps.collectionsRepo !== undefined && (await deps.collectionsRepo.get(ws, body.collection_id)) === undefined) {
       return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
     }
-    const allDocs = await deps.repository.list(ws, { collection_id: body.collection_id });
+    // For nobody in particular: everybody reads the pages, so what only some may read stays out of them (#380).
+    const inCollection = { collection_id: body.collection_id };
+    const allDocs = await withWorkspaceScope(ws, () => deps.repository.list(ws, inCollection));
     // Idempotency + no feedback loop: EXCLUDE the agent's own auto-drafted pages from the
     // source, so a re-run reads the SAME source text -> same drafts -> same idempotency keys -> no dupes.
     const docs = allDocs.filter((d) => {

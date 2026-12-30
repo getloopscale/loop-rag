@@ -25,6 +25,7 @@ export async function keepQuestion(
       id: answer.id,
       // The words of a follow-up say nothing alone.
       question: answer.searched_question ?? asked,
+      asked,
       askedBy: askedBy(c),
       collectionIds,
       outcome: answer.outcome,

@@ -25,6 +25,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export interface WorkspaceScope {
   /** The workspace every statement in this scope is confined to. */
   readonly workspaceId: string;
+  /**
+   * The names the person of the request goes by at a source, as `document_readers` writes them (#380).
+   * With none, no restricted document is within reach.
+   */
+  readonly readers: readonly string[];
 }
 
 /**
@@ -37,6 +42,12 @@ export interface CrossWorkspaceScope {
   /** Why this work legitimately spans tenants. Surfaces in errors and traces. */
   readonly reason: string;
 }
+
+/**
+ * For what is done to a whole collection, whoever asks: its restricted documents too. A name from a source
+ * always has a prefix, so nobody can go by this one. Never for a read whose result goes to a person.
+ */
+export const EVERY_READER: readonly string[] = ['*'];
 
 type Scope = WorkspaceScope | CrossWorkspaceScope;
 
@@ -54,7 +65,11 @@ export function isCrossWorkspace(scope: Scope): scope is CrossWorkspaceScope {
  * pass the principal's workspace — never a value from the body or the path,
  * which the caller controls.
  */
-export function withWorkspaceScope<T>(workspaceId: string, fn: () => Promise<T>): Promise<T> {
+export function withWorkspaceScope<T>(
+  workspaceId: string,
+  fn: () => Promise<T>,
+  readers: readonly string[] = [],
+): Promise<T> {
   const trimmed = workspaceId?.trim();
   if (!trimmed) {
     // An empty workspace would satisfy no policy and read nothing, turning a
@@ -64,7 +79,7 @@ export function withWorkspaceScope<T>(workspaceId: string, fn: () => Promise<T>)
         'resolve the principal before opening the scope.',
     );
   }
-  return STORE.run({ workspaceId: trimmed }, fn);
+  return STORE.run({ workspaceId: trimmed, readers }, fn);
 }
 
 /**
@@ -133,6 +148,11 @@ export class WorkspaceScopeError extends Error {
  * anything reads across tenants, and neither is the default.
  */
 export function requireScopeValue(operation: string): string {
+  return requireScope(operation).workspaceId;
+}
+
+/** The whole scope, under the same conditions as `requireScopeValue`. */
+export function requireScope(operation: string): WorkspaceScope {
   const scope = currentScope();
   if (!scope) {
     throw new WorkspaceScopeError(
@@ -150,5 +170,5 @@ export function requireScopeValue(operation: string): string {
         'Iterate with withWorkspaceScope(id, fn) instead.',
     );
   }
-  return scope.workspaceId;
+  return scope;
 }

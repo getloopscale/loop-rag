@@ -107,6 +107,7 @@ import type { CollectionsRepository } from './store/collections-store.js';
 import { createInMemoryCollectionsRepository } from './store/collections-store.js';
 import { createAskedQuestions } from './store/asked-questions.js';
 import { createInMemoryConnectionItems, createPostgresConnectionItems } from './store/connection-items.js';
+import { createReaderTag, listItemAccess } from './store/document-readers.js';
 import { createPostgresConnectionsRepository } from './store/connections-store-pg.js';
 import {
   createInMemoryConnectionsRepository,
@@ -659,7 +660,9 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   registerConnectionsRoutes(app, {
     connectionsRepo,
     itemsOf: (workspaceId) => (pool === undefined ? itemsInMemory : createPostgresConnectionItems(pool, workspaceId)),
+    ...(pool === undefined ? {} : { itemAccess: (workspaceId, id, page) => listItemAccess(pool, workspaceId, id, page) }),
   });
+  const readerTag = pool === undefined ? undefined : createReaderTag(pool);
   // r4-api-workspace-members P3+P4: workspace management (role-gated to admin+).
   // api-keys minting consults membersRepo to validate the target member (F-auth-3).
   registerApiKeysRoutes(app, apiKeysRepo, membersRepo);
@@ -815,6 +818,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     // r4-api-reranking: reranker threaded so the handler can rerank post-retrieve.
     registerRetrievalsRoutes(app, {
       collectionsRepo,
+      readerTag,
       retriever,
       ...(reranker !== undefined ? { reranker } : {}),
       analyticsSink,
@@ -828,6 +832,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   if (pipeline !== undefined) {
     registerAnswersRoutes(app, {
       collectionsRepo,
+      readerTag,
       pipeline,
       canRerank: reranker !== undefined,
       analyticsSink,
@@ -845,6 +850,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     // r4-api-answers-streaming: SSE sibling of /v1/answers (same pipeline dep).
     registerAnswersStreamRoute(app, {
       collectionsRepo,
+      readerTag,
       pipeline,
       canRerank: reranker !== undefined,
       analyticsSink,

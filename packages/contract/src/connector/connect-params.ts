@@ -37,7 +37,13 @@ const collectionId = z.string().min(1);
  */
 export const ConnectParamsSchema = z.discriminatedUnion('provider', [
   // OAuth2-refresh providers: a long-lived refresh_token (the first sync refreshes it).
-  z.object({ provider: z.literal('google-drive'), collection_id: collectionId, refresh_token: z.string().min(1) }),
+  z.object({
+    provider: z.literal('google-drive'),
+    collection_id: collectionId,
+    refresh_token: z.string().min(1),
+    /** `source`: only who can read a file in Drive finds it. `workspace`, the default: everybody does. */
+    readable_by: z.enum(['workspace', 'source']).optional(),
+  }),
   z.object({ provider: z.literal('dropbox'), collection_id: collectionId, refresh_token: z.string().min(1) }),
   z.object({ provider: z.literal('gmail'), collection_id: collectionId, refresh_token: z.string().min(1) }),
   z.object({ provider: z.literal('box'), collection_id: collectionId, refresh_token: z.string().min(1) }),

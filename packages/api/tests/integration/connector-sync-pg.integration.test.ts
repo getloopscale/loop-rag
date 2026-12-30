@@ -202,7 +202,7 @@ describeIntegration('the runs of a connection', () => {
     expect(next).not.toBeNull();
     // The dead run comes back, and can no longer write.
     expect(await connectionsRepo.renewSync(WORKSPACE, id, dead)).toBe(false);
-    await connectionsRepo.finishSync(WORKSPACE, id, dead, { status: 'error', failure: null, item_count: 9, failed_item_count: 9 });
+    await connectionsRepo.finishSync(WORKSPACE, id, dead, { status: 'error', failure: null, item_count: 9, failed_item_count: 9, unknown_reader_count: 0 });
     expect(await connectionsRepo.get(WORKSPACE, id)).toMatchObject({ status: 'syncing', sync_run_id: next, item_count: 0 });
   });
 

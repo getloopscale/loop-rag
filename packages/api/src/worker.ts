@@ -248,8 +248,7 @@ export function createIngestJobHandler(
     // per-tier metering event emitted on `ready` completion).
     const startedAt = Date.now();
 
-    // T3.2 — per-job AbortController + background status poll (extracted for CC).
-    const { controller, pollTimer } = createStatusPoll(workspaceId, docId, job.id, deps);
+    let poll: ReturnType<typeof createStatusPoll> | undefined;
     let lease: { readonly stop: () => void } | undefined;
 
     try {
@@ -267,6 +266,9 @@ export function createIngestJobHandler(
         // Only the job id is written: `initial` may already be older than the row (#342).
         await deps.docsRepo.update(workspaceId, docId, { status: 'processing', job_id: job.id });
       }
+      // T3.2 — per-job AbortController + background status poll (extracted for CC). Only from here on:
+      // before, the document is still `pending`, which the poll takes for a newer job.
+      poll = createStatusPoll(workspaceId, docId, job.id, deps);
 
       let ctx: PipelineCtx = {};
 
@@ -283,7 +285,7 @@ export function createIngestJobHandler(
         // from previous iteration; returns updated ctx. Signal threaded
         // through for AbortSignal-aware stages (embedding).
         const result = await deps.executeStage(stage, doc, ctx, {
-          signal: controller.signal,
+          signal: poll.controller.signal,
         });
         ctx = result.ctx;
 
@@ -356,7 +358,7 @@ export function createIngestJobHandler(
       // writes below for a pg-pool connection slot. The duplicate
       // clearInterval is idempotent (Node ignores already-cleared
       // handles).
-      clearInterval(pollTimer);
+      clearInterval(poll?.pollTimer);
       // F-inf-2 absorbed (review BLOCKER): on stage error, transition
       // doc to 'failed' so the processing→failed state-machine lane is
       // reachable AND POST /retry has a non-dead path to consume. The
@@ -402,7 +404,7 @@ export function createIngestJobHandler(
       // return / mid-stage return / thrown). Idempotent — already
       // cleared at the top of `catch` for the throw path; safe to
       // re-clear here.
-      clearInterval(pollTimer);
+      clearInterval(poll?.pollTimer);
       lease?.stop();
     }
   };
@@ -1009,7 +1011,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { createZendeskClient }, { createZendeskConnector, parseZendeskConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresConnectionItems }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { createZendeskClient }, { createZendeskConnector, parseZendeskConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresConnectionItems }, { createPostgresDocumentReaders }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -1049,6 +1051,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/connection-items.js'),
+        import('./server/store/document-readers.js'),
         import('./server/store/webhook-endpoints-store-pg.js'),
         import('./server/webhooks/webhook-enqueuer.js'),
         import('@paralleldrive/cuid2'),
@@ -1174,7 +1177,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     connectorSync = (payload): Promise<void> =>
       syncConnection(
         {
-          connectionsRepo, items: createPostgresConnectionItems(pool, payload.workspace_id), documentsRepo: docsRepo, queue, vault,
+          connectionsRepo, items: createPostgresConnectionItems(pool, payload.workspace_id),
+          documentReaders: createPostgresDocumentReaders(pool, payload.workspace_id), documentsRepo: docsRepo, queue, vault,
           tokenService: tokenServiceFor, emitVersionCreated, connectorFactory,
         },
         payload.workspace_id,

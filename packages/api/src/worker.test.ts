@@ -526,6 +526,34 @@ describe('createIngestJobHandler', () => {
     }
   });
 
+  it('does not cancel itself when the database takes long to mark the document as processing', async () => {
+    vi.useFakeTimers();
+    try {
+      const { docsRepo, checkpointsRepo } = makeRepos();
+      let status: Document['status'] = 'pending';
+      vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(makeDoc({ status })));
+      vi.mocked(docsRepo.update).mockImplementation(async (_ws, _id, input) => {
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        if (input.status !== undefined) status = input.status;
+        return makeDoc({ status });
+      });
+      const cancelled: boolean[] = [];
+      const handler = createIngestJobHandler({
+        docsRepo, checkpointsRepo, logger: makeLogger(),
+        executeStage: (stage, _doc, _ctx, opts) => {
+          cancelled.push(opts?.signal?.aborted === true);
+          return Promise.resolve({ outputRef: stage, ctx: {} });
+        },
+      });
+      const done = handler({ id: 'job', data: { doc_id: 'doc_abc', workspace_id: 'default' } });
+      await vi.advanceTimersByTimeAsync(3_000);
+      await done;
+      expect(cancelled).toEqual([false, false, false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('T3.2 / EC-2 — handler aborts when poll observes get(docId) === undefined (row DELETE-d race)', async () => {
     vi.useFakeTimers();
     try {

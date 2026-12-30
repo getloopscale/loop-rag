@@ -3,12 +3,15 @@
  * connect stores an encrypted credential scoped to the workspace (no token in
  * the response); both routes are rag:write; sync enqueues CONNECTOR_SYNC.
  */
+import { randomBytes } from 'node:crypto';
+
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
 import type { AuthVerifier, Principal } from '../../src/server/auth/auth-verifier.js';
+import { createCredentialVault, CredentialDecryptError } from '../../src/server/connectors/credential-vault.js';
 import { CONNECTOR_SYNC_SEND_OPTIONS } from '../../src/server/queue/queue.js';
 import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
 import { createInMemoryConnectionsRepository } from '../../src/server/store/connections-store.js';
@@ -27,6 +30,40 @@ async function connect(app: ReturnType<typeof createApp>, body: unknown): Promis
 }
 
 describe('connectors routes (M12 T4.3)', () => {
+  it('writes a credential that a server from before the readers of the source cannot open', async () => {
+    const connectorVaultKey = randomBytes(32).toString('hex');
+    const vault = createCredentialVault(connectorVaultKey);
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const connectionsRepository = createInMemoryConnectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository, connectorVaultKey });
+    const made = (await (await connect(app, { collection_id: col.id, refresh_token: 'r', readable_by: 'source' })).json()) as { id: string };
+    const stored = (await connectionsRepository.get('default', made.id))!;
+    const blob = { ciphertext: stored.encrypted_credentials, iv: stored.credentials_iv, tag: stored.credentials_tag };
+    // It would open it like this, and bring every file for the whole workspace.
+    expect(() => vault.decrypt(blob)).toThrow(CredentialDecryptError);
+    expect(vault.decrypt(blob, 'readable_by=source')).toContain('refreshToken');
+  });
+
+  it('keeps the readers of the source only where it can, and refuses it anywhere else', async () => {
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    const app = createApp({ queue: makeFakeQueue(), connectionsRepository: createInMemoryConnectionsRepository(), collectionsRepository });
+    const body = { collection_id: col.id, refresh_token: 'r' };
+    expect(await (await connect(app, body)).json()).toMatchObject({ readable_by: 'workspace', readers_confirmed_at: null, unknown_reader_count: 0 });
+    expect(await (await connect(app, { ...body, readable_by: 'source' })).json()).toMatchObject({ readable_by: 'source' });
+    expect((await connect(app, { ...body, readable_by: 'me' })).status).toBe(422);
+    for (const provider of ['dropbox', 'notion', 'slack']) {
+      const refused = await app.request(`/v1/connectors/${provider}/connect`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...body, bot_token: 'xoxb-1', readable_by: 'source' }),
+      });
+      expect(refused.status, provider).toBe(422);
+      expect(await refused.json(), provider).toMatchObject({ error: 'invalid_readable_by' });
+    }
+  });
+
   it('connect stores an encrypted credential scoped to the workspace; response has no token', async () => {
     const connectionsRepository = createInMemoryConnectionsRepository();
     const collectionsRepository = createInMemoryCollectionsRepository();

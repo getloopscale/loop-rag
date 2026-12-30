@@ -4,10 +4,12 @@
  * after `TRASH_DAYS`.
  *
  * The documents of a collection carry the exact time of its deletion. That tells them from the pages
- * deleted before it, which stay in the trash when the collection comes back.
+ * deleted before it, which stay in the trash when the collection comes back. They go and come back together,
+ * also those that the person who asks cannot read (#380).
  */
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { EVERY_READER, withWorkspaceScope } from 'looprag-core/tenant-isolation';
 import type { Pool } from 'pg';
 
 import { _synthesizeName } from './collections-store-pg.js';
@@ -88,7 +90,7 @@ export function createPostgresTrashRepository(pool: Pool, limits: Limits = limit
     },
 
     async deleteCollection(workspaceId, id) {
-      return db.transaction(async (tx) => {
+      const deleteAll = () => db.transaction(async (tx) => {
         // First, because a document being created holds a lock on it until it is in.
         const { rowCount } = await tx.execute(sql`
           UPDATE collections SET deleted_at = now(), cache_epoch = cache_epoch + 1
@@ -99,6 +101,7 @@ export function createPostgresTrashRepository(pool: Pool, limits: Limits = limit
            WHERE workspace_id = ${workspaceId} AND collection_id = ${id} AND deleted_at IS NULL`);
         return true;
       });
+      return withWorkspaceScope(workspaceId, deleteAll, EVERY_READER);
     },
 
     async list(workspaceId, { limit, offset }) {
@@ -165,14 +168,17 @@ export function createPostgresTrashRepository(pool: Pool, limits: Limits = limit
         return { outcome: 'restored', item: toItem(deleted), unindexed: unindexed(rows) };
       };
       // What comes back counts again, so it needs a free place.
-      const client = await pool.connect();
-      try {
-        return await drizzle(client).transaction((tx) =>
-          withinLimits((text, values) => client.query<Record<string, unknown>>(text, values), workspaceId, limits, () => restore(tx)),
-        );
-      } finally {
-        client.release();
-      }
+      const restoreAll = async (): Promise<RestoreOutcome> => {
+        const client = await pool.connect();
+        try {
+          return await drizzle(client).transaction((tx) =>
+            withinLimits((text, values) => client.query<Record<string, unknown>>(text, values), workspaceId, limits, () => restore(tx)),
+          );
+        } finally {
+          client.release();
+        }
+      };
+      return withWorkspaceScope(workspaceId, restoreAll, EVERY_READER);
     },
 
     async remove(workspaceId, id) {

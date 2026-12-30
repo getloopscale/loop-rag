@@ -77,6 +77,37 @@ describe('a Google Drive connection', () => {
     await expect(connector().fetch({ externalId: 'v', name: 'v.mp4', mimeType: 'video/mp4' })).rejects.toThrow(new SourceUnavailableError('v'));
   });
 
+  it('tells who reads each file, and when it cannot know', async () => {
+    const user = (emailAddress: string, more: object = {}) => ({ type: 'user', emailAddress, ...more });
+    const files = [
+      doc('shared', { permissions: [user('Ana@Example.com'), user('Ben@example.com', { expirationTime: '2999-01-01T00:00:00Z' })] }),
+      doc('over', { permissions: [user('old@example.com', { expirationTime: '2020-01-01T00:00:00Z' }), user('gone@example.com', { deleted: true }), user('part@example.com', { view: 'published' })] }),
+      doc('group', { permissions: [{ type: 'group', emailAddress: 'team@example.com' }, user('ana@example.com')] }),
+      doc('company', { permissions: [{ type: 'domain', domain: 'Example.com', allowFileDiscovery: true }] }),
+      doc('public', { permissions: [{ type: 'anyone', allowFileDiscovery: true }] }),
+      doc('link', { permissions: [{ type: 'anyone', allowFileDiscovery: false }, { type: 'domain', domain: 'example.com' }] }),
+      doc('not-shown'),
+      doc('trash', { trashed: true, permissions: [user('ana@example.com')] }),
+    ];
+    answer = (url) => ({ body: url.pathname.endsWith('/about') ? { user: { emailAddress: 'Me@example.com' } } : { files } });
+    const me = 'user:me@example.com';
+    expect(Object.fromEntries(await connector().listReaders!())).toEqual({
+      shared: { readers: ['user:ana@example.com', 'user:ben@example.com', me] },
+      over: { readers: [me] },
+      group: { readers: ['user:ana@example.com', me], unknown: 'groups' },
+      company: { readers: ['domain:example.com', me] },
+      public: { readers: ['anyone', me] },
+      link: { readers: [me] },
+      'not-shown': { readers: [me], unknown: 'not_shown' },
+    });
+    expect(asked.find((url) => url.pathname.endsWith('/files'))!.searchParams.get('fields')).toContain('permissions(type,emailAddress');
+  });
+
+  it('gives no readers when Drive does not say whose connection it is', async () => {
+    answer = (url) => ({ body: url.pathname.endsWith('/about') ? {} : { files: [doc('a')] } });
+    await expect(connector().listReaders!()).rejects.toThrow();
+  });
+
   it('reads the text of a PDF, and where its pages start', async () => {
     answer = () => ({ body: makePdf([proseLines('travel'), proseLines('refund')]) });
     const { text, page_starts: pages } = await connector().fetch({ externalId: 'p', name: 'p.pdf', mimeType: 'application/pdf' });

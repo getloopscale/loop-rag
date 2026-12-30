@@ -14,6 +14,7 @@ export type FailedItem = StoredItem & FailedConnectionItem & { readonly seenAt: 
 export interface ItemCounts {
   readonly item_count: number;
   readonly failed_item_count: number;
+  readonly unknown_reader_count: number;
 }
 
 export interface ConnectionItems {
@@ -82,6 +83,7 @@ export function createPostgresConnectionItems(pool: Pool, workspaceId: string): 
       const { rows } = await pool.query(
         `SELECT 1 FROM connection_items item JOIN connections other ON other.id = item.connection_id
           WHERE item.workspace_id = $1 AND item.external_id = $3 AND item.connection_id <> $2
+            AND other.readable_by = 'workspace'
             AND other.collection_id = (SELECT collection_id FROM connections WHERE id = $2) LIMIT 1`,
         [workspaceId, connectionId, externalId],
       );
@@ -110,11 +112,12 @@ export function createPostgresConnectionItems(pool: Pool, workspaceId: string): 
 
     async count(connectionId) {
       const { rows } = await pool.query<ItemCounts>(
-        `SELECT count(*)::int AS item_count, count(failure)::int AS failed_item_count
+        `SELECT count(*)::int AS item_count, count(failure)::int AS failed_item_count,
+                (SELECT count(unknown)::int FROM document_readers WHERE workspace_id = $1 AND connection_id = $2) AS unknown_reader_count
            FROM connection_items WHERE workspace_id = $1 AND connection_id = $2`,
         [workspaceId, connectionId],
       );
-      return rows[0] ?? { item_count: 0, failed_item_count: 0 };
+      return rows[0] ?? { item_count: 0, failed_item_count: 0, unknown_reader_count: 0 };
     },
   };
 }
@@ -170,6 +173,7 @@ export function createInMemoryConnectionItems(): ConnectionItems {
       return Promise.resolve({
         item_count: entries.length,
         failed_item_count: entries.filter((entry) => entry.failure !== null).length,
+        unknown_reader_count: 0,
       });
     },
   };

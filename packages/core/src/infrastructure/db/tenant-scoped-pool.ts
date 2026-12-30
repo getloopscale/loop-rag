@@ -2,7 +2,7 @@
  * Tenant-scoped pool — where the request's workspace meets the connection.
  *
  * Wraps a `pg.Pool` so that every statement of a connection it hands out runs in
- * a transaction where `app.workspace_id` is set from the ambient scope. The
+ * a transaction where `app.workspace_id` and `app.readers` are set from the ambient scope. The
  * fail-closed RLS policies installed by migration 0027 read that setting, so a
  * statement can only touch rows belonging to the workspace the request was
  * authenticated for.
@@ -30,12 +30,14 @@ import type { Pool, PoolClient, QueryResult } from 'pg';
 import {
   currentScope,
   isCrossWorkspace,
-  requireScopeValue,
+  requireScope,
   WorkspaceScopeError,
+  type WorkspaceScope,
 } from './workspace-scope.js';
 
-/** The GUC the policies read. Must match the migration. */
+/** The settings the policies read. Must match the migrations 0027 and 0052. */
 const SCOPE_SETTING = 'app.workspace_id';
+const READERS_SETTING = 'app.readers';
 
 /** Opens a transaction: `BEGIN` or `START TRANSACTION`, with or without options. */
 const OPENS_TRANSACTION = /^(begin|start\s+transaction)\b/i;
@@ -98,9 +100,12 @@ function statementText(first: unknown): string | undefined {
  * Calls are serialized per connection. node-postgres queues statements sent without
  * awaiting the previous one, and the bookkeeping here has to see them in that order.
  */
-function carryScopeInTransactions(client: PoolClient, workspaceId: string): PoolClient {
+function carryScopeInTransactions(client: PoolClient, { workspaceId, readers }: WorkspaceScope): PoolClient {
+  const readerLines = readers.join('\n');
   const send = client.query.bind(client) as AnyQuery;
-  const openScoped = `BEGIN; SELECT set_config(${client.escapeLiteral(SCOPE_SETTING)}, ${client.escapeLiteral(workspaceId)}, true)`;
+  const openScoped =
+    `BEGIN; SELECT set_config(${client.escapeLiteral(SCOPE_SETTING)}, ${client.escapeLiteral(workspaceId)}, true), ` +
+    `set_config(${client.escapeLiteral(READERS_SETTING)}, ${client.escapeLiteral(readerLines)}, true)`;
   let inCallerTransaction = false;
   let tail: Promise<unknown> = Promise.resolve();
 
@@ -134,8 +139,8 @@ function carryScopeInTransactions(client: PoolClient, workspaceId: string): Pool
       const opened = await send(...args);
       try {
         await send({
-          text: `SELECT set_config($1, $2, true)`,
-          values: [SCOPE_SETTING, workspaceId],
+          text: `SELECT set_config($1, $2, true), set_config($3, $4, true)`,
+          values: [SCOPE_SETTING, workspaceId, READERS_SETTING, readerLines],
         });
       } catch (err) {
         await send('ROLLBACK').catch(() => undefined);
@@ -199,9 +204,9 @@ function carryScopeInTransactions(client: PoolClient, workspaceId: string): Pool
 async function scopedConnect(pool: Pool): Promise<PoolClient> {
   // Resolved before a connection is taken: a statement with no scope is refused
   // without reaching the database.
-  const workspaceId = requireScopeValue('pool.connect()');
+  const scope = requireScope('pool.connect()');
   const client = await pool.connect();
-  return carryScopeInTransactions(client, workspaceId);
+  return carryScopeInTransactions(client, scope);
 }
 
 /**

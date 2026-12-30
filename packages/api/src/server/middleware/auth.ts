@@ -102,6 +102,10 @@ export function requireRole(min: WorkspaceRole): MiddlewareHandler {
   return Object.assign(guard, { [ROLE_GUARD_MARKER]: min });
 }
 
+/** Whether the request may see what only the people in charge may. See `requireAdminOrPlatform`. */
+export const isAdminOrPlatform = (c: Context): boolean =>
+  getPrincipal(c).scopes.includes(ACT_FOR_USER_SCOPE) || roleSatisfies(getPrincipal(c).role, 'admin');
+
 /**
  * For what only the people in charge may see, on routes that the console calls too. The credential of
  * the platform has no role: it speaks for the person of each request, and the platform checks the role

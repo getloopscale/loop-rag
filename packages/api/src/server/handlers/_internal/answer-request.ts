@@ -6,10 +6,12 @@ import { PreviousTurnSchema } from 'looprag-contract/answer';
 import { RetrievalStrategySchema } from 'looprag-contract/retrieval';
 import { z } from 'zod';
 
+import { requestReaders } from '../../auth/request-author.js';
 import { getPrincipal } from '../../middleware/auth.js';
 import { RERANKER_NOT_CONFIGURED } from '../../providers/reranker-selection.js';
 import { jsonErr } from '../../shared/handler-errors.js';
 import type { CollectionsRepository } from '../../store/collections-store.js';
+import type { ReaderTag } from '../../store/document-readers.js';
 
 const MAX_COLLECTIONS = 100;
 const MAX_TURNS = 20;
@@ -50,7 +52,7 @@ export interface SearchedCollections {
   readonly ids: readonly string[];
   /** What the retrievers take. */
   readonly collection: string | string[];
-  /** Tells apart, in the cache, the collections and the state of their documents. */
+  /** Tells apart, in the cache, the collections, and who asks when that changes what is found. */
   readonly cacheId: string;
   readonly epoch: number | string;
 }
@@ -63,7 +65,7 @@ export interface PreparedAnswer {
 /** The checked request, or the response that refuses it. */
 export async function prepareAnswer(
   c: Context,
-  deps: { readonly collectionsRepo: CollectionsRepository; readonly canRerank?: boolean | undefined },
+  deps: { readonly collectionsRepo: CollectionsRepository; readonly canRerank?: boolean | undefined; readonly readerTag?: ReaderTag | undefined },
 ): Promise<PreparedAnswer | Response> {
   let body: unknown;
   try {
@@ -83,10 +85,12 @@ export async function prepareAnswer(
   if (req.question.trim().length === 0) return jsonErr(c, 400, { error: 'empty_question' });
 
   const { workspaceId } = getPrincipal(c);
+  const tag = async (searched: readonly string[]): Promise<string> =>
+    (await deps.readerTag?.(workspaceId, searched, requestReaders(c))) ?? '';
   if (req.collection_id !== undefined) {
     const found = await deps.collectionsRepo.get(workspaceId, req.collection_id);
     if (found === undefined) return jsonErr(c, 404, { error: 'collection_not_found', id: req.collection_id });
-    return { req, searched: { ids: [found.id], collection: found.id, cacheId: found.id, epoch: found.cache_epoch } };
+    return { req, searched: { ids: [found.id], collection: found.id, cacheId: found.id + (await tag([found.id])), epoch: found.cache_epoch } };
   }
   const all = await deps.collectionsRepo.list(workspaceId);
   const wanted = req.collection_ids === undefined ? undefined : new Set(req.collection_ids);
@@ -99,6 +103,6 @@ export async function prepareAnswer(
   const hash = (parts: readonly unknown[]): string => createHash('sha256').update(parts.join(',')).digest('hex').slice(0, 32);
   return {
     req,
-    searched: { ids, collection: ids, cacheId: `many:${hash(ids)}`, epoch: hash(collections.map((collection) => collection.cache_epoch)) },
+    searched: { ids, collection: ids, cacheId: `many:${hash(ids)}${await tag(ids)}`, epoch: hash(collections.map((collection) => collection.cache_epoch)) },
   };
 }

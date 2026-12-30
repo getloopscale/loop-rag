@@ -44,9 +44,17 @@ export class CredentialDecryptError extends Error {
   }
 }
 
+/**
+ * What the credential of a restricted connection is bound to. A server from before that choice, as after a
+ * release that was taken back, cannot open it. It would bring every file for the whole workspace (#380).
+ */
+export const credentialBinding = (readableBy: 'workspace' | 'source'): string | undefined =>
+  readableBy === 'source' ? 'readable_by=source' : undefined;
+
 export interface CredentialVault {
-  encrypt(plaintext: string): EncryptedCredential;
-  decrypt(blob: EncryptedCredential): string;
+  /** With `boundTo`, only who gives the same one can decrypt it. */
+  encrypt(plaintext: string, boundTo?: string): EncryptedCredential;
+  decrypt(blob: EncryptedCredential, boundTo?: string): string;
   /** Mask token-bearing fields for logging — the plaintext token is never emitted. */
   redact(obj: Readonly<Record<string, unknown>>): Record<string, unknown>;
 }
@@ -82,9 +90,10 @@ export function createCredentialVault(key: Buffer | string): CredentialVault {
   const keyBuf = coerceKey(key);
 
   return {
-    encrypt(plaintext: string): EncryptedCredential {
+    encrypt(plaintext: string, boundTo?: string): EncryptedCredential {
       const iv = randomBytes(IV_BYTES);
       const cipher = createCipheriv(ALGORITHM, keyBuf, iv, { authTagLength: AUTH_TAG_BYTES });
+      if (boundTo !== undefined) cipher.setAAD(Buffer.from(boundTo, 'utf8'));
       const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
       const tag = cipher.getAuthTag();
       return {
@@ -94,11 +103,12 @@ export function createCredentialVault(key: Buffer | string): CredentialVault {
       };
     },
 
-    decrypt(blob: EncryptedCredential): string {
+    decrypt(blob: EncryptedCredential, boundTo?: string): string {
       try {
         const decipher = createDecipheriv(ALGORITHM, keyBuf, Buffer.from(blob.iv, 'base64'), {
           authTagLength: AUTH_TAG_BYTES,
         });
+        if (boundTo !== undefined) decipher.setAAD(Buffer.from(boundTo, 'utf8'));
         decipher.setAuthTag(Buffer.from(blob.tag, 'base64'));
         const plaintext = Buffer.concat([
           decipher.update(Buffer.from(blob.ciphertext, 'base64')),
