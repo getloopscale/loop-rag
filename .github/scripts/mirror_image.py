@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
-RELEASE_REF = re.compile(r"^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$")
+RELEASE_REF = re.compile(r"^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$")
 # What crane prints when the registry has no such manifest. Any other failure is an error.
 NOT_FOUND = ("MANIFEST_UNKNOWN", "NAME_UNKNOWN", "manifest unknown")
 
