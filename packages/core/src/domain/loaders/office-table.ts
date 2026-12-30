@@ -17,6 +17,10 @@ export interface OfficeNodeLike {
   children?: OfficeNodeLike[];
   /** Of a cell: its column in the table. The parser leaves empty cells out. */
   metadata?: object | undefined;
+  /** Of a slide: what its speaker says. Of a text: its footnotes and endnotes. */
+  notes?: OfficeNodeLike[] | undefined;
+  /** What reviewers wrote about it. */
+  comments?: OfficeNodeLike[] | undefined;
 }
 
 export interface TableGrid {
@@ -29,12 +33,12 @@ export interface TableGrid {
 const MAX_GRID_ROWS = 2000;
 const MAX_GRID_COLS = 100;
 
-/** Combined text of a cell node (its own text, else its descendants' text). */
-function cellText(node: OfficeNodeLike): string {
+/** Combined text of a node (its own text, else its descendants' text). */
+export function textOf(node: OfficeNodeLike): string {
   if (typeof node.text === 'string' && node.text.trim().length > 0) return node.text.trim();
   const parts: string[] = [];
   for (const child of node.children ?? []) {
-    const t = cellText(child);
+    const t = textOf(child);
     if (t.length > 0) parts.push(t);
   }
   return parts.join(' ').trim();
@@ -43,6 +47,21 @@ function cellText(node: OfficeNodeLike): string {
 function columnOf(cell: OfficeNodeLike): number | undefined {
   const column = (cell.metadata as { col?: unknown } | undefined)?.col;
   return typeof column === 'number' ? column : undefined;
+}
+
+/** A format like `0.0%`, and not one that only quotes the sign, like `0" % of the total"`. */
+const isPercentage = (format: unknown): boolean =>
+  typeof format === 'string' && format.replace(/"[^"]*"|\\.|\[[^\]]*\]/gu, '').includes('%');
+
+/**
+ * What a cell says. The parser already writes a date as a date. A percentage is stored as a fraction,
+ * and it keeps all its digits here, also those that the format of the cell hides.
+ */
+function cellText(cell: OfficeNodeLike): string {
+  const text = textOf(cell);
+  const { valueType, numberFormat } = (cell.metadata ?? {}) as { valueType?: unknown; numberFormat?: unknown };
+  if (valueType !== 'number' || !isPercentage(numberFormat) || !Number.isFinite(Number(text))) return text;
+  return `${Number((Number(text) * 100).toPrecision(15))}%`;
 }
 
 /** The rows of a `table` or `sheet` node, each value with the column it is in. */

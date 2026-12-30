@@ -25,6 +25,14 @@ describe('withOutline', () => {
     ]);
   });
 
+  it('does not put a passage that opens with a heading in the section before it', () => {
+    expect(paths(['## 2024\n\nx', '## 2025\n\ny', 'z'], 'Contracts.xlsx')).toEqual([
+      ['Contracts'],
+      ['Contracts'],
+      ['Contracts', '2025'],
+    ]);
+  });
+
   it('takes a short first line as the title when the text has no heading', () => {
     expect(paths(['Travel limits for Santa Ledra\n\nHotel 95', 'Taxi 15'], 'costs-4.docx')).toEqual([
       undefined,
