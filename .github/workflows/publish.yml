@@ -231,3 +231,25 @@ jobs:
           }
           verify "${IMAGE}@${DIGEST}"
           if [ -n "${ECR_REGISTRY}" ]; then verify "${ECR_REGISTRY}/looprag@${DIGEST}"; fi
+
+  # The single host production pulls looprag from a private ECR registry in loopscale-prod
+  # (getloopscale/loop-runtime#1910): GHCR keeps the image private and admits only a classic
+  # personal access token for it. Once `image` has published, this copies that same digest into
+  # ECR under the run's channel tag (develop-<sha7> or X.Y.Z), with no build, and checks the
+  # digest ECR then holds. The pusher role trusts the prod-registry environment of this repository
+  # only, which admits develop and v* tags (publish-workflow.test.ts).
+  mirror-prod:
+    needs: [image]
+    if: ${{ github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: prod-registry
+    permissions:
+      contents: read
+      packages: read # read the published image on GHCR
+      id-token: write # OIDC: assume the pusher role, no static keys
+    steps:
+      - uses: getloopscale/loop-runtime/.github/actions/mirror-prod-image@4b651c13038673dc33dabc07f406965cb568456f # develop
+        with:
+          image: looprag
+          registry-token: ${{ secrets.GITHUB_TOKEN }}
