@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Audio and video are transcribed with `gpt-transcribe`. OpenAI shuts down `whisper-1`, the previous default, on February 26, 2027. The new model gives no start and end times, so `createAudioLoader` and `createVideoLoader` have no `segments` with it. The API never stored those times. `LOOPRAG_TRANSCRIPTION_MODEL` still picks another model. (#410)
 - **Breaking:** without a `baseURL`, the SDK and the MCP server call the LoopScale platform at `https://api.getloopscale.com/v1/rag`. They called `https://api.getloopscale.com/v1`, where the platform does not serve LoopRag. A LoopRag of your own needs its address in `baseURL`, as before. (#353)
 - **Breaking:** in the SDK, the types of a document and of a collection have the fields that the API sends. A document has `collection_id`, and no longer `collection`, `errors`, `size_bytes`, `page_count` or `chunk_count`, which never arrived. (#352)
 

@@ -9,7 +9,7 @@
  * unchanged chunk→embed→store pipeline tagged `content_type='audio'`.
  */
 
-/** A whisper-1 `verbose_json` time span. Absent for gpt-4o-transcribe (`json`). */
+/** A whisper-1 `verbose_json` time span. Absent for the other models (`json`). */
 export interface TranscriptSegment {
   /** Segment start, seconds from the audio origin. */
   start: number;
@@ -38,7 +38,7 @@ export interface TranscriptionOptions {
 export interface TranscriptionProvider {
   /** Provider tag. Extends as new providers land. */
   readonly provider: 'stub' | 'openai';
-  /** Provider-specific model id (e.g. `whisper-1`); `'stub'` for the stub. */
+  /** Provider-specific model id (e.g. `gpt-transcribe`); `'stub'` for the stub. */
   readonly model: string;
   /** Transcribe audio bytes to text (+ optional timestamped segments). */
   transcribe(audio: Buffer, opts?: TranscriptionOptions): Promise<TranscriptionResult>;
