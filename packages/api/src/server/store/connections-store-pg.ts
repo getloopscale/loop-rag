@@ -11,6 +11,7 @@ import type { Pool } from 'pg';
 
 import type { ConnectionStatus } from '../connectors/oauth-token-service.js';
 
+import { bumpCacheEpoch } from './collections-store-pg.js';
 import {
   SYNC_LEASE_MS,
   type Connection,
@@ -43,6 +44,9 @@ export function _mapRow(row: ConnectionRow): Connection {
     failure: row.failure,
     item_count: row.item_count,
     failed_item_count: row.failed_item_count,
+    readable_by: row.readable_by,
+    readers_confirmed_at: row.readers_confirmed_at?.toISOString() ?? null,
+    unknown_reader_count: row.unknown_reader_count,
     sync_run_id: row.sync_run_id,
     sync_lease_until: row.sync_lease_until?.toISOString() ?? null,
     created_at: row.created_at.toISOString(),
@@ -68,6 +72,7 @@ export function createPostgresConnectionsRepository(pool: Pool): ConnectionsRepo
           encrypted_credentials: input.encrypted_credentials,
           credentials_iv: input.credentials_iv,
           credentials_tag: input.credentials_tag,
+          ...(input.readable_by === undefined ? {} : { readable_by: input.readable_by }),
         })
         .returning();
       if (row === undefined) throw new Error('PostgresConnectionsRepository.create: INSERT returned no row');
@@ -154,7 +159,9 @@ export function createPostgresConnectionsRepository(pool: Pool): ConnectionsRepo
       const deleted = await db
         .delete(connections)
         .where(and(scoped(workspaceId, id), or(ne(connections.status, 'syncing'), LEFT_BEHIND)))
-        .returning({ id: connections.id });
+        .returning({ collection_id: connections.collection_id, readable_by: connections.readable_by });
+      // The documents that only some people read go with it.
+      for (const gone of deleted) if (gone.readable_by === 'source') await bumpCacheEpoch(db, workspaceId, gone.collection_id);
       return deleted.length > 0;
     },
   };

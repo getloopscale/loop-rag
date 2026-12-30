@@ -1009,7 +1009,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { createZendeskClient }, { createZendeskConnector, parseZendeskConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresConnectionItems }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { createZendeskClient }, { createZendeskConnector, parseZendeskConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresConnectionItems }, { createPostgresDocumentReaders }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -1049,6 +1049,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/connection-items.js'),
+        import('./server/store/document-readers.js'),
         import('./server/store/webhook-endpoints-store-pg.js'),
         import('./server/webhooks/webhook-enqueuer.js'),
         import('@paralleldrive/cuid2'),
@@ -1174,7 +1175,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     connectorSync = (payload): Promise<void> =>
       syncConnection(
         {
-          connectionsRepo, items: createPostgresConnectionItems(pool, payload.workspace_id), documentsRepo: docsRepo, queue, vault,
+          connectionsRepo, items: createPostgresConnectionItems(pool, payload.workspace_id),
+          documentReaders: createPostgresDocumentReaders(pool, payload.workspace_id), documentsRepo: docsRepo, queue, vault,
           tokenService: tokenServiceFor, emitVersionCreated, connectorFactory,
         },
         payload.workspace_id,

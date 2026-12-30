@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A Google Drive connection can keep the readers of Drive: with `readable_by: "source"`, a person finds a file only when Drive lets them read it, in the search, the answers, the documents and the cache. The person is the one of the `X-LoopScale-User-Email` header, which only a credential with `rag:act-for-user` can send. Without the header, no file of such a connection is found. An access that ends in Drive ends here in the next run, about an hour later, and within a day when Drive cannot be reached. Everybody in the workspace still reads what other connections bring. (#380)
+- `GET /v1/connectors/{id}/readers` lists who reads each file of such a connection and, with `email`, why a person does not. Only administrators see it. A file shared with a Google group, or only by its link, stays hidden from those readers, and `unknown_reader_count` counts the files whose readers Drive did not tell. (#380)
+
+### Changed
+
+- The agent that writes wiki pages reads only what the whole workspace can read. (#380)
+
 ## [0.0.0-rc.108] - 2026-12-30
 
 ### Added

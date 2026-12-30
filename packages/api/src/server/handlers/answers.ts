@@ -52,6 +52,7 @@ import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink
 import type { AskedQuestions } from '../store/asked-questions.js';
 import type { DescribeCitations } from '../store/cited-documents.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
+import type { ReaderTag } from '../store/document-readers.js';
 
 import { prepareAnswer } from './_internal/answer-request.js';
 import { furtherStrategy } from './_internal/further-strategy.js';
@@ -99,6 +100,8 @@ export interface AnswersRoutesDeps {
    * log line (shared with the streaming sibling). Absent → the fallback is metered on the
    * analytics event only (no log). */
   readonly logger?: Logger;
+  /** Keeps the cached answers of one reader from another (#380). */
+  readonly readerTag?: ReaderTag | undefined;
   /** v9-M3 T0.2 (ADR D1): absolute request deadline, in ms, for the whole logical
    * `/v1/answers` call. OPTIONAL and defaulted on purpose — the SSE sibling imports
    * this very type (`answers-stream.ts:239`), so a required field would force it to

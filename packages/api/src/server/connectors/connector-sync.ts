@@ -6,9 +6,11 @@
  * - A refused access, a rate limit or a source that is down does stop it. The cursor stays where it was.
  * - An item is only removed when the source says so, or when a complete listing no longer has it and the
  *   source confirms (#378).
+ * - With `readable_by` = `source`, who reads each item is written before anything else is read, so an access
+ *   that was taken away ends even when the rest of the run fails (#380).
  */
 import type { ConnectionFailure, ConnectionItemFailure } from 'looprag-contract/connector';
-import type { Connector, SourceRef } from 'looprag-core/connectors';
+import type { Connector, ItemReaders, SourceRef } from 'looprag-core/connectors';
 import type PgBoss from 'pg-boss';
 
 import {
@@ -19,8 +21,9 @@ import { FileParseError } from '../ingest/file-to-text.js';
 import { isPassingFailure } from '../queue/ingest-recovery.js';
 import { createJsonLogger } from '../shared/logger.js';
 import { sha256 } from '../shared/sha256-hash.js';
-import type { ConnectionItems, StoredItem } from '../store/connection-items.js';
+import type { ConnectionItems, ItemCounts, StoredItem } from '../store/connection-items.js';
 import { SYNC_LEASE_MS, type Connection, type ConnectionsRepository } from '../store/connections-store.js';
+import { NOBODY, type DocumentReaders } from '../store/document-readers.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 
 import type { CredentialVault } from './credential-vault.js';
@@ -46,6 +49,8 @@ export class SourceUnavailableError extends Error {
 export interface ConnectorSyncDeps {
   /** What the connection has read before. */
   readonly items: ConnectionItems;
+  /** Needed by a connection with `readable_by` = `source`. */
+  readonly documentReaders?: DocumentReaders | undefined;
   readonly connectionsRepo: ConnectionsRepository;
   readonly documentsRepo: DocumentsRepository;
   readonly queue?: PgBoss | undefined;
@@ -197,10 +202,11 @@ export async function syncConnection(
   heartbeat.unref();
 
   const run = createRun(deps, conn, lease);
-  const finish = async (outcome: Omit<Parameters<ConnectionsRepository['finishSync']>[3], 'item_count' | 'failed_item_count'>): Promise<void> =>
+  const finish = async (outcome: Omit<Parameters<ConnectionsRepository['finishSync']>[3], keyof ItemCounts>): Promise<void> =>
     deps.connectionsRepo.finishSync(workspaceId, connectionId, runId, { ...outcome, ...(await deps.items.count(connectionId)) });
   try {
     const connector = deps.connectorFactory(conn.provider_id, await openCredential(deps, conn));
+    if (conn.readable_by === 'source') await run.readReaders(connector);
     if (options.onlyFailed === true) {
       await run.readFailedAgain(connector);
       // The source was not listed, so why the last listing stopped is still true.
@@ -238,6 +244,7 @@ export async function syncConnection(
 interface Run {
   readonly start: Date;
   readonly totals: { ingested: number; deleted: number; bumped: number; failed: number };
+  readReaders(connector: Connector): Promise<void>;
   readSource(connector: Connector): Promise<{ readonly nextCursor: string; readonly wasComplete: boolean }>;
   readFailedAgain(connector: Connector): Promise<void>;
 }
@@ -249,6 +256,14 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
   let failuresInARow = 0;
   /** A part of the source did not answer, so what is missing from the listing can be there. */
   let sourceFaltered = false;
+  /** Who reads each item. Undefined when everybody in the workspace does. */
+  let readers: ReadonlyMap<string, ItemReaders> | undefined;
+
+  /**
+   * The id that the document of an item has. A restricted one is of its connection alone: another connection
+   * may bring the same item for everybody.
+   */
+  const documentKey = (externalId: string): string => (conn.readable_by === 'source' ? `${conn.id}:${externalId}` : externalId);
 
   async function keepFailure(item: SourceRef, failure: ConnectionItemFailure, error: unknown): Promise<void> {
     totals.failed += 1;
@@ -280,6 +295,8 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
       if (failuresInARow === FAILURES_IN_A_ROW) throw err;
       return;
     }
+    if (conn.readable_by === 'source' && readers === undefined) throw new Error('the readers of a restricted connection were not read');
+    const externalId = documentKey(item.externalId);
     let outcome;
     try {
       outcome = await resolveIngest(
@@ -290,8 +307,12 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
           name: item.name,
           source_type: 'raw',
           source_uri: null,
-          sha256_hash: sha256(content.text),
-          external_id: item.externalId,
+          // Equal text shares one document, which would give a restricted item the readers of another.
+          sha256_hash: sha256(readers === undefined ? content.text : `${externalId}\n${content.text}`),
+          external_id: externalId,
+          ...(readers === undefined
+            ? {}
+            : { restricted: { connection_id: conn.id, external_id: item.externalId, ...(readers.get(item.externalId) ?? NOBODY) } }),
           // Connector content is text already, so the cheap tier is enough.
           metadata: {
             raw_content: content.text,
@@ -315,14 +336,16 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
     if (outcome.kind !== 'cached') totals.ingested += 1;
     // The same text as another item has no document of its own. Without a version it is read again, and gets
     // one when the other item leaves the source.
-    const { externalId, name, mimeType } = item;
-    await items.save(conn.id, outcome.document.external_id === externalId ? item : { externalId, name, mimeType }, null, start);
+    const { name, mimeType } = item;
+    await items.save(
+      conn.id, outcome.document.external_id === externalId ? item : { externalId: item.externalId, name, mimeType }, null, start,
+    );
   }
 
   async function remove(externalId: string): Promise<void> {
     if (lease.lost) throw new SyncLostError();
-    if (!(await items.isInAnother(conn.id, externalId))) {
-      const document = await deps.documentsRepo.checkExternalId(conn.workspace_id, conn.collection_id, externalId);
+    if (conn.readable_by === 'source' || !(await items.isInAnother(conn.id, externalId))) {
+      const document = await deps.documentsRepo.checkExternalId(conn.workspace_id, conn.collection_id, documentKey(externalId));
       if (document !== undefined) {
         await deps.documentsRepo.delete(conn.workspace_id, document.id);
         totals.deleted += 1;
@@ -383,6 +406,15 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
   return {
     start,
     totals,
+    async readReaders(connector) {
+      if (connector.listReaders === undefined || deps.documentReaders === undefined) {
+        throw new Error(`the readers of ${conn.provider_id} cannot be read`);
+      }
+      const listed = await connector.listReaders();
+      if (lease.lost) throw new SyncLostError();
+      await deps.documentReaders.refresh(conn, listed, start);
+      readers = listed;
+    },
     readFailedAgain,
     async readSource(connector) {
       const listedAt = conn.last_listed_at === null ? 0 : Date.parse(conn.last_listed_at);

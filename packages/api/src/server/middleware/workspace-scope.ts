@@ -14,6 +14,8 @@
 import type { MiddlewareHandler } from 'hono';
 import { withWorkspaceScope } from 'looprag-core/tenant-isolation';
 
+import { requestReaders } from '../auth/request-author.js';
+
 import { getPrincipal } from './auth.js';
 
 /** Runs the remainder of the request inside the Principal's workspace scope. */
@@ -22,6 +24,6 @@ export function workspaceScope(): MiddlewareHandler {
     const { workspaceId } = getPrincipal(c);
     await withWorkspaceScope(workspaceId, async () => {
       await next();
-    });
+    }, requestReaders(c));
   };
 }

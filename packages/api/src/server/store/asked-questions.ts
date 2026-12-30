@@ -73,7 +73,10 @@ export function createAskedQuestions(pool: Pick<Pool, 'query'>): AskedQuestions 
     async keep(workspaceId, { id, question, askedBy, collectionIds, outcome, answer, documentIds }) {
       await pool.query(
         `INSERT INTO asked_questions (id, workspace_id, question, question_key, asked_by, collection_ids, outcome, answer, document_ids)
-         SELECT $2, $1, $3, $4, $5, $6, $7, $8, $9
+         SELECT $2, $1, $3, $4, $5, $6, $7,
+                -- The people in charge read this list, and the answer can have what only its reader may see.
+                CASE WHEN EXISTS (SELECT 1 FROM connections c WHERE c.workspace_id = $1 AND c.readable_by = 'source'
+                                     AND c.collection_id = ANY ($6)) THEN '' ELSE $8 END, $9
            FROM question_settings WHERE workspace_id = $1 AND retention_days > 0`,
         [workspaceId, id, question, questionKey(question), askedBy, collectionIds, outcome, answer, documentIds],
       );

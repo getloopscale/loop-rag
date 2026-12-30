@@ -6,9 +6,11 @@ import {
   type DriveChange,
   type DriveClient,
   type DriveFile,
+  type DrivePermission,
 } from './google-drive-connector.js';
 
 const FILE = 'id,name,mimeType,modifiedTime,size,trashed';
+const PERMISSIONS = 'permissions(type,emailAddress,domain,allowFileDiscovery,expirationTime,deleted,view)';
 /** Drive says that it was asked too much with 403, which for a file means that it cannot be read. */
 const ASKED_TOO_MUCH = /rateLimitExceeded|userRateLimitExceeded/i;
 
@@ -29,7 +31,12 @@ interface RawFile {
   readonly modifiedTime?: string | null;
   readonly size?: string | null;
   readonly trashed?: boolean | null;
+  readonly permissions?: readonly object[] | null;
 }
+
+/** Drive leaves out what does not apply, or sends it as null. */
+const toPermission = (raw: object): DrivePermission =>
+  Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== null)) as unknown as DrivePermission;
 
 function toDriveFile(f: RawFile): DriveFile {
   return {
@@ -39,6 +46,7 @@ function toDriveFile(f: RawFile): DriveFile {
     trashed: f.trashed === true,
     ...(f.modifiedTime == null ? {} : { modifiedTime: f.modifiedTime }),
     ...(f.size == null ? {} : { size: Number(f.size) }),
+    ...(f.permissions == null ? {} : { permissions: f.permissions.map(toPermission) }),
   };
 }
 
@@ -67,7 +75,7 @@ export function createGoogleDriveClient(accessToken: string, rootUrl?: string): 
         let pageToken: string | undefined;
         do {
           const { data } = await drive.files.list({
-            fields: `nextPageToken,files(${FILE})`,
+            fields: `nextPageToken,files(${FILE},${PERMISSIONS})`,
             pageSize: 1000,
             ...(pageToken === undefined ? {} : { pageToken }),
           });
@@ -75,6 +83,13 @@ export function createGoogleDriveClient(accessToken: string, rootUrl?: string): 
           pageToken = data.nextPageToken ?? undefined;
         } while (pageToken !== undefined);
         return files;
+      }),
+
+    accountEmail: () =>
+      guarded(async () => {
+        const { data } = await drive.about.get({ fields: 'user(emailAddress)' });
+        if (!data.user?.emailAddress) throw new Error('no address of the account');
+        return data.user.emailAddress;
       }),
 
     getStartPageToken: () =>

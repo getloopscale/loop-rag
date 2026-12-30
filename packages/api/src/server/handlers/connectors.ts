@@ -40,6 +40,8 @@ export interface ConnectorsRoutesDeps {
 
 interface ConnectBody {
   readonly collection_id?: unknown;
+  /** Google Drive only (#380). */
+  readonly readable_by?: unknown;
   readonly refresh_token?: unknown;
   /** M13: Notion's long-lived access token (Notion has no refresh_token). */
   readonly token?: unknown;
@@ -99,12 +101,24 @@ export function presentConnection(conn: Connection): Record<string, unknown> {
     failure: conn.failure,
     item_count: conn.item_count,
     failed_item_count: conn.failed_item_count,
+    readable_by: conn.readable_by,
+    readers_confirmed_at: conn.readers_confirmed_at,
+    unknown_reader_count: conn.unknown_reader_count,
     created_at: conn.created_at,
     updated_at: conn.updated_at,
   };
 }
 
 export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoutesDeps): void {
+  // Refused and not ignored: whoever asked would think that only some people find what it brings (#380).
+  app.post('/v1/connectors/:provider/connect', async (c, next) => {
+    const { readable_by: readableBy } = await readJsonBody<ConnectBody>(c);
+    if (c.req.param('provider') !== 'google-drive' && readableBy !== undefined && readableBy !== 'workspace') {
+      return c.json({ error: 'invalid_readable_by', detail: 'only google-drive can keep the readers of the source' }, 422);
+    }
+    return next();
+  });
+
   app.post('/v1/connectors/google-drive/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
     // Fail-closed (review M12-SEC-01): no vault key configured → refuse to accept
     // credentials rather than encrypt them under a predictable key.
@@ -120,6 +134,10 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     }
     if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
       return c.json({ error: 'invalid_refresh_token', detail: 'a Google OAuth refresh_token is required' }, 422);
+    }
+    const { readable_by: readableBy = 'workspace' } = body;
+    if (readableBy !== 'workspace' && readableBy !== 'source') {
+      return c.json({ error: 'invalid_readable_by', detail: 'readable_by is workspace or source' }, 422);
     }
     // Validate collection ownership (review M12-SEC-02): the collection must
     // belong to the caller's workspace (defense-in-depth against binding a
@@ -140,6 +158,7 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
       encrypted_credentials: enc.ciphertext,
       credentials_iv: enc.iv,
       credentials_tag: enc.tag,
+      readable_by: readableBy,
     });
     return c.json(presentConnection(conn), 201);
   });

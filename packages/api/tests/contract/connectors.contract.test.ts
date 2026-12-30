@@ -27,6 +27,25 @@ async function connect(app: ReturnType<typeof createApp>, body: unknown): Promis
 }
 
 describe('connectors routes (M12 T4.3)', () => {
+  it('keeps the readers of the source only where it can, and refuses it anywhere else', async () => {
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    const app = createApp({ queue: makeFakeQueue(), connectionsRepository: createInMemoryConnectionsRepository(), collectionsRepository });
+    const body = { collection_id: col.id, refresh_token: 'r' };
+    expect(await (await connect(app, body)).json()).toMatchObject({ readable_by: 'workspace', readers_confirmed_at: null, unknown_reader_count: 0 });
+    expect(await (await connect(app, { ...body, readable_by: 'source' })).json()).toMatchObject({ readable_by: 'source' });
+    expect((await connect(app, { ...body, readable_by: 'me' })).status).toBe(422);
+    for (const provider of ['dropbox', 'notion', 'slack']) {
+      const refused = await app.request(`/v1/connectors/${provider}/connect`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...body, bot_token: 'xoxb-1', readable_by: 'source' }),
+      });
+      expect(refused.status, provider).toBe(422);
+      expect(await refused.json(), provider).toMatchObject({ error: 'invalid_readable_by' });
+    }
+  });
+
   it('connect stores an encrypted credential scoped to the workspace; response has no token', async () => {
     const connectionsRepository = createInMemoryConnectionsRepository();
     const collectionsRepository = createInMemoryCollectionsRepository();

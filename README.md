@@ -379,6 +379,7 @@ is understood. The answer returns what was searched in `searched_question`.
 |---|---|---|
 | `POST` | `/v1/connectors/{provider}/connect` | Connect a source — `google-drive`, `dropbox`, `gmail`, `box`, `zendesk`, `salesforce`, `microsoft-365`, `notion`, `github`, `s3`, `slack`, `web` |
 | `GET` | `/v1/connectors` · `/:id` | List / get connections |
+| `GET` | `/v1/connectors/:id/readers` | Who reads each file, when the connection keeps the readers of the source |
 | `POST` | `/v1/connectors/:id/sync` | Trigger an incremental sync |
 | `DELETE` | `/v1/connectors/:id` | Disconnect |
 
@@ -546,6 +547,16 @@ Connect an external source once, then sync it incrementally. Twelve providers sh
 `notion` · `github` · `s3` · `slack` · `web` (crawler)
 
 A scanned PDF that a connector brings is read with OCR, as in a direct upload.
+
+Everybody in the workspace finds what a connection brings. A Google Drive connection can keep the readers
+of Drive instead, with `"readable_by": "source"` when you connect it:
+
+- The request says who asks with `X-LoopScale-User-Email`, a verified address. It counts only from a
+  credential with the scope `rag:act-for-user`. Without it, no file of the connection is found.
+- Every run reads who may read each file, so an access that ends in Drive ends here in about an hour. When
+  Drive cannot be reached for 23 hours, nobody finds the files until it answers again.
+- Drive does not say who is in a Google group, and a file open to whoever has its link is not in the search
+  of Drive. Those readers do not find the file here. `GET /v1/connectors/:id/readers?email=` says why.
 
 ## Answer quality
 
