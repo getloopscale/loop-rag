@@ -25,6 +25,7 @@ import { join, dirname } from 'node:path';
 
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
+import { DocumentStatusSchema } from 'looprag-contract/document';
 import {
   parseOkfFrontmatter,
   buildOkfWikiPages,
@@ -124,6 +125,12 @@ const PatchDocumentSchema = z.object({
   name: z.string().min(1).max(512).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 }).strict();
+
+const DocumentFiltersSchema = z.object({
+  kind: z.enum(['page', 'file']).optional(),
+  status: DocumentStatusSchema.optional(),
+  updated_since: z.string().datetime({ offset: true }).optional(),
+});
 
 /** Rows per query when a route needs every page of a wiki. */
 const WIKI_PAGES_PER_QUERY = 1000;
@@ -637,7 +644,16 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const after = parseListCursor(c.req.query('cursor'));
     if (after === 'invalid') return invalidCursor(c);
     const workspaceId = getPrincipal(c).workspaceId;
-    const scope = collectionId === undefined ? {} : { collection_id: collectionId };
+    const filters = DocumentFiltersSchema.safeParse({
+      kind: c.req.query('kind'),
+      status: c.req.query('status'),
+      updated_since: c.req.query('updated_since'),
+    });
+    if (!filters.success) {
+      const [issue] = filters.error.issues;
+      return c.json({ error: 'invalid_filter', field: issue?.path[0], detail: issue?.message }, 400);
+    }
+    const scope = { ...filters.data, ...(collectionId === undefined ? {} : { collection_id: collectionId }) };
     const [page, total] = await Promise.all([
       deps.repository.listPage(workspaceId, { ...scope, limit, offset, ...(after === undefined ? {} : { after }) }),
       deps.repository.count(workspaceId, scope),

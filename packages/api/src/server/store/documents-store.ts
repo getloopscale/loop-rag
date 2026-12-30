@@ -135,14 +135,31 @@ export interface ListDocumentsOptions {
   readonly collection_id?: string;
 }
 
+/** Which documents a list has, and its total counts. */
+export interface DocumentFilters extends ListDocumentsOptions {
+  /** A page of the wiki, or anything else. */
+  readonly kind?: 'page' | 'file' | undefined;
+  readonly status?: Document['status'] | undefined;
+  /** ISO time. The documents changed at that moment or after it. */
+  readonly updated_since?: string | undefined;
+}
 
-export interface DocumentPageOptions extends ListDocumentsOptions {
+export interface DocumentPageOptions extends DocumentFilters {
   readonly source_type?: Document['source_type'];
   readonly name?: string;
   readonly limit: number;
   /** Ignored when `after` is given. */
   readonly offset?: number;
   readonly after?: ListCursor;
+}
+
+function isInFilters(document: Document, filters: DocumentFilters): boolean {
+  return (
+    (filters.collection_id === undefined || document.collection_id === filters.collection_id) &&
+    (filters.kind === undefined || (document.source_type === 'wiki') === (filters.kind === 'page')) &&
+    (filters.status === undefined || document.status === filters.status) &&
+    (filters.updated_since === undefined || Date.parse(document.updated_at) >= Date.parse(filters.updated_since))
+  );
 }
 
 export interface DocumentPage {
@@ -213,7 +230,7 @@ export interface DocumentsRepository {
   list(workspaceId: string, opts?: ListDocumentsOptions): Promise<Document[]>;
   /** One page in order of creation, without the text. */
   listPage(workspaceId: string, opts: DocumentPageOptions): Promise<DocumentPage>;
-  count(workspaceId: string, opts?: ListDocumentsOptions): Promise<number>;
+  count(workspaceId: string, filters?: DocumentFilters): Promise<number>;
   update(
     workspaceId: string,
     id: string,
@@ -429,7 +446,7 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
         .filter(
           (d) =>
             d.workspace_id === workspaceId &&
-            (opts.collection_id === undefined || d.collection_id === opts.collection_id) &&
+            isInFilters(d, opts) &&
             (opts.source_type === undefined || d.source_type === opts.source_type) &&
             (opts.name === undefined || d.name === opts.name),
         )
@@ -445,13 +462,9 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
         .map((document) => ({ document, created_at: document.created_at }));
       return Promise.resolve(toDocumentPage(rows, opts.limit));
     },
-    count(workspaceId, opts) {
+    count(workspaceId, filters = {}) {
       return Promise.resolve(
-        Array.from(store.values()).filter(
-          (d) =>
-            d.workspace_id === workspaceId &&
-            (opts?.collection_id === undefined || d.collection_id === opts.collection_id),
-        ).length,
+        Array.from(store.values()).filter((d) => d.workspace_id === workspaceId && isInFilters(d, filters)).length,
       );
     },
     update(workspaceId, id, input) {

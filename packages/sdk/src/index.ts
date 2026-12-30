@@ -70,6 +70,7 @@ export { ROUTES, EXEMPT_PATHS } from './routes.js';
 export type { RouteEntry } from './routes.js';
 
 export type {
+  ListDocumentsQuery,
   ListQuery,
   RetrievalStrategy,
   RetrievalParams,

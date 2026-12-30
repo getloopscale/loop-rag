@@ -10,7 +10,7 @@ import type {
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';
-import type { DeleteOptions, DocumentContent, DocumentOriginal, DocumentSummary, ListQuery, ReprocessParams } from '../types.js';
+import type { DeleteOptions, DocumentContent, DocumentOriginal, DocumentSummary, ListDocumentsQuery, ReprocessParams } from '../types.js';
 
 
 export class Documents extends APIResource {
@@ -32,7 +32,7 @@ export class Documents extends APIResource {
   createFromFile(form: FormData): Promise<Document> {
     return this.client.post<Document>('/v1/documents', { body: form, idempotent: true });
   }
-  list(query?: ListQuery): Promise<CursorPage<Document>> {
+  list(query?: ListDocumentsQuery): Promise<CursorPage<Document>> {
     return this.client.getPage<Document>('/v1/documents', query);
   }
   retrieve(id: string): Promise<Document> {
