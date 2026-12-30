@@ -20,6 +20,11 @@ const cell = (text: string): OfficeNodeLike => ({ type: 'cell', text });
 const row = (cells: string[]): OfficeNodeLike => ({ type: 'row', children: cells.map(cell) });
 const table = (rows: string[][]): OfficeNodeLike => ({ type: 'table', children: rows.map(row) });
 const sheet = (rows: string[][]): OfficeNodeLike => ({ type: 'sheet', children: rows.map(row) });
+/** A row as the parser gives it: an empty cell is left out, and the others say their column. */
+const placedRow = (cells: Record<number, string>): OfficeNodeLike => ({
+  type: 'row',
+  children: Object.entries(cells).map(([col, text]) => ({ type: 'cell', text, metadata: { row: 0, col: Number(col) } })),
+});
 const imageAttachment = (b64: string, name = 'image1.png'): AttachmentFixture => ({
   type: 'image',
   mimeType: 'image/png',
@@ -171,8 +176,8 @@ describe('createOfficeLoader (M3 T2.1 — hi-res tables + embedded images)', () 
     // the table's cell text is preserved as plain text
     const allText = chunks.map((c) => c.text).join('\n');
     expect(allText).toContain('intro');
-    expect(allText).toContain('a b');
-    expect(allText).toContain('1 2');
+    expect(allText).toContain('a | b');
+    expect(allText).toContain('1 | 2');
   });
 
   it('M4 hi_res default unchanged — tables + images still emit without textOnly', async () => {
@@ -184,6 +189,64 @@ describe('createOfficeLoader (M3 T2.1 — hi-res tables + embedded images)', () 
     const chunks = await collect(loader, Buffer.from('x'));
     expect(chunks.some((c) => c.meta.contentType === 'table')).toBe(true);
     expect(chunks.some((c) => c.meta.contentType === 'image')).toBe(true);
+  });
+
+  it('keeps each value of a sheet under its column when a cell is empty', async () => {
+    const stock: OfficeNodeLike = {
+      type: 'sheet',
+      children: [placedRow({ 0: 'Product', 1: 'City', 2: 'Price' }), placedRow({ 0: 'Pen', 2: '1.5' })],
+    };
+    const load = (textOnly: boolean) =>
+      collect(createOfficeLoader({ textOnly, parse: () => Promise.resolve(ast([stock])) }), Buffer.from('x'));
+
+    expect((await load(true))[0]!.text).toBe('Product | City | Price\nProduct: Pen | Price: 1.5');
+    const [chunk] = await load(false);
+    expect(chunk!.text).toBe('Product | City | Price\nProduct: Pen | Price: 1.5');
+    expect(chunk!.meta.table?.rows).toEqual([['Product', 'City', 'Price'], ['Pen', '', '1.5']]);
+  });
+
+  it('keeps a row that starts after an empty column', async () => {
+    const parse = () => Promise.resolve(ast([{ type: 'table', children: [placedRow({ 0: 'a', 1: 'b' }), placedRow({ 1: '2' })] }]));
+    const [chunk] = await collect(createOfficeLoader({ parse }), Buffer.from('x'));
+    expect(chunk!.meta.table?.rows).toEqual([['a', 'b'], ['', '2']]);
+  });
+
+  it('marks an empty cell of a table that has no names, in the fast tier', async () => {
+    const node: OfficeNodeLike = { type: 'table', children: [placedRow({ 0: 'Plan', 1: '2024', 2: '2025' }), placedRow({ 0: 'Basic', 2: '120' })] };
+    const parse = () => Promise.resolve(ast([node]));
+    const [chunk] = await collect(createOfficeLoader({ parse, textOnly: true }), Buffer.from('x'));
+    expect(chunk!.text).toBe('Plan | 2024 | 2025\nBasic |  | 120');
+  });
+
+  it('names the columns of a sheet that starts with a title', async () => {
+    const parse = () =>
+      Promise.resolve(ast([sheet([['Price list'], ['Product', 'City', 'Price'], ['Pen', 'Recife', '1.5']])]));
+    const [chunk] = await collect(createOfficeLoader({ parse, textOnly: true }), Buffer.from('x'));
+    expect(chunk!.text).toBe('Price list\nProduct | City | Price\nProduct: Pen | City: Recife | Price: 1.5');
+  });
+
+  it('does not take the first line of a form for the names of columns', async () => {
+    const parse = () => Promise.resolve(ast([sheet([['Name', 'Ana'], ['City', 'Recife']])]));
+    const [chunk] = await collect(createOfficeLoader({ parse, textOnly: true }), Buffer.from('x'));
+    expect(chunk!.text).toBe('Name | Ana\nCity | Recife');
+  });
+
+  it('keeps every row and every column of a large sheet in the text', async () => {
+    const wide = Array.from({ length: 150 }, (_v, i) => `c${i}`);
+    const rows = [wide, ...Array.from({ length: 3000 }, (_v, i) => [`item ${i}`, 'x', 'y'])];
+    for (const textOnly of [true, false]) {
+      const parse = () => Promise.resolve(ast([sheet(rows)]));
+      const [chunk] = await collect(createOfficeLoader({ parse, textOnly }), Buffer.from('x'));
+      expect(chunk!.text).toContain('c0: item 2999 | c1: x');
+      expect(chunk!.text).toContain('c149');
+      expect(chunk!.meta.table?.rows.length ?? 0).toBeLessThanOrEqual(2000);
+    }
+  });
+
+  it('keeps the text of the tables above maxTables', async () => {
+    const parse = () => Promise.resolve(ast([table([['a', 'b'], ['1', '2']]), table([['c', 'd'], ['3', '4']])]));
+    const chunks = await collect(createOfficeLoader({ parse, maxTables: 1 }), Buffer.from('x'));
+    expect(chunks.map((c) => [c.meta.contentType, c.text.includes('3')])).toEqual([['table', false], [undefined, true]]);
   });
 
   it('pads a ragged table to a rectangular grid (EC-5)', async () => {

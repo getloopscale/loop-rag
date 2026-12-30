@@ -14,9 +14,10 @@
  * and `recognize` (image → text) seams are injectable for deterministic tests.
  */
 
+import { createRowWriter, type PlacedCell } from './named-rows.js';
 import { createOcrLoader } from './ocr-loader.js';
-import { gridToMarkdown, gridToText, isEmittableTable, tableNodeToGrid } from './office-table.js';
-import type { OfficeNodeLike } from './office-table.js';
+import { gridOf, gridToMarkdown, isEmittableTable, placedRows, rowOfNames, withGaps } from './office-table.js';
+import type { OfficeNodeLike, TableGrid } from './office-table.js';
 import { LoaderError } from './types.js';
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
 
@@ -66,20 +67,22 @@ const TEXT_LEAF = new Set(['paragraph', 'heading', 'list', 'text', 'code', 'note
 interface WalkItem {
   kind: 'text' | 'table';
   text?: string;
-  grid?: ReturnType<typeof tableNodeToGrid>;
+  grid?: TableGrid;
+  rows?: PlacedCell[][];
+  isSheet?: boolean;
 }
 
 /** Depth-first walk yielding text runs and table grids in document order. */
 function* walk(nodes: OfficeNodeLike[]): Generator<WalkItem> {
   for (const node of nodes) {
     if (node.type === 'table' || node.type === 'sheet') {
-      const grid = tableNodeToGrid(node);
+      const rows = placedRows(node).filter((row) => row.length > 0);
+      const grid = gridOf(rows);
       if (grid !== null && isEmittableTable(grid)) {
-        yield { kind: 'table', grid };
-      } else if (grid !== null) {
-        // Degenerate table/sheet (single column/row) → keep its cell text (D3).
-        const flat = grid.rows.flat().join(' ').trim();
-        if (flat.length > 0) yield { kind: 'text', text: flat };
+        yield { kind: 'table', grid, rows, isSheet: node.type === 'sheet' };
+      } else if (rows.length > 0) {
+        // One row or one column is not a table. Its text stays.
+        yield { kind: 'text', text: rows.map((row) => row.map(([, value]) => value).join(' ')).join('\n') };
       } else if (typeof node.text === 'string' && node.text.trim().length > 0) {
         yield { kind: 'text', text: node.text.trim() };
       }
@@ -118,6 +121,13 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
       let chunkIndex = 0;
       let tablesEmitted = 0;
       let textBuffer: string[] = [];
+      const write = createRowWriter();
+      /** The table of a document can have its labels in the first column, so only a sheet gets names. */
+      const rowsToText = (rows: readonly PlacedCell[][], isSheet: boolean): string => {
+        const at = isSheet ? rowOfNames(rows) : -1;
+        const names = at < 0 ? undefined : new Map(rows[at]);
+        return rows.map((row, i) => (names !== undefined && i > at ? write(row, names) : write(withGaps(row)))).join('\n');
+      };
 
       const flushText = function* (): Generator<LoadedChunk> {
         if (textBuffer.length === 0) return;
@@ -132,17 +142,18 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
           textBuffer.push(item.text);
           continue;
         }
-        if (item.kind === 'table' && item.grid !== null && item.grid !== undefined) {
-          // M4 fast tier — fold the table into plain text (no structured table chunk).
-          if (textOnly) {
-            textBuffer.push(gridToText(item.grid));
+        if (item.kind === 'table' && item.grid !== undefined && item.rows !== undefined) {
+          const text = (): string => rowsToText(item.rows!, item.isSheet === true);
+          // The fast tier has no table passages, and neither has a table above the limit.
+          if (textOnly || tablesEmitted >= maxTables) {
+            textBuffer.push(text());
             continue;
           }
-          if (tablesEmitted >= maxTables) continue;
           yield* flushText(); // preserve document order: text before this table
           tablesEmitted++;
           yield {
-            text: gridToMarkdown(item.grid),
+            // A sheet can be long, and only its rows with names can be cut. The grid has the start of it.
+            text: item.isSheet === true ? text() : gridToMarkdown(item.grid),
             meta: {
               sourceUri,
               chunkIndex: chunkIndex++,
