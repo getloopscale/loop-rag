@@ -28,7 +28,8 @@ describe('startWorkerHeartbeat', () => {
   });
   afterEach(() => {
     heartbeat?.stop();
-    rmSync(directory, { recursive: true, force: true });
+    // A beat that had already started can write the file while the folder is removed.
+    rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
   });
 
   it('keeps the file recent while the database answers', async () => {
