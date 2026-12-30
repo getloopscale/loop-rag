@@ -7,7 +7,7 @@
  * injectable so refresh + SOQL are unit-tested without a live org (Dropbox precedent).
  * A non-2xx maps to a typed `SalesforceApiError`; a 401 on a query triggers ONE re-refresh.
  */
-import { SalesforceApiError, type SalesforceClient } from './salesforce-connector.js';
+import { SalesforceApiError, type SalesforceClient, type SalesforceRecordRef } from './salesforce-connector.js';
 
 const API_VERSION = 'v59.0';
 
@@ -23,6 +23,9 @@ export interface SalesforceClientDeps {
 
 interface QueryResponse {
   readonly records?: readonly Record<string, unknown>[];
+  readonly done?: boolean;
+  /** Where the next 2,000 records are, when `done` is false. */
+  readonly nextRecordsUrl?: string;
 }
 
 export function createSalesforceClient(deps: SalesforceClientDeps): SalesforceClient {
@@ -42,7 +45,8 @@ export function createSalesforceClient(deps: SalesforceClientDeps): SalesforceCl
       body,
     });
     const text = await res.text();
-    if (!res.ok) throw new SalesforceApiError(`Salesforce token refresh failed (${res.status}): ${text}`, res.status);
+    // Salesforce answers 400 to a refresh token that was revoked.
+    if (!res.ok) throw new SalesforceApiError(`Salesforce token refresh failed: ${res.status}`, res.status === 400 ? 401 : res.status);
     const parsed = JSON.parse(text) as { access_token?: string };
     if (parsed.access_token == null || parsed.access_token === '') {
       throw new SalesforceApiError('Salesforce returned no access_token on refresh', 0);
@@ -50,9 +54,20 @@ export function createSalesforceClient(deps: SalesforceClientDeps): SalesforceCl
     accessToken = parsed.access_token;
   }
 
-  async function query(soql: string): Promise<QueryResponse> {
+  const query = (soql: string): Promise<QueryResponse> =>
+    getRecords(`/services/data/${API_VERSION}/query?q=${encodeURIComponent(soql)}`);
+
+  const queryMore = (nextRecordsUrl: string | undefined): Promise<QueryResponse> => {
+    // Only a path: the token must not go to another address.
+    if (nextRecordsUrl?.startsWith('/services/data/') !== true) {
+      throw new SalesforceApiError('Salesforce cut the list and did not say where it goes on', 0);
+    }
+    return getRecords(nextRecordsUrl);
+  };
+
+  async function getRecords(path: string): Promise<QueryResponse> {
     if (accessToken === undefined) await refresh();
-    const url = `${deps.instanceUrl}/services/data/${API_VERSION}/query?q=${encodeURIComponent(soql)}`;
+    const url = `${deps.instanceUrl}${path}`;
     let res = await doFetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
     if (res.status === 401) {
       // The access token expired mid-sync → re-refresh ONCE and retry.
@@ -64,18 +79,23 @@ export function createSalesforceClient(deps: SalesforceClientDeps): SalesforceCl
   }
 
   return {
-    async queryIds(sinceModstamp: string): Promise<{ ids: string[]; maxModstamp: string }> {
+    async queryIds(sinceModstamp: string): Promise<{ records: SalesforceRecordRef[]; maxModstamp: string }> {
       // SOQL datetime literals are UNQUOTED — so validate the cursor is a well-formed ISO-8601
       // datetime before interpolating (defense-in-depth vs SOQL injection). A malformed cursor
       // (or an injection attempt) → omit the WHERE → a full scan (the sha-dedup keeps it cheap).
       const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
       const where = ISO_DATETIME.test(sinceModstamp) ? ` WHERE SystemModstamp > ${sinceModstamp}` : '';
       const soql = `SELECT Id, SystemModstamp FROM ${deps.object}${where} ORDER BY SystemModstamp`;
-      const body = await query(soql);
-      const records = body.records ?? [];
-      const ids = records.map((r) => String(r['Id']));
-      const maxModstamp = records.length > 0 ? String(records[records.length - 1]!['SystemModstamp']) : '';
-      return { ids, maxModstamp };
+      const records: SalesforceRecordRef[] = [];
+      for (let page = await query(soql); ; page = await queryMore(page.nextRecordsUrl)) {
+        if (page.records === undefined) throw new SalesforceApiError('Salesforce sent a list without records', 0);
+        for (const record of page.records) {
+          records.push({ id: String(record['Id']), modstamp: String(record['SystemModstamp']) });
+        }
+        if (page.done !== false) break;
+      }
+      const maxModstamp = records.at(-1)?.modstamp ?? '';
+      return { records, maxModstamp };
     },
 
     async getRecordText(id: string): Promise<string> {

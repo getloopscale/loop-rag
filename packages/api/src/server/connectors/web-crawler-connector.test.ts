@@ -28,6 +28,9 @@ function fakeSite(pages: Record<string, string | Error>): PageFetcher {
 
 const allowAllRobots: RobotsChecker = { isAllowed: () => true };
 
+/** What the crawl could read. */
+const readable = (refs: SourceRef[]): string[] => refs.filter((ref) => ref.error === undefined && ref.removed !== true).map((ref) => ref.externalId);
+
 async function collect(sources: AsyncIterable<SourceRef>): Promise<SourceRef[]> {
   const out: SourceRef[] = [];
   for await (const s of sources) out.push(s);
@@ -71,7 +74,7 @@ describe('WebCrawlerConnector', () => {
     });
     const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     const refs = await collect((await conn.discover()).sources);
-    expect(refs.map((r) => r.externalId)).toEqual(['https://example.com/', 'https://example.com/good']);
+    expect(readable(refs)).toEqual(['https://example.com/', 'https://example.com/good']);
   });
 
   it('follows the links of a page with many lines in little time', async () => {
@@ -94,7 +97,7 @@ describe('WebCrawlerConnector', () => {
     });
     const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots, onSkip });
     const refs = await collect((await conn.discover()).sources);
-    expect(refs.map((r) => r.externalId)).toEqual(['https://example.com/', 'https://example.com/good']);
+    expect(readable(refs)).toEqual(['https://example.com/', 'https://example.com/good']);
     expect(onSkip).toHaveBeenCalledWith({ reason: 'page_unreadable', url: 'https://example.com/broken' });
   });
 
@@ -165,7 +168,7 @@ describe('WebCrawlerConnector', () => {
     const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     const refs = await collect((await conn.discover()).sources);
     // the SSRF-blocked link is skipped; the seed + /ok are still yielded
-    expect(refs.map((r) => r.externalId).sort()).toEqual(['https://example.com/', 'https://example.com/ok']);
+    expect(readable(refs).sort()).toEqual(['https://example.com/', 'https://example.com/ok']);
   });
 
   it('test_per_page_404_skipped', async () => {
@@ -176,7 +179,7 @@ describe('WebCrawlerConnector', () => {
     });
     const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     const refs = await collect((await conn.discover()).sources);
-    expect(refs.map((r) => r.externalId)).not.toContain('https://example.com/missing');
+    expect(readable(refs)).not.toContain('https://example.com/missing');
     expect(refs.map((r) => r.externalId)).toContain('https://example.com/ok');
   });
 
@@ -247,7 +250,7 @@ describe('WebCrawlerConnector', () => {
     const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     const refs = await collect((await conn.discover()).sources);
     // the oversized page is skipped; the seed + /ok are still yielded (not a whole-run abort)
-    expect(refs.map((r) => r.externalId).sort()).toEqual(['https://example.com/', 'https://example.com/ok']);
+    expect(readable(refs).sort()).toEqual(['https://example.com/', 'https://example.com/ok']);
   });
 
   it('fetch() on a cache MISS surfaces a typed skip; a connection-scoped fetcher error propagates', async () => {
@@ -285,5 +288,31 @@ describe('parseWebConfig', () => {
     expect(() => parseWebConfig('42')).toThrow(/not an object/);
     expect(() => parseWebConfig('null')).toThrow(/not an object/);
     expect(() => parseWebConfig(JSON.stringify({ maxDepth: 1 }))).toThrow(/missing seedUrl/);
+  });
+
+  it('tells that a page is gone, that one failed, and that the listing was complete', async () => {
+    const answers: Record<string, FetchedPage> = {
+      [SEED]: { status: 200, contentType: 'text/html', body: '<a href="/gone">1</a><a href="/down">2</a>' },
+      'https://example.com/gone': { status: 410, contentType: '', body: '' },
+      'https://example.com/down': { status: 503, contentType: '', body: '' },
+    };
+    const fetcher: PageFetcher = { fetchPage: (url) => Promise.resolve(answers[url] ?? null) };
+    const { sources, isComplete } = await createWebCrawlerConnector(cfg(), { fetcher, robotsFor: async () => allowAllRobots }).discover();
+    const refs = await collect(sources);
+    expect(refs[1]).toMatchObject({ externalId: 'https://example.com/gone', removed: true });
+    expect(refs[2]?.error).toMatchObject({ status: 503 });
+    expect(isComplete?.()).toBe(true);
+  });
+
+  it('does not call the listing complete when it stops at the limit of pages', async () => {
+    const site = fakeSite({ [SEED]: '<a href="/a">a</a><a href="/b">b</a>', 'https://example.com/a': 'a', 'https://example.com/b': 'b' });
+    const { sources, isComplete } = await createWebCrawlerConnector(cfg({ maxPages: 2 }), { fetcher: site, robotsFor: async () => allowAllRobots }).discover();
+    expect(await collect(sources)).toHaveLength(2);
+    expect(isComplete?.()).toBe(false);
+  });
+
+  it('reads a page that is not in this crawl', async () => {
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: fakeSite({ 'https://example.com/old': '<p>still here</p>' }), robotsFor: async () => allowAllRobots });
+    expect(await conn.fetch({ externalId: 'https://example.com/old', name: 'old', mimeType: 'text/html' })).toMatchObject({ text: 'still here' });
   });
 });

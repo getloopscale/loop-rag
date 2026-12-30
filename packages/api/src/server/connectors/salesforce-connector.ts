@@ -12,10 +12,16 @@ import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'loopra
 
 import { SourceUnavailableError } from './connector-sync.js';
 
+export interface SalesforceRecordRef {
+  readonly id: string;
+  /** The `SystemModstamp` of the record. */
+  readonly modstamp: string;
+}
+
 /** Narrow port over the Salesforce REST/SOQL API (the DIP boundary; raw-fetch impl in `salesforce-client.ts`). */
 export interface SalesforceClient {
-  /** Ids of records modified since `sinceModstamp` (empty = all), + the max SystemModstamp seen (new cursor). */
-  queryIds(sinceModstamp: string): Promise<{ ids: string[]; maxModstamp: string }>;
+  /** The records modified since `sinceModstamp` (empty = all), + the max SystemModstamp seen (new cursor). */
+  queryIds(sinceModstamp: string): Promise<{ records: SalesforceRecordRef[]; maxModstamp: string }>;
   /** The configured text fields of one record, composed into a single string. */
   getRecordText(id: string): Promise<string>;
 }
@@ -77,10 +83,12 @@ export function createSalesforceConnector(client: SalesforceClient): Connector {
     providerId: 'salesforce',
 
     async discover(cursor?: string): Promise<DiscoverResult> {
-      const { ids, maxModstamp } = await client.queryIds(cursor ?? '');
-      const sources: SourceRef[] = ids.map((id) => ({ externalId: id, name: id, mimeType: 'text/plain', removed: false }));
+      const { records, maxModstamp } = await client.queryIds(cursor ?? '');
+      const sources: SourceRef[] = records.map(({ id, modstamp }) => ({
+        externalId: id, name: id, mimeType: 'text/plain', version: modstamp, removed: false,
+      }));
       // Advance the cursor to the newest SystemModstamp seen (empty run keeps the prior cursor).
-      return { sources: fromArray(sources), nextCursor: maxModstamp !== '' ? maxModstamp : (cursor ?? '') };
+      return { sources: fromArray(sources), nextCursor: maxModstamp !== '' ? maxModstamp : (cursor ?? ''), isComplete: () => (cursor ?? '') === '' };
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {

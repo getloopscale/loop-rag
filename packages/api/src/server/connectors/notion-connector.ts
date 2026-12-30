@@ -53,13 +53,14 @@ export function createNotionConnector(client: NotionClient): Connector {
             name: page.title,
             mimeType: 'text/plain',
             modifiedTime: page.lastEditedTime,
+            version: page.lastEditedTime,
             removed: page.archived,
           });
         }
         if (!res.hasMore || res.nextCursor === null) break;
         pageCursor = res.nextCursor;
       }
-      return { sources: fromArray(sources), nextCursor: newest };
+      return { sources: fromArray(sources), nextCursor: newest, isComplete: () => watermark === '' };
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {

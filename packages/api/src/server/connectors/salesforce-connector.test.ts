@@ -15,7 +15,7 @@ async function collect(stream: AsyncIterable<SourceRef>): Promise<SourceRef[]> {
 
 function fakeClient(over: Partial<SalesforceClient>): SalesforceClient {
   return {
-    queryIds: vi.fn(async () => ({ ids: [], maxModstamp: '' })),
+    queryIds: vi.fn(async () => ({ records: [], maxModstamp: '' })),
     getRecordText: vi.fn(async (id: string) => `text-${id}`),
     ...over,
   };
@@ -23,7 +23,7 @@ function fakeClient(over: Partial<SalesforceClient>): SalesforceClient {
 
 describe('salesforce-connector (M3 T1.2)', () => {
   it('test_discover_queries_ids_and_advances_modstamp', async () => {
-    const client = fakeClient({ queryIds: vi.fn(async () => ({ ids: ['001x', '002y'], maxModstamp: '2026-07-01T00:00:00Z' })) });
+    const client = fakeClient({ queryIds: vi.fn(async () => ({ records: [{ id: '001x', modstamp: 'm1' }, { id: '002y', modstamp: 'm2' }], maxModstamp: '2026-07-01T00:00:00Z' })) });
     const conn = createSalesforceConnector(client);
     const res = await conn.discover('2026-06-01T00:00:00Z');
     const sources = await collect(res.sources);
@@ -33,7 +33,7 @@ describe('salesforce-connector (M3 T1.2)', () => {
   });
 
   it('test_discover_empty_run_keeps_prior_cursor', async () => {
-    const client = fakeClient({ queryIds: vi.fn(async () => ({ ids: [], maxModstamp: '' })) });
+    const client = fakeClient({ queryIds: vi.fn(async () => ({ records: [], maxModstamp: '' })) });
     const conn = createSalesforceConnector(client);
     const res = await conn.discover('2026-06-01T00:00:00Z');
     expect(res.nextCursor).toBe('2026-06-01T00:00:00Z'); // no new records → cursor unchanged

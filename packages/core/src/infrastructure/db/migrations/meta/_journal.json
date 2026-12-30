@@ -344,6 +344,13 @@
       "when": 1798636332311,
       "tag": "0048_search_vector_by_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798637163178,
+      "tag": "0049_connection_runs",
+      "breakpoints": true
     }
   ]
 }

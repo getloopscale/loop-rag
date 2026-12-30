@@ -83,7 +83,8 @@ export function createConfluenceClient(accessToken: string, fetchImpl?: Atlassia
       const params = new URLSearchParams({ cql: opts.cql, limit: String(DEFAULT_LIMIT), expand: 'version' });
       if (opts.cursor !== undefined && opts.cursor !== '') params.set('cursor', opts.cursor);
       const body = (await call(`/content/search?${params.toString()}`)) as SearchEnvelope;
-      const pages: ConfluencePage[] = (body.results ?? [])
+      if (body.results === undefined) throw new Error('confluence sent a list without results');
+      const pages: ConfluencePage[] = body.results
         .filter((r): r is { id: string; title?: string; version?: { when?: string } } => typeof r.id === 'string')
         .map((r) => ({ id: r.id, title: r.title ?? r.id, lastModified: r.version?.when ?? '' }));
       return { pages, nextCursor: nextCursorFrom(body._links?.next) };

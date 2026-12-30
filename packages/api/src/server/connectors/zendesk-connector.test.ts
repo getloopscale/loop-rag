@@ -5,12 +5,12 @@ import { createZendeskConnector, parseZendeskConfig, serializeZendeskConfig, Zen
 
 async function collect(s: AsyncIterable<SourceRef>): Promise<SourceRef[]> { const o: SourceRef[] = []; for await (const x of s) o.push(x); return o; }
 function fakeClient(over: Partial<ZendeskClient>): ZendeskClient {
-  return { listArticleIds: vi.fn(async () => []), getArticle: vi.fn(async (id: string) => ({ title: `T-${id}`, bodyHtml: `<p>body-${id}</p>` })), ...over };
+  return { listArticles: vi.fn(async () => []), getArticle: vi.fn(async (id: string) => ({ title: `T-${id}`, bodyHtml: `<p>body-${id}</p>` })), ...over };
 }
 
 describe('zendesk-connector (M5 T1.2)', () => {
   it('test_discover_lists_article_ids', async () => {
-    const client = fakeClient({ listArticleIds: vi.fn(async () => ['1', '2']) });
+    const client = fakeClient({ listArticles: vi.fn(async () => [{ id: '1', title: 'T-1', updatedAt: 'u1' }, { id: '2', title: 'T-2', updatedAt: 'u1' }]) });
     const sources = await collect((await createZendeskConnector(client).discover()).sources);
     expect(sources.map((s) => s.externalId)).toEqual(['article:1', 'article:2']);
     expect(sources[0]!.mimeType).toBe('text/html');

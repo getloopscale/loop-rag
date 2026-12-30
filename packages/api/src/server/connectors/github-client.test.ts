@@ -29,7 +29,7 @@ describe('github-client (M2 T1.2)', () => {
     });
     const client = createGithubClient({ token: 'tok', fetchImpl: mockFetch as unknown as typeof fetch });
     const paths = await client.listPaths('o/r');
-    expect(paths).toEqual(['README.md', 'docs/guide.md']); // folder excluded
+    expect(paths.map((file) => file.path)).toEqual(['README.md', 'docs/guide.md']); // folder excluded
     const init = mockFetch.mock.calls[0]![1] as RequestInit;
     expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer tok');
     expect((init.headers as Record<string, string>)['User-Agent']).toBe('looprag-connector');

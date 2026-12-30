@@ -6,10 +6,12 @@
  * the pagination + Basic-auth are unit-tested without a live Zendesk (Dropbox precedent). A
  * non-2xx maps to a typed `ZendeskApiError` (Rule 8).
  */
-import { ZendeskApiError, type ZendeskArticle, type ZendeskClient } from './zendesk-connector.js';
+import { ZendeskApiError, type ZendeskArticle, type ZendeskArticleRef, type ZendeskClient } from './zendesk-connector.js';
 
 interface ArticleSummary {
   readonly id?: number | string;
+  readonly title?: string;
+  readonly updated_at?: string;
 }
 interface ArticlesPage {
   readonly articles?: readonly ArticleSummary[];
@@ -41,16 +43,19 @@ export function createZendeskClient(deps: ZendeskClientDeps): ZendeskClient {
   }
 
   return {
-    async listArticleIds(): Promise<string[]> {
-      const ids: string[] = [];
+    async listArticles(): Promise<ZendeskArticleRef[]> {
+      const found: ZendeskArticleRef[] = [];
       let url: string | null = `${base}/help_center/articles.json?page[size]=100`;
       while (url != null) {
         const page: ArticlesPage = await get<ArticlesPage>(url);
-        for (const a of page.articles ?? []) if (a.id != null) ids.push(String(a.id));
+        if (page.articles === undefined) throw new ZendeskApiError('zendesk sent a list without articles', 0);
+        for (const a of page.articles) {
+          if (a.id != null) found.push({ id: String(a.id), title: a.title ?? String(a.id), updatedAt: a.updated_at ?? '' });
+        }
         // Cursor pagination: follow links.next while has_more.
         url = page.meta?.has_more === true ? (page.links?.next ?? null) : null;
       }
-      return ids;
+      return found;
     },
 
     async getArticle(id: string): Promise<ZendeskArticle> {

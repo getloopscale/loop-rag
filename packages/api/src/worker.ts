@@ -406,6 +406,14 @@ export function createIngestJobHandler(
   };
 }
 
+interface ConnectorSyncJob {
+  readonly connection_id: string;
+  readonly workspace_id: string;
+  readonly only_failed?: boolean;
+}
+
+const CONNECTOR_SYNCS_AT_ONCE = 4;
+
 interface SetupWorkerDeps {
   readonly pool: Pool;
   readonly queue: PgBoss;
@@ -432,7 +440,7 @@ interface SetupWorkerDeps {
   readonly setupDrain?: (opts: SetupGracefulDrainOptions) => void;
   /** M12 connector-foundation: optional per-connection sync handler. Registered
    * only when the connector env (vault key + Google OAuth app secret) is present. */
-  readonly connectorSync?: (payload: { connection_id: string; workspace_id: string }) => Promise<void>;
+  readonly connectorSync?: (payload: ConnectorSyncJob) => Promise<void>;
   /**
    * #243: registers the webhook delivery consumer and starts the orphan reconciler, returning
    * the reconciler's handle. Tenant-spanning work, so it lives here and not in the API, which
@@ -507,14 +515,14 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   // M12 connector-foundation: register the connector-sync handler when wired.
   if (deps.connectorSync !== undefined) {
     const connectorSync = deps.connectorSync;
-    await deps.queue.work<{ connection_id: string; workspace_id: string }>(
-      JOB_NAMES.CONNECTOR_SYNC,
-      async (jobs) => {
+    // Several at once: a large source takes long, and the others would wait for it.
+    for (let loop = 0; loop < CONNECTOR_SYNCS_AT_ONCE; loop += 1) {
+      await deps.queue.work<ConnectorSyncJob>(JOB_NAMES.CONNECTOR_SYNC, async (jobs) => {
         for (const job of jobs) {
           await connectorSync(job.data);
         }
-      },
-    );
+      });
+    }
   }
   // F-pipe-11 absorbed: `async () => { await ... }` reads as "drain step"
   // unambiguously; the previous `.then(() => undefined)` was a TS type-narrow
@@ -985,13 +993,13 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   const bxClientId = deps.env['BOX_OAUTH_CLIENT_ID'];
   const bxClientSecret = deps.env['BOX_OAUTH_CLIENT_SECRET'];
   let connectorSync:
-    | ((payload: { connection_id: string; workspace_id: string }) => Promise<void>)
+    | ((payload: ConnectorSyncJob) => Promise<void>)
     | undefined;
   // M16: the connector-sync consumer always wires (the `web` provider needs no
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { createZendeskClient }, { createZendeskConnector, parseZendeskConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { createZendeskClient }, { createZendeskConnector, parseZendeskConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresConnectionItems }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -1030,6 +1038,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/zendesk-connector.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
+        import('./server/store/connection-items.js'),
         import('./server/store/webhook-endpoints-store-pg.js'),
         import('./server/webhooks/webhook-enqueuer.js'),
         import('@paralleldrive/cuid2'),
@@ -1154,9 +1163,13 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     });
     connectorSync = (payload): Promise<void> =>
       syncConnection(
-        { connectionsRepo, documentsRepo: docsRepo, queue, vault, tokenService: tokenServiceFor, emitVersionCreated, connectorFactory },
+        {
+          connectionsRepo, items: createPostgresConnectionItems(pool, payload.workspace_id), documentsRepo: docsRepo, queue, vault,
+          tokenService: tokenServiceFor, emitVersionCreated, connectorFactory,
+        },
         payload.workspace_id,
         payload.connection_id,
+        { onlyFailed: payload.only_failed === true },
       ).then(() => undefined);
   }
 
@@ -1193,6 +1206,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       startMaintenance({
         pool,
         originalStorage: originalStorageFrom(deps.env),
+        connectorQueue: connectorSync === undefined ? undefined : queue,
         info: (message) => log.info(`[worker] ${message}`),
         warn: (message) => log.warn(`[worker] ${message}`),
       }),

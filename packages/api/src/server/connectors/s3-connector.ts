@@ -2,21 +2,9 @@
  * M15 connector (T3.1) — the Amazon S3 connector.
  *
  * Implements the domain `Connector` port over the `S3SourceClient` (DIP, hermetic-
- * testable). S3 keyset pagination maps directly onto the port's opaque cursor
- * (blueprint ADR-2): `discover(cursor)` returns ONE `ListObjectsV2` page,
- * `nextCursor = NextContinuationToken` while truncated, else `''` (sweep complete;
- * next run restarts a full sweep — the `resolveIngest` sha256 dedup makes unchanged
- * objects a cheap no-op). The object `Key` is the stable `external_id`. Change
- * detection is delegated to the sha-dedup, so the connector carries NO watermark.
- * A vanished object (`NoSuchKey`) at fetch time → a per-source skip (ADR-5).
- *
- * KNOWN LIMITATION (ADR-5, deferred): bucket DELETIONS are not propagated — an
- * object removed from the bucket leaves its already-ingested document in the
- * collection (S3 has no changes-since API; detecting removals needs a full-sweep
- * external_id set-diff, deferred to a follow-up). Erasure/retention of deleted
- * source content is therefore a documented follow-up, not an M15 guarantee.
- *
- * @see .claude/knowledge-base/discoveries/blueprints/s3-connector-blueprint.md § 1
+ * testable). Each run lists the whole bucket, page after page, and the date and size
+ * of an object tell whether it has to be read again. The object `Key` is the stable
+ * `external_id`. A vanished object (`NoSuchKey`) at fetch time → a per-source skip.
  */
 import { extname, basename } from 'node:path';
 
@@ -68,22 +56,26 @@ export function createS3Connector(client: S3SourceClient): Connector {
   return {
     providerId: 's3',
 
-    async discover(cursor?: string): Promise<DiscoverResult> {
-      const result = await client.list(cursor !== undefined && cursor !== '' ? { cursor } : {});
+    async discover(): Promise<DiscoverResult> {
       const sources: SourceRef[] = [];
-      for (const obj of result.objects) {
-        const mimeType = mimeFromKey(obj.key);
-        if (mimeType === undefined) continue; // unsupported type — skip
-        sources.push({
-          externalId: obj.key,
-          name: basename(obj.key),
-          mimeType,
-          ...(obj.lastModified !== undefined ? { modifiedTime: obj.lastModified.toISOString() } : {}),
-          removed: false,
-        });
-      }
-      // Empty nextCursor = the sweep is complete (S3 was not truncated).
-      return { sources: fromArray(sources), nextCursor: result.nextCursor ?? '' };
+      let page: string | undefined;
+      do {
+        const result = await client.list(page === undefined ? {} : { cursor: page });
+        for (const obj of result.objects) {
+          const mimeType = mimeFromKey(obj.key);
+          if (mimeType === undefined) continue; // unsupported type — skip
+          const modified = obj.lastModified?.toISOString();
+          sources.push({
+            externalId: obj.key,
+            name: basename(obj.key),
+            mimeType,
+            ...(modified === undefined ? {} : { modifiedTime: modified, version: `${modified}:${String(obj.size)}` }),
+            removed: false,
+          });
+        }
+        page = result.nextCursor;
+      } while (page !== undefined);
+      return { sources: fromArray(sources), nextCursor: '', isComplete: () => true };
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {

@@ -1,3 +1,4 @@
+import type { ConnectionFailure, ConnectionItemFailure } from 'looprag-contract/connector';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -1017,6 +1018,19 @@ export const connections = pgTable('connections', {
   credentials_iv: text('credentials_iv').notNull(),
   credentials_tag: text('credentials_tag').notNull(),
   cursor: text('cursor'),
+  sync_interval_minutes: integer('sync_interval_minutes').notNull().default(60),
+  next_sync_at: timestamp('next_sync_at', { withTimezone: true }).notNull().defaultNow(),
+  /** The end of the last run that went through everything. */
+  last_synced_at: timestamp('last_synced_at', { withTimezone: true }),
+  /** The start of the last run that listed the whole source. What it did not list was removed there. */
+  last_listed_at: timestamp('last_listed_at', { withTimezone: true }),
+  /** Why the last run stopped. Null when it ended well. */
+  failure: jsonb('failure').$type<ConnectionFailure>(),
+  item_count: integer('item_count').notNull().default(0),
+  failed_item_count: integer('failed_item_count').notNull().default(0),
+  /** The run that has the connection now, and until when without a sign of life. */
+  sync_run_id: text('sync_run_id'),
+  sync_lease_until: timestamp('sync_lease_until', { withTimezone: true }),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
@@ -1026,6 +1040,31 @@ export const connections = pgTable('connections', {
     columns: [table.workspace_id, table.collection_id],
     foreignColumns: [collections.workspace_id, collections.id],
   }).onDelete('cascade'),
+  workspaceIdUnique: unique('connections_workspace_id_id_unique').on(table.workspace_id, table.id),
+  due: index('connections_due').on(table.next_sync_at),
+}));
+
+/** What each connection has read from its source, and what it could not read (#378, #379). */
+export const connectionItems = pgTable('connection_items', {
+  connection_id: text('connection_id').notNull(),
+  workspace_id: text('workspace_id').notNull(),
+  external_id: text('external_id').notNull(),
+  name: text('name').notNull(),
+  mime_type: text('mime_type').notNull(),
+  /** Changes with the content at the source. Null when the provider does not tell. */
+  source_version: text('source_version'),
+  failure: jsonb('failure').$type<ConnectionItemFailure>(),
+  /** The start of the last run that found it at the source. */
+  seen_at: timestamp('seen_at', { withTimezone: true }).notNull(),
+}, (table) => ({
+  pk: primaryKey({ name: 'connection_items_pkey', columns: [table.connection_id, table.external_id] }),
+  connectionFk: foreignKey({
+    name: 'connection_items_connection_fk',
+    columns: [table.workspace_id, table.connection_id],
+    foreignColumns: [connections.workspace_id, connections.id],
+  }).onDelete('cascade'),
+  failed: index('connection_items_failed').on(table.connection_id, table.external_id).where(sql`${table.failure} IS NOT NULL`),
+  externalId: index('connection_items_external_id').on(table.workspace_id, table.external_id),
 }));
 
 /**
