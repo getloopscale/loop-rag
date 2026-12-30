@@ -424,7 +424,7 @@
   "reason": "The article compares the records in Wix with whatsmydns.net. It has nothing on recovering records lost in a migration, and the claim that Wix does not store old records is in no document."
  },
  "help-079": {
-  "answer": "The change is made in your domain host account, not in Wix. Log in to your domain host, find the DNS records, set the A record (host @ or blank) to 185.230.63.107 and the CNAME record (host www) to pointing.wixdns.net, reset the name servers to the domain host's default, and save. Your DNS is then hosted outside of Wix. It can take up to 48 hours to propagate.",
+  "answer": "The change is made in your domain host account, not in Wix. Log in to your domain host, find the DNS records, set the A record (host @ or blank) to the IP address of Wix that the article gives and the CNAME record (host www) to pointing.wixdns.net, reset the name servers to the domain host's default, and save. Your DNS is then hosted outside of Wix. It can take up to 48 hours to propagate.",
   "reason": "Section 'Changing your connection from nameservers to pointing'. The old reference changed the records inside Wix, which the article contradicts."
  },
  "help-084": {
@@ -488,7 +488,7 @@
   "reason": "The question can be about a client who books on the live site or about the owner's calendar, and the answers differ. The article covers only the owner's Booking Calendar and does not say what a client sees."
  },
  "help-124": {
-  "answer": "Log in to your domain host account and check that the records are correct: A record with host @ (or blank) pointing to 185.230.63.107, and CNAME record with host www pointing to pointing.wixdns.net. If you connect via name servers, check that the domain host has the Wix name servers shown in your account. Changes can take up to 48 hours to propagate. Also check that the site is published, that it has an active Premium or Studio plan, that the domain is assigned to the correct site, that the domain is active (whois.com), and that DNSSEC is off so that the SSL certificate can be issued. If it still fails, contact Wix Customer Care.",
+  "answer": "Log in to your domain host account and check that the records are correct: A record with host @ (or blank) pointing to the IP address of Wix that the article gives, and CNAME record with host www pointing to pointing.wixdns.net. If you connect via name servers, check that the domain host has the Wix name servers shown in your account. Changes can take up to 48 hours to propagate. Also check that the site is published, that it has an active Premium or Studio plan, that the domain is assigned to the correct site, that the domain is active (whois.com), and that DNSSEC is off so that the SSL certificate can be issued. If it still fails, contact Wix Customer Care.",
   "reason": "Section 'Issues with a domain connected via pointing', which gives the IP address that the old reference left as 'the specified IP address', and the other checks."
  },
  "help-131": {
