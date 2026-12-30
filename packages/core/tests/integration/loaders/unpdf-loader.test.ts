@@ -2,11 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 
 import { createUnpdfLoader } from '../../../src/domain/loaders/unpdf-loader.js';
-import { extractPdfImages } from '../../../src/domain/loaders/pdf-images.js';
+import { openPdfPictures, scannedPages, type PdfPictures } from '../../../src/domain/loaders/pdf-images.js';
 import { createOcrLoader } from '../../../src/domain/loaders/ocr-loader.js';
 import { LoaderError } from '../../../src/domain/loaders/types.js';
 import { collect } from '../_helpers/collect.js';
 import { fixturePath } from '../_helpers/fixtures.js';
+
+/** A PDF whose pages have these pictures, and no scan. */
+const withPictures = (...images: string[]) => (): Promise<PdfPictures> =>
+  Promise.resolve({
+    isCovered: () => Promise.resolve(false),
+    drawn: () => Promise.resolve(null),
+    each: () => Promise.resolve(images.map((image) => Buffer.from(image))),
+  });
 
 describe('UnpdfLoader (T1.2)', () => {
   it('loads pdf fixture into >= 1 chunks', async () => {
@@ -63,10 +71,10 @@ describe('UnpdfLoader (T1.2)', () => {
 
   // ROADMAP-v2 M3 (T3.1) — embedded images → OCR → content_type='image', appended
   // after the text pages. Uses injected fake seams so no real image decode is needed.
-  it('emits an image chunk after text pages (fake extractImages + recognize)', async () => {
+  it('emits an image chunk after text pages (fake openPictures + recognize)', async () => {
     const buf = await readFile(fixturePath('pdf/sample.pdf'));
     const loader = createUnpdfLoader({
-      extractImages: () => Promise.resolve([Buffer.from('bmp-bytes')]),
+      openPictures: withPictures('bmp-bytes'),
       recognize: () => Promise.resolve('diagram text'),
     });
     const chunks = await collect(loader.load(buf));
@@ -82,7 +90,7 @@ describe('UnpdfLoader (T1.2)', () => {
   it('a PDF with no images is byte-identical to text-only extraction (regression)', async () => {
     const buf = await readFile(fixturePath('pdf/sample.pdf'));
     const withSeam = await collect(
-      createUnpdfLoader({ extractImages: () => Promise.resolve([]) }).load(buf),
+      createUnpdfLoader({ openPictures: withPictures() }).load(buf),
     );
     const baseline = await collect(createUnpdfLoader().load(buf));
     // The seam-injected (empty images) run matches the default run's text chunks.
@@ -94,14 +102,14 @@ describe('UnpdfLoader (T1.2)', () => {
     const buf = await readFile(fixturePath('pdf/sample.pdf'));
     const blank = await collect(
       createUnpdfLoader({
-        extractImages: () => Promise.resolve([Buffer.from('a')]),
+        openPictures: withPictures('a'),
         recognize: () => Promise.resolve('   '),
       }).load(buf),
     );
     expect(blank.every((c) => c.meta.contentType !== 'image')).toBe(true);
     const throws = await collect(
       createUnpdfLoader({
-        extractImages: () => Promise.resolve([Buffer.from('a')]),
+        openPictures: withPictures('a'),
         recognize: () => Promise.reject(new Error('ocr failed')),
       }).load(buf),
     );
@@ -114,9 +122,9 @@ describe('UnpdfLoader (T1.2)', () => {
     let extractCalls = 0;
     const loader = createUnpdfLoader({
       textOnly: true,
-      extractImages: () => {
+      openPictures: () => {
         extractCalls++;
-        return Promise.resolve([Buffer.from('img')]);
+        return withPictures('img')();
       },
       recognize: () => Promise.resolve('should not run'),
     });
@@ -128,35 +136,30 @@ describe('UnpdfLoader (T1.2)', () => {
 
   it('bounds embedded images at maxImages (EC-1)', async () => {
     const buf = await readFile(fixturePath('pdf/sample.pdf'));
-    const seen: number[] = [];
     const loader = createUnpdfLoader({
-      extractImages: (_input, maxImages) => {
-        seen.push(maxImages);
-        return Promise.resolve(Array.from({ length: maxImages }, () => Buffer.from('img')));
-      },
+      openPictures: withPictures('a', 'b', 'c', 'd', 'e'),
       recognize: () => Promise.resolve('x'),
       maxImages: 3,
     });
     const chunks = await collect(loader.load(buf));
-    expect(seen[0]).toBe(3); // the bound is threaded to the extractor
     expect(chunks.filter((c) => c.meta.contentType === 'image')).toHaveLength(3);
   });
 });
 
 // #84 (TQ-M3-01) — the tests above drive the image-emission logic through an INJECTED
-// `extractImages` seam; the DEFAULT unpdf binding (real `getDocumentProxy` + `extractImages`
+// `openPictures` seam; the DEFAULT unpdf binding (real `getDocumentProxy` + page operators,
 // call shape, hand-written as `UnpdfModule`) was never exercised against a real
 // PDF-with-embedded-image, so a drift in unpdf's API would fail only in production
 // (silent degrade to text-only). These integration tests close that gap against a REAL
 // image-embedded PDF fixture (`embedded-image.pdf`: 1 page, one extractable 1000×1300
 // raster) with NO injected seams.
 describe('UnpdfLoader — real unpdf embedded-image binding (#84 TQ-M3-01)', () => {
-  it('extractPdfImages() drives the REAL unpdf binding → ≥1 valid BMP buffer (no seams)', async () => {
+  it('openPdfPictures() drives the REAL unpdf binding → ≥1 valid BMP buffer (no seams)', async () => {
     const buf = await readFile(fixturePath('pdf/embedded-image.pdf'));
-    // Default path: dynamic import('unpdf') → getDocumentProxy → extractImages → encodeBmp.
+    // Default path: dynamic import('unpdf') → getDocumentProxy → operators → encodeBmp.
     // Proves the UnpdfModule interface matches unpdf's real API shape (else this throws or
     // returns []).
-    const images = await extractPdfImages(buf, 4);
+    const images = await (await openPdfPictures(buf)).each(1);
     expect(Array.isArray(images)).toBe(true);
     expect(images.length).toBeGreaterThanOrEqual(1);
     const first = images[0]!;
@@ -180,13 +183,13 @@ describe('UnpdfLoader — real unpdf embedded-image binding (#84 TQ-M3-01)', () 
 // #85 (TQ-M3-02) — encodeBmp's unit test proves SPEC-conformant bytes; the deterministic
 // round-trip decode (pdf-images.test.ts) proves a standard decoder consumes the layout.
 // This closes the load-bearing claim end-to-end: a REAL encodeBmp output (produced by the
-// real extractPdfImages pipeline from the image PDF) is fed straight to the real tesseract
+// real openPdfPictures pipeline from the image PDF) is fed straight to the real tesseract
 // OCR loader and must decode into READABLE text — a padding / bottom-up / BGR-swap bug
 // would yield garbage OCR (no anchor-word match), not merely a non-empty string.
 describe('encodeBmp output is decodable by real tesseract (#85 TQ-M3-02)', () => {
   it('a real encodeBmp buffer OCRs to readable text through createOcrLoader (no seams)', async () => {
     const buf = await readFile(fixturePath('pdf/embedded-image.pdf'));
-    const bmps = await extractPdfImages(buf, 1); // real unpdf extract → encodeBmp
+    const bmps = await (await openPdfPictures(buf)).each(1); // real unpdf extract → encodeBmp
     expect(bmps.length).toBeGreaterThanOrEqual(1);
     const bmp = bmps[0]!;
     expect(bmp.subarray(0, 2).toString('ascii')).toBe('BM'); // it IS an encodeBmp output
@@ -196,5 +199,27 @@ describe('encodeBmp output is decodable by real tesseract (#85 TQ-M3-02)', () =>
     // The scanned page reads "…this scanned page is a raster image with no text layer".
     // Anchor words survive OCR noise; garbage from a bad layout would match none of them.
     expect(text).toMatch(/scanned|raster|page|image|text/i);
+  }, 60_000);
+});
+
+// mixed-scans.pdf: 1 text, 2 a scan in black and white, 3 a scan stored on its side and turned by the
+// page, 4 a scan in 33 strips, 5 text with a small logo, 6 one word and no picture.
+describe('the scanned pages of a PDF that also has text', () => {
+  it('are told from the pages with text, a logo or few words', async () => {
+    const buf = await readFile(fixturePath('pdf/mixed-scans.pdf'));
+    const chars = [800, 0, 0, 0, 800, 8];
+    expect(await scannedPages(buf, (page) => chars[page - 1]!)).toEqual([2, 3, 4]);
+    expect(await scannedPages(buf, () => 800)).toEqual([]);
+  });
+
+  it('are read in their place, upright and whole, and the logo is not', async () => {
+    const buf = await readFile(fixturePath('pdf/mixed-scans.pdf'));
+    const chunks = await collect(createUnpdfLoader({ textOnly: true, readScans: true }).load(buf));
+    expect(chunks.map((c) => [c.meta.pageNumber, c.meta.contentType])).toEqual([
+      [1, undefined], [2, 'image'], [3, 'image'], [4, 'image'], [5, undefined], [6, undefined],
+    ]);
+    expect(chunks[1]!.text).toMatch(/The signed annex names Ada Lovelace\s+as the owner of the contract\./);
+    expect(chunks[2]!.text).toMatch(/The insurance covers the building\s+for eleven years after the purchase\./);
+    expect(chunks[3]!.text).toMatch(/The warranty starts on the day\s+when the customer gets the machine\./);
   }, 60_000);
 });

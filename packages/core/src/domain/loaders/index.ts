@@ -21,7 +21,7 @@ export type { DoclingConvert, DoclingLoaderOptions, DoclingConvertOptions } from
 export { mapDoclingToChunks } from './docling-map.js';
 export type { DoclingDocument } from './docling-types.js';
 // #103 ocr-gap — page count for image-only PDF detection (unpdf lives in core).
-export { pdfPageCount } from './pdf-images.js';
+export { pdfPageCount, scannedPages } from './pdf-images.js';
 export type { PdfProxyLoader } from './pdf-images.js';
 export type {
   LoadOptions,

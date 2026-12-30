@@ -70,12 +70,12 @@ async function collect(stream: AsyncIterable<LoadedChunk>): Promise<LoadedChunk[
 
 async function measure(buf: Buffer): Promise<PdfResult['hi_res'] & { fast_chars: number; fast_total: number }> {
   // Fast tier (contrast) — text only, no table reconstruction.
-  const fast = await collect(createUnpdfLoader({ textOnly: true, extractImages: () => Promise.resolve([]) }).load(buf));
+  const fast = await collect(createUnpdfLoader({ textOnly: true, openPictures: () => Promise.resolve({ isCovered: () => Promise.resolve(false), drawn: () => Promise.resolve(null), each: () => Promise.resolve([]) }) }).load(buf));
   const fastChars = fast.reduce((n, c) => n + c.text.length, 0);
 
   // Hi_res tier-1 geometry.
   const h0 = Date.now();
-  const hi = await collect(createUnpdfLoader({ textOnly: false, extractImages: () => Promise.resolve([]) }).load(buf));
+  const hi = await collect(createUnpdfLoader({ textOnly: false, openPictures: () => Promise.resolve({ isCovered: () => Promise.resolve(false), drawn: () => Promise.resolve(null), each: () => Promise.resolve([]) }) }).load(buf));
   const durationMs = Date.now() - h0;
 
   const tableChunks = hi.filter((c) => c.meta.contentType === 'table');
