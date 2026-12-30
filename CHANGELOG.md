@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An empty cell of a spreadsheet no longer moves the values after it to the wrong columns. A row reads `Product: Pen | Price: 1.5`, with the name of each column, in every passage and in both tiers. In a table of a Word file, the `fast` tier marks an empty cell. Ingest a spreadsheet again to get the new text. (#527)
+- The rows of a spreadsheet after the 2,000th, the columns after the 100th and the tables of a file after the 100th are indexed as text. They were left out without a warning. (#528)
 - The text of a PDF keeps the label and the figures of a table row on one line, in both tiers. A table without borders had all its labels first and its figures later, so a question about a figure could be refused or answered wrong. Pages with two columns, and the headings over them, are read in the right order more often. Ingest a document again to get the new text. (#525)
 - A filter in `POST /v1/retrievals` also reads the metadata that a client sent with the document. It read the fields of the passages only, so a filter such as `{"office": "lisbon"}` found nothing, and `$ne` excluded nothing. A change of the metadata counts in the next search, without indexing the document again. (#522)
 

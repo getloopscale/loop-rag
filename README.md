@@ -216,7 +216,7 @@ A document is not always text. LoopRag turns each format into searchable chunks 
 |---|---|---|
 | `.txt` `.md` `.html` | Parsed text, structure preserved | `text` |
 | `.pdf` | Text layer plus reconstructed **tables** (guarded by a false-positive oracle); in `hi_res`, embedded images are OCR'd too | `text`, `table`, `image` |
-| `.docx` `.pptx` `.xlsx` | Text; in `hi_res`, **tables** become markdown grids (with the raw matrix in metadata) and embedded images are OCR'd | `text`, `table`, `image` |
+| `.docx` `.pptx` `.xlsx` | Text. A row of a sheet has the name of each column (`Product: Pen \| Price: 1.5`). In `hi_res`, **tables** are passages of their own, with the raw matrix in metadata, and those of Word and PowerPoint are markdown grids | `text`, `table`, `image` |
 | `.csv` | Rows rendered readable | `text` |
 | `.png` `.jpg` | OCR'd text (`tesseract.js`) | `image` |
 | audio | Transcript | `audio` |
