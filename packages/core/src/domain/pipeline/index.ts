@@ -91,7 +91,7 @@ export { buildOkfWikiPages, sanitizeConceptName } from '../wiki/okf-producer.js'
 export type { WikiPageDraft, ProducerOptions } from '../wiki/okf-producer.js';
 export { resolveWikiLinks } from '../wiki/wiki-links.js';
 export type { LinkedPage, ResolvedWikiLinks } from '../wiki/wiki-links.js';
-export { parseWikilinks } from '../wiki/wikilink-parser.js';
+export { parseWikilinks, splitHeading } from '../wiki/wikilink-parser.js';
 export type { WikiLink } from '../wiki/wikilink-parser.js';
 export { isFolderMarker } from '../wiki/folder-marker.js';
 export { normalizeOkfPath } from '../wiki/okf-path.js';

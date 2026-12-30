@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseWikilinks, slugifyWikiName } from './wikilink-parser.js';
+import { parseWikilinks, slugifyWikiName, splitHeading } from './wikilink-parser.js';
 
 describe('slugifyWikiName', () => {
   it('normalizes a page name to a stable slug', () => {
@@ -8,6 +8,11 @@ describe('slugifyWikiName', () => {
     expect(slugifyWikiName('Getting Started.md')).toBe('getting-started');
     expect(slugifyWikiName('  Café Menu ')).toBe('cafe-menu');
   });
+});
+
+it('splits the heading from the page, and leaves a sign of the name', () => {
+  expect(splitHeading('Plano#Regras')).toEqual({ page: 'Plano', heading: 'Regras' });
+  expect(splitHeading('C#')).toEqual({ page: 'C#', heading: null });
 });
 
 const name = (target: string) => ({ kind: 'name', target });
