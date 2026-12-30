@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.107] - 2026-12-29
+
 ### Changed
 
 - The model chooses the evidence of an answer from the first 50 passages of the search. It saw five, and the document that the question needs was often further down. An answer uses more tokens for it. After a refusal, `retrieved_chunks` still has `top_k` passages, five by default. (#496)
