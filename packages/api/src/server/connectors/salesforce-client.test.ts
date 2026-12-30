@@ -24,7 +24,7 @@ describe('the address of a Salesforce connection', () => {
   ])('sends no secret to %s', async (instanceUrl) => {
     const fetchImpl = vi.fn(() => Promise.resolve(new Response('{}')));
     expect(isSalesforceUrl(instanceUrl)).toBe(false);
-    expect(() => createSalesforceClient({ ...CFG, instanceUrl, fetchImpl: fetchImpl as unknown as typeof fetch })).toThrow(SalesforceApiError);
+    expect(() => createSalesforceClient({ ...CFG, instanceUrl, fetchImpl })).toThrow(SalesforceApiError);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
