@@ -102,4 +102,15 @@ describe('office loader (real officeparser)', () => {
     expect(await extract(fixture('hidden-sheets.xlsx'))).toContain('Comment by Ana on "Pen | 2 | 10": Goes to 3 in May');
     expect(await extract(fixture('notes.docx'))).toContain('Comment by Ana on "The fee is due in May.": Ana asked to move it to June.');
   });
+
+  it.each(['picture.docx', 'picture.pptx'])('reads the picture of %s, and the fast tier leaves it out', async (name) => {
+    const passages: { text: string; contentType?: string }[] = [];
+    for await (const { text, meta } of createOfficeLoader().load(fixture(name))) {
+      passages.push({ text, ...(meta.contentType === undefined ? {} : { contentType: meta.contentType }) });
+    }
+    const pictures = passages.filter((passage) => passage.contentType === 'image');
+    expect(pictures).toHaveLength(1);
+    expect(pictures[0]!.text).toMatch(/Warehouse opening hours\s+Monday to Friday from 7:30 to 18:45/);
+    for await (const { text } of createOfficeLoader({ textOnly: true }).load(fixture(name))) expect(text).not.toContain('Monday');
+  }, 60_000);
 });
