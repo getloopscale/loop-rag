@@ -63,7 +63,8 @@ interface WalkItem {
   text?: string;
   grid?: TableGrid;
   rows?: PlacedCell[][];
-  isSheet?: boolean;
+  /** Of a sheet: which row has the names of the columns, or -1. */
+  namesAt?: number;
   /** Of a sheet: its name as a heading, so that every passage cut from the sheet carries it. */
   heading?: string;
 }
@@ -122,10 +123,17 @@ function* walk(nodes: OfficeNodeLike[]): Generator<WalkItem> {
   for (const node of nodes) {
     if (node.type === 'table' || node.type === 'sheet') {
       const heading = headingOf(node);
-      const rows = placedRows(node).filter((row) => row.length > 0);
+      const rows = placedRows(node);
       const grid = gridOf(rows);
       if (grid !== null && isEmittableTable(grid)) {
-        yield { kind: 'table', grid, rows, isSheet: node.type === 'sheet', heading };
+        yield {
+          kind: 'table',
+          grid,
+          rows,
+          // The table of a document can have its labels in the first column, so only a sheet gets names.
+          ...(node.type === 'sheet' ? { namesAt: rowOfNames(node) } : {}),
+          heading,
+        };
       } else if (rows.length > 0) {
         // One row or one column is not a table. Its text stays.
         yield { kind: 'text', text: heading + rows.map((row) => row.map(([, value]) => value).join(' ')).join('\n') };
@@ -178,9 +186,7 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
       let tablesEmitted = 0;
       let textBuffer: string[] = [];
       const write = createRowWriter();
-      /** The table of a document can have its labels in the first column, so only a sheet gets names. */
-      const rowsToText = (rows: readonly PlacedCell[][], isSheet: boolean): string => {
-        const at = isSheet ? rowOfNames(rows) : -1;
+      const rowsToText = (rows: readonly PlacedCell[][], at = -1): string => {
         const names = at < 0 ? undefined : new Map(rows[at]);
         return rows.map((row, i) => (names !== undefined && i > at ? write(row, names) : write(withGaps(row)))).join('\n');
       };
@@ -228,7 +234,7 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
           continue;
         }
         if (item.kind === 'table' && item.grid !== undefined && item.rows !== undefined) {
-          const text = (): string => (item.heading ?? '') + rowsToText(item.rows!, item.isSheet === true);
+          const text = (): string => (item.heading ?? '') + rowsToText(item.rows!, item.namesAt);
           // The fast tier has no table passages, and neither has a table above the limit.
           if (textOnly || tablesEmitted >= maxTables) {
             textBuffer.push(text());
@@ -238,7 +244,7 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
           tablesEmitted++;
           yield {
             // A sheet can be long, and only its rows with names can be cut. The grid has the start of it.
-            text: item.isSheet === true ? text() : gridToMarkdown(item.grid),
+            text: item.namesAt !== undefined ? text() : gridToMarkdown(item.grid),
             meta: {
               sourceUri,
               chunkIndex: chunkIndex++,

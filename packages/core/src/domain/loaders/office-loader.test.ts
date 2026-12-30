@@ -55,14 +55,34 @@ describe('createOfficeLoader (M3 T2.1 — hi-res tables + embedded images)', () 
     ['0.07', '0%', '7%'],
     ['0.1234', '0%', '12.34%'],
     ['-0.5', '0%;[Red]-0%', '-50%'],
-    ['0.5', '0.0" % of the total"', '0.5'],
-    ['0.5', '0.0\\%', '0.5'],
+    ['0.5', '0.0" % of the total"', '0.5 % of the total'],
+    ['0.5', '0.0\\%', '0.5 %'],
     ['1234.5', '#,##0.00', '1234.5'],
+    ['1234.5', '"R$" #,##0.00', 'R$ 1234.5'],
+    ['1234.5', '[$R$-416] #,##0.00;[Red]-[$R$-416] #,##0.00', 'R$ 1234.5'],
+    ['10', '#,##0.00\\ [$€-407]', '10 €'],
+    ['-7', '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)', '$ -7'],
+    ['2.5', 'General" kg"', '2.5 kg'],
+    ['1000', '#,##0', '1000'],
+    ['5', '[$-409]0.00', '5'],
+    ['5551234', '000\\-0000', '5551234'],
+    // The format shows `1,235K`. The unit next to the whole number would multiply it by a thousand.
+    ['1234500', '#,##0,"K"', '1234500'],
   ])('reads the number %s with the format %s as %s', async (text, numberFormat, expected) => {
     const cells = [{ type: 'cell', text, metadata: { row: 0, col: 0, valueType: 'number', numberFormat } }];
     const parsed = ast([{ type: 'sheet', children: [{ type: 'row', children: cells }] }]);
     const chunks = await collect(createOfficeLoader({ parse: () => Promise.resolve(parsed) }), Buffer.from('x'));
     expect(chunks.map((c) => c.text)).toEqual([expected]);
+  });
+
+  it('does not take a row of amounts for the names of the columns', async () => {
+    const row = (...values: string[]) => ({
+      type: 'row',
+      children: values.map((text, col) => ({ type: 'cell', text, metadata: { col, valueType: 'number', numberFormat: '"R$" 0' } })),
+    });
+    const parsed = ast([{ type: 'sheet', children: [row('1', '2', '3'), row('4', '5', '6')] }]);
+    const chunks = await collect(createOfficeLoader({ parse: () => Promise.resolve(parsed), textOnly: true }), Buffer.from('x'));
+    expect(chunks.map((c) => c.text)).toEqual(['R$ 1 | R$ 2 | R$ 3\nR$ 4 | R$ 5 | R$ 6']);
   });
 
   it('yields no chunk when the AST is empty', async () => {
