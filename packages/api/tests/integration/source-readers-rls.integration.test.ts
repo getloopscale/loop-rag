@@ -201,12 +201,11 @@ describeIntegration('a connection that keeps the readers of the source', () => {
   });
 
   it('lets the API write nothing about who reads what', async () => {
-    const { rows } = await db.owner.query<{ login: string }>(`SELECT rolname AS login FROM pg_roles WHERE rolname LIKE '%_api' AND rolcanlogin`);
     const client = await db.owner.connect();
     try {
       await client.query('BEGIN');
       await client.query(`SELECT set_config('app.workspace_id', $1, true)`, [WS]);
-      await client.query(`SET LOCAL ROLE ${rows[0]!.login}`);
+      await client.query(`SET LOCAL ROLE ${db.apiRole}`);
       expect((await client.query(`UPDATE document_readers SET readers = '{anyone}'`)).rowCount).toBe(0);
       expect((await client.query('DELETE FROM document_readers')).rowCount).toBe(0);
     } finally {

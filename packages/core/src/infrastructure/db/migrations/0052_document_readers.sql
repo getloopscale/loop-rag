@@ -58,7 +58,7 @@ DECLARE
   outside text;
 BEGIN
   FOR target IN
-    SELECT unnest(ARRAY['documents', 'chunks', 'elements', 'original_files', 'document_contents', 'passage_vectors'])
+    SELECT unnest(ARRAY['documents', 'elements', 'original_files', 'document_contents', 'passage_vectors'])
     UNION ALL
     SELECT parent || '_p' || lpad(n::text, 2, '0')
       FROM unnest(ARRAY['document_contents', 'passage_vectors']) parent, generate_series(0, 31) n
@@ -71,4 +71,16 @@ BEGIN
         USING (%s%I NOT IN (SELECT o.document_id FROM documents_out_of_reach() o))
     $f$, target || '_readers', target, outside, id_column);
   END LOOP;
-END $$;
+END $$;--> statement-breakpoint
+-- `chunks` has the rule in the policy of the workspace instead. A restrictive one is also for the owner, as whom
+-- `looprag_passages_with` runs, and that would keep it from the index of the words (migration 0044). The search
+-- takes the passages from `chunks` as its own role after that, and gets only the ones within reach.
+ALTER POLICY "chunks_workspace_isolation" ON "chunks"
+  USING (
+    workspace_id = current_setting('app.workspace_id', true)
+    AND document_id NOT IN (SELECT o.document_id FROM documents_out_of_reach() o)
+  )
+  WITH CHECK (
+    workspace_id = current_setting('app.workspace_id', true)
+    AND document_id NOT IN (SELECT o.document_id FROM documents_out_of_reach() o)
+  );

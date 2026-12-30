@@ -18,6 +18,8 @@ export interface RolesDatabase {
   readonly worker: pg.Pool;
   /** As the API, in the workspace and for the person of the request. */
   readonly api: pg.Pool;
+  /** The role of the API, for a statement that the pool would not send. */
+  readonly apiRole: string;
   drop(): Promise<void>;
 }
 
@@ -56,6 +58,7 @@ export async function createRolesDatabase(name: string): Promise<RolesDatabase> 
     owner,
     worker,
     api: tenantScopedPool(api),
+    apiRole: logins.api,
     async drop() {
       await Promise.all([owner, worker, api].map((pool) => pool.end()));
       await admin.query(`DROP DATABASE ${database} WITH (FORCE)`);
