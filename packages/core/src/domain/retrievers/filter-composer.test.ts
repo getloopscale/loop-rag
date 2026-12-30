@@ -13,7 +13,7 @@ describe('filter-composer M4 — NULL-safe negation ($ne / $nin)', () => {
     const { where } = composeFilter({ color: { $ne: 'red' } }, b());
     // absent-key row must match → emit (key IS NULL OR NOT (... = ...))
     expect(where).toContain('IS NULL OR NOT');
-    expect(where).toMatch(/c\.metadata->>\$\d+::text/);
+    expect(where).toMatch(/c\.metadata\)->>\$\d+::text/);
   });
 
   it('test_nin_emits_null_safe_disjunction', () => {
