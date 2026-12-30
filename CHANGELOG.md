@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A document with more than 2,048 passages, or with more than 300,000 tokens, is indexed. All its passages went to OpenAI in one request, which refuses that many, so the document failed. (#497)
 
+### Security
+
+- The dependencies of the service have no known vulnerability of high or critical severity. It had two of high severity, in the reading of `tar` archives, which the service does not do. (#501)
+
 ## [0.0.0-rc.106] - 2026-12-29
 
 ### Changed
