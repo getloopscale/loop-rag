@@ -14,7 +14,7 @@ import type { PipelineDeps } from './types.js';
 const SECRET = 'Can Maria Silva be fired while she is sick?';
 const broken = () => Promise.reject(new Error('it broke'));
 const pool = { query: broken } as never;
-const embedder = { provider: 'stub', model: 'stub', embed: broken };
+const embedder = { provider: 'stub' as const, model: 'stub', embed: broken, embedBatch: broken };
 
 describe('an error of the pipeline', () => {
   it.each<[string, () => Promise<unknown>]>([

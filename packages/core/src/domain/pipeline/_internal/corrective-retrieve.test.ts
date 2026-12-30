@@ -187,7 +187,7 @@ describe('correctiveRetrieve (M1)', () => {
   it('test_corrective_reretrieve_preserves_collection_and_filter', async () => {
     // Data-isolation: the rewritten re-retrieve MUST run against the SAME
     // collection + filter as the original (no cross-collection escape).
-    const calls: { collection: string | undefined; filter: unknown }[] = [];
+    const calls: { collection: string | readonly string[] | undefined; filter: unknown }[] = [];
     const retriever: Retriever = {
       retrieve: (params) => {
         calls.push({ collection: params.collection, filter: params.filter });

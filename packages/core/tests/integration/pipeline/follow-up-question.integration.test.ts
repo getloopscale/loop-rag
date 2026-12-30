@@ -35,7 +35,8 @@ describe.skipIf(!process.env['OPENAI_API_KEY'])('a follow-up question', () => {
       const pool = await getPool();
       const deps = { pool, retriever: createKeywordRetriever({ pool }), llmProvider: createOpenAILlmProvider({ apiKey: process.env['OPENAI_API_KEY']! }) } as unknown as PipelineDeps;
       const answer = await answerImpl(deps, question, { collection: COLLECTION, previous_turns: TURNS, top_k: 3, strategy: 'keyword' });
-      return { ...answer, cited: answer.citations.map((citation) => citation.document_name) };
+      const names = new Map(answer.retrieved_chunks?.map((chunk) => [chunk.document_id, chunk.document_name]));
+      return { ...answer, cited: answer.citations.map((citation) => names.get(citation.document_id)) };
     };
 
     it('finds the page that the short question is about', async () => {

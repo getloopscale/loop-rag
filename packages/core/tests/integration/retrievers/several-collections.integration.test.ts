@@ -5,6 +5,7 @@ import { makeId } from 'looprag-contract/_shared';
 import { RetrieveParamsSchema, type RetrieveParams } from 'looprag-contract/retrieval';
 import { toSql } from 'pgvector';
 
+import type { Embedder } from '../../../src/domain/embedders/types.js';
 import { createHybridRetriever } from '../../../src/domain/retrievers/hybrid-retriever.js';
 import { createKeywordRetriever } from '../../../src/domain/retrievers/keyword-retriever.js';
 import { neighbourPassages } from '../../../src/domain/retrievers/neighbour-passages.js';
@@ -18,7 +19,12 @@ const WORKSPACE = 'default';
 const SPREAD = ['col_people', 'col_support', 'col_legal'];
 const WORDS = ['refund', 'vacation', 'invoice', 'contract', 'laptop', 'travel'];
 const PASSAGES = Array.from({ length: 30 }, (_, n) => `${WORDS[n % 6]!} ${WORDS[(n + 1 + Math.floor(n / 6)) % 6]!} rule number ${String(n)}`);
-const embedder = { provider: 'stub', model: 'stub', embed: (text: string) => Promise.resolve(stubEmbed(text)) };
+const embedder: Embedder = {
+  provider: 'stub',
+  model: 'stub',
+  embed: (text) => Promise.resolve(stubEmbed(text)),
+  embedBatch: (texts) => Promise.resolve(texts.map((text) => stubEmbed(text))),
+};
 
 async function addDocument(collection: string, texts: readonly string[]): Promise<void> {
   const pool = await getPool();
