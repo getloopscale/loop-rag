@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Google Drive: a connection reads every file and every change, and not only the first page of each. PDF, Office and Google Sheets files are read as what they are, folders are left out, and a file in the trash leaves the collection. A connection from before reads the whole Drive once more. (#512)
 - Tables and pictures of a file uploaded with `ingest_mode=hi_res` are indexed as `table` and `image`. They were indexed as plain text. (#363)
 - An answer that fails in the pipeline leaves the kind of the error in the log. (#363)
 - Renaming or moving a wiki page writes again the links that it breaks, each page in a new version that says why (`reason`). (#356)

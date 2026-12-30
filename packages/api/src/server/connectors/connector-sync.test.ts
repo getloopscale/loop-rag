@@ -54,7 +54,8 @@ function fakeDrive(over: Partial<DriveClient> = {}): DriveClient {
     listFiles: vi.fn(async () => [] as DriveFile[]),
     getStartPageToken: vi.fn(async () => 'cur-1'),
     listChanges: vi.fn(async () => ({ changes: [] as DriveChange[], newStartPageToken: 'cur-2' })),
-    exportText: vi.fn(async (id: string) => `content-of-${id}`),
+    download: vi.fn(async (id: string) => Buffer.from(`content-of-${id}`)),
+    export: vi.fn(async (id: string) => Buffer.from(`content-of-${id}`)),
     ...over,
   };
 }
@@ -238,7 +239,7 @@ describe('connector-sync (M12 T4.2)', () => {
     // first sync
     const drive1 = fakeDrive({
       listFiles: vi.fn(async () => [{ id: 'f1', name: 'a', mimeType: 'text/plain' }]),
-      exportText: vi.fn(async () => 'v1'),
+      download: vi.fn(async () => Buffer.from('v1')),
     });
     const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGoogleDriveConnector(drive1) });
     const id = await seedConnection(connectionsRepo);
@@ -252,7 +253,7 @@ describe('connector-sync (M12 T4.2)', () => {
         changes: [{ fileId: 'f1', removed: false, file: { id: 'f1', name: 'a', mimeType: 'text/plain' } }],
         newStartPageToken: 'cur-3',
       })),
-      exportText: vi.fn(async () => 'v2 CHANGED'),
+      download: vi.fn(async () => Buffer.from('v2 CHANGED')),
     });
     const res = await syncConnection({ ...d, connectorFactory: () => createGoogleDriveConnector(drive2) }, WS, id);
     expect(res.bumped).toBe(1);
@@ -275,12 +276,29 @@ describe('connector-sync (M12 T4.2)', () => {
     expect(await documentsRepo.get(WS, doc!.id)).toBeUndefined();
   });
 
+  it('removes what a run from before brought and is not wanted, as a file in the trash', async () => {
+    const old = [{ id: 'f1', name: 'a', mimeType: 'text/plain' }, { id: 'f2', name: 'b', mimeType: 'text/plain' }];
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGoogleDriveConnector(fakeDrive({ listFiles: async () => old })) });
+    const id = await seedConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    const video = { externalId: 'v', name: 'v.mp4', mimeType: 'video/mp4' };
+    await d.items.save(id, video, null, new Date(0));
+    await connectionsRepo.finishSync(WS, id, (await connectionsRepo.claimForSync(WS, id))!, { status: 'active', failure: null, cursor: 'from-before', item_count: 3, failed_item_count: 0 });
+
+    const drive = fakeDrive({ listFiles: async () => [old[0]!, { ...old[1]!, trashed: true }] });
+    const res = await syncConnection({ ...d, connectorFactory: () => createGoogleDriveConnector(drive) }, WS, id);
+    expect(res).toMatchObject({ deleted: 1, failed: 0 });
+    expect(await documentsRepo.checkExternalId(WS, COL, 'f1')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, 'f2')).toBeUndefined();
+    expect((await d.items.count(id)).item_count).toBe(1);
+  });
+
   it('advances the cursor only on a successful run', async () => {
     const drive = fakeDrive({ getStartPageToken: vi.fn(async () => 'cursor-42') });
     const { d, connectionsRepo } = deps({ connectorFactory: () => createGoogleDriveConnector(drive) });
     const id = await seedConnection(connectionsRepo);
     await syncConnection(d, WS, id);
-    expect((await connectionsRepo.get(WS, id))?.cursor).toBe('cursor-42');
+    expect((await connectionsRepo.get(WS, id))?.cursor).toContain('cursor-42');
   });
 
   it('is single-flight per connection (a concurrent job is skipped) — concurrent test / atomic-counter invariant', async () => {
@@ -311,9 +329,9 @@ describe('connector-sync (M12 T4.2)', () => {
         { id: 'f1', name: 'a', mimeType: 'text/plain' },
         { id: 'f2', name: 'b', mimeType: 'text/plain' },
       ]),
-      exportText: vi.fn(async (id: string) => {
+      download: vi.fn(async (id: string) => {
         order.push(`fetch:${id}`);
-        return `c-${id}`;
+        return Buffer.from(`c-${id}`);
       }),
     });
     const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGoogleDriveConnector(drive) });
