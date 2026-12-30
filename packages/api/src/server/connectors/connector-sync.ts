@@ -23,7 +23,7 @@ import { createJsonLogger } from '../shared/logger.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import type { ConnectionItems, ItemCounts, StoredItem } from '../store/connection-items.js';
 import { SYNC_LEASE_MS, type Connection, type ConnectionsRepository } from '../store/connections-store.js';
-import { NOBODY, restrictedDocumentKey, type DocumentReaders } from '../store/document-readers.js';
+import { isRestrictedDocumentKey, NOBODY, restrictedDocumentKey, type DocumentReaders } from '../store/document-readers.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 
 import { credentialBinding, type CredentialVault } from './credential-vault.js';
@@ -279,6 +279,9 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
     readersReadAt = asked.getTime();
   }
 
+  /** The id of a document of a restricted connection, which another source gives for an item of its own. */
+  const isOfAnother = (externalId: string): boolean => conn.readable_by !== 'source' && isRestrictedDocumentKey(externalId);
+
   async function keepFailure(item: SourceRef, failure: ConnectionItemFailure, error: unknown): Promise<void> {
     totals.failed += 1;
     await items.save(conn.id, item, failure, start);
@@ -311,6 +314,9 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
       if (failuresInARow === FAILURES_IN_A_ROW) throw err;
       return;
     }
+    if (isOfAnother(item.externalId)) {
+      return keepFailure(item, { step: 'save', code: 'internal_error', message: 'The id of this item is reserved.' }, 'reserved_external_id');
+    }
     if (conn.readable_by === 'source' && readers === undefined) throw new Error('the readers of a restricted connection were not read');
     const externalId = documentKey(item.externalId);
     let outcome;
@@ -323,8 +329,9 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
           name: item.name,
           source_type: 'raw',
           source_uri: null,
-          // Equal text shares one document, which would give a restricted item the readers of another.
-          sha256_hash: sha256(readers === undefined ? content.text : `${externalId}\n${content.text}`),
+          // Equal text shares one document, which would give a restricted item the readers of another. No text that
+          // somebody sends has a hash like this one, so a conflict cannot confirm a guess.
+          sha256_hash: readers === undefined ? sha256(content.text) : `restricted:${sha256(`${externalId}\n${content.text}`)}`,
           external_id: externalId,
           ...(readers === undefined
             ? {}
@@ -360,7 +367,7 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
 
   async function remove(externalId: string): Promise<void> {
     if (lease.lost) throw new SyncLostError();
-    if (conn.readable_by === 'source' || !(await items.isInAnother(conn.id, externalId))) {
+    if (conn.readable_by === 'source' || !(isOfAnother(externalId) || (await items.isInAnother(conn.id, externalId)))) {
       const document = await deps.documentsRepo.checkExternalId(conn.workspace_id, conn.collection_id, documentKey(externalId));
       if (document !== undefined) {
         await deps.documentsRepo.delete(conn.workspace_id, document.id);

@@ -1,21 +1,42 @@
-MIT License
+LoopScale Client License
 
-Copyright (c) 2026 getloopscale.com
+Copyright (c) 2026 getloopscale.com. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This license covers the package that comes with it (the "Package"), in source
+and in compiled form.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. What you may do. You may install the Package, run it, and copy it as part of
+   an application or an automated process of yours, free of charge, as long as
+   the Package is used to reach a LoopScale service that you have the right to
+   use. You may give your application, with the Package inside, to your own
+   users under the same condition.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. What you may not do. Without written permission from getloopscale.com, you
+   may not:
+   a) modify the Package, or distribute a modified version of it;
+   b) distribute, sell or sublicense the Package by itself;
+   c) use the Package to reach, build or offer a service that competes with
+      LoopScale;
+   d) remove this license or a copyright notice from the Package.
+   What the law lets you do in spite of a license stays allowed.
+
+3. Ownership. The Package is licensed, and not sold. getloopscale.com keeps
+   every right that this license does not give.
+
+4. Other licenses. The dependencies of the Package have licenses of their own.
+   Versions of the Package that were published under the MIT License stay under
+   the MIT License.
+
+5. End. This license ends if you break it and do not fix that within 30 days
+   after a notice. You then stop using the Package.
+
+6. No warranty. THE PACKAGE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR
+   A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+
+7. Limit of liability. AS FAR AS THE LAW ALLOWS, GETLOOPSCALE.COM IS NOT LIABLE
+   FOR ANY DAMAGE THAT COMES FROM THE PACKAGE OR ITS USE. A contract between you
+   and getloopscale.com about the LoopScale services comes before this license
+   where the two differ.
+
+Questions and permissions: getloopscale@gmail.com

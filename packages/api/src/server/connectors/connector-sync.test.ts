@@ -145,7 +145,7 @@ function fakeSalesforce(over: Partial<SalesforceClient> = {}): SalesforceClient 
 async function seedSalesforceConnection(
   connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>,
 ): Promise<string> {
-  const enc = vault.encrypt(JSON.stringify({ refreshToken: 'r', instanceUrl: 'https://x.my', object: 'Case', fields: ['Subject'] }));
+  const enc = vault.encrypt(JSON.stringify({ refreshToken: 'r', instanceUrl: 'https://x.my.salesforce.com', object: 'Case', fields: ['Subject'] }));
   const conn = await connectionsRepo.create(WS, {
     collection_id: COL,
     provider_id: 'salesforce',

@@ -41,11 +41,14 @@ describeIntegration('a connection that keeps the readers of the source', () => {
       const refs = Object.entries(files).map(([key, { text }]): SourceRef => ({ externalId: key, name: `${key}.txt`, mimeType: 'text/plain', version: text }));
       return Promise.resolve({ sources: (async function* () { yield* refs; })(), nextCursor: 'c', isComplete: () => true });
     },
-    fetch: ({ externalId }) => Promise.resolve({ text: files[externalId]!.text, mimeType: 'text/plain' }),
+    fetch: ({ externalId }) => {
+      const file = files[externalId];
+      return file === undefined ? Promise.reject(Object.assign(new Error('gone'), { status: 404 })) : Promise.resolve({ text: file.text, mimeType: 'text/plain' });
+    },
     listReaders: () => Promise.resolve(new Map(Object.entries(files).flatMap(([key, { access }]) => (access === undefined ? [] : [[key, access] as const])))),
   };
 
-  async function sync(): Promise<void> {
+  async function sync(connection = id): Promise<void> {
     const documentsRepo = createPostgresDocumentsRepository(db.worker);
     await syncConnection(
       {
@@ -53,7 +56,7 @@ describeIntegration('a connection that keeps the readers of the source', () => {
         documentReaders: createPostgresDocumentReaders(db.worker, WS), documentsRepo,
         vault: undefined, tokenService: () => undefined, connectorFactory: () => connector,
       },
-      WS, id,
+      WS, connection,
     );
     const { rows } = await db.owner.query<{ id: string }>(`SELECT id FROM documents WHERE status = 'pending'`);
     const index = createIngestJobHandler({
@@ -262,6 +265,29 @@ describeIntegration('a connection that keeps the readers of the source', () => {
       Object.assign(connector, { fetch, listReaders });
     }
     expect(lists).toBe(4);
+  });
+
+  it('lets no other connection touch a restricted document, by any id that its source gives', async () => {
+    const ana = async () => (await db.owner.query<{ id: string; sha256_hash: string }>(`SELECT id, sha256_hash FROM documents WHERE name = 'ana.txt'`)).rows;
+    const before = await ana();
+    const other = await createPostgresConnectionsRepository(db.worker).create(WS, {
+      collection_id: COL, provider_id: 'salesforce', encrypted_credentials: '{}', credentials_iv: '', credentials_tag: '',
+    });
+    const mine = files;
+    const planted = { [`${id}:ana`]: { text: 'bait' }, [`${id}:later`]: { text: 'bait' } };
+    for (const listed of [planted, {}, {}]) {
+      files = listed;
+      await sync(other.id);
+    }
+    expect(await ana()).toEqual(before);
+    files = { ...mine, later: { text: 'The late file of Ana.', access: only(ANA) } };
+    await sync();
+    expect(await names(ANA)).toEqual(['ana.txt', 'later.txt', 'team.txt']);
+  });
+
+  it('does not say whether a guess of the whole text is right', async () => {
+    const guess = `${id}:ana\n${files['ana']!.text}`;
+    expect((await call('POST', '/v1/documents/raw', { collection_id: COL, name: 'guess.txt', content: guess }, as(BOB))).status).toBe(202);
   });
 
   it('takes every document of a collection to the trash and back, whoever asks', async () => {
