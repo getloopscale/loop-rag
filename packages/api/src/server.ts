@@ -31,6 +31,7 @@ import { Pool, type PoolConfig } from 'pg';
 import type PgBoss from 'pg-boss';
 
 import { createApp } from './server/app.js';
+import { warnWithoutFfmpeg } from './server/ingest/video-frames.js';
 import { createServiceMetrics, metricsPortFrom, serveMetrics } from './server/metrics/service-metrics.js';
 import { originalStorageFrom } from './server/originals/original-storage.js';
 import { createOriginals, type Originals } from './server/originals/originals.js';
@@ -181,6 +182,7 @@ async function bootServer(): Promise<void> {
       throw err;
     }
   }
+  void warnWithoutFfmpeg(warn);
   const pool = rawPool === undefined ? undefined : tenantScopedPool(rawPool);
   const queue = resolveQueue({ env: process.env, warn });
 

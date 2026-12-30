@@ -55,16 +55,12 @@ export function createDispatchingRetriever(opts: RetrieverSelectionOptions): Dis
   // composition root so the documented env override is live (else the decay knob
   // was always the default). Invalid/absent → undefined → RECENCY_DECAY_DEFAULT.
   const envDecay = Number.parseFloat(process.env['LOOPRAG_RECENCY_DECAY'] ?? '');
-  const recencyDecay = Number.isFinite(envDecay) ? envDecay : undefined;
+  const decay = Number.isFinite(envDecay) ? { recencyDecay: envDecay } : {};
   const vector =
     overrides?.vector ??
-    createVectorRetriever({
-      pool,
-      embedder,
-      ...(recencyDecay !== undefined ? { recencyDecay } : {}),
-    });
-  const keyword = overrides?.keyword ?? createKeywordRetriever({ pool });
-  const hybrid = overrides?.hybrid ?? createHybridRetriever({ pool, embedder });
+    createVectorRetriever({ pool, embedder, ...decay });
+  const keyword = overrides?.keyword ?? createKeywordRetriever({ pool, ...decay });
+  const hybrid = overrides?.hybrid ?? createHybridRetriever({ pool, embedder, ...decay });
   const byStrategy: Record<RetrievalStrategy, Retriever> = { vector, keyword, hybrid };
 
   return {

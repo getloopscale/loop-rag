@@ -68,7 +68,7 @@ curl -X POST http://localhost:8787/v1/answers \
 | **Postgres** | any instance with the `vector` extension — RDS, Supabase, Neon, or the bundled container |
 | **LLM key** | `OPENAI_API_KEY` for embeddings + generation (Anthropic and Cohere are optional alternatives) |
 | **pnpm** | 10.34.4 (pinned via `packageManager`) |
-| **Optional** | `ffmpeg` on `PATH` for video ingest · a `docling-serve` instance for high-fidelity OCR |
+| **Optional** | `ffmpeg` on `PATH` for the frames of a video (the image does not have it, and `audio_only` does not need it) · a `docling-serve` instance for high-fidelity OCR |
 
 Every AI provider is an **optional** dependency, loaded only when you actually use it. An install
 that never touches Cohere never loads `cohere-ai`.

@@ -17,6 +17,7 @@ import type {
   ListChunksOptions,
   PaginatedChunkList,
 } from './chunks-store.js';
+import { bumpCacheEpoch } from './collections-store-pg.js';
 
 const DEFAULT_LIMIT = 50;
 
@@ -87,6 +88,7 @@ export function createPostgresChunksRepository(pool: Pool): ChunksRepository {
           .update(passage_vectors)
           .set({ vector: embedding })
           .where(and(eq(passage_vectors.workspace_id, workspaceId), eq(passage_vectors.chunk_id, chunkId)));
+        await bumpCacheEpoch(tx, workspaceId, rows[0].collection_id);
         return mapRow(rows[0]);
       });
     },

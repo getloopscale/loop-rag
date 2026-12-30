@@ -40,7 +40,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 import { and, count, desc, eq, isNull, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/node-postgres';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { collections } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
@@ -84,6 +84,17 @@ export function _mapRow(row: CollectionRow): Collection {
 
 /** Not in the trash (#345). `delete` leaves it out, to remove a collection from there too. */
 const LIVE = isNull(collections.deleted_at);
+
+/**
+ * Makes the cached answers of a collection unreachable. Every store calls it in the transaction that
+ * changes a passage or a document, so an answer never outlives the text it came from.
+ */
+export async function bumpCacheEpoch(db: Pick<NodePgDatabase, 'update'>, workspaceId: string, id: string): Promise<void> {
+  await db
+    .update(collections)
+    .set({ cache_epoch: sql`${collections.cache_epoch} + 1` })
+    .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)));
+}
 
 export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepository {
   const db = drizzle(pool);
@@ -208,10 +219,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
     async bumpCacheEpoch(workspaceId: string, id: string): Promise<void> {
       // DB-side atomic increment (race-safe — two concurrent bumps both land,
       // no read-modify-write in app code). EC: scoped to the owning workspace.
-      await db
-        .update(collections)
-        .set({ cache_epoch: sql`${collections.cache_epoch} + 1` })
-        .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)));
+      await bumpCacheEpoch(db, workspaceId, id);
     },
   };
 }

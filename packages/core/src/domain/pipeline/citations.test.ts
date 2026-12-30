@@ -131,4 +131,19 @@ describe('citations._internal (R1.5 T2.1)', () => {
     expect(result.text).toBe('');
     expect(result.shortIdMap.size).toBe(0);
   });
+
+  it.each(['[abc1234][def5678]', '[abc1234, def5678]', '[abc1234; def5678]', '[ABC1234,def5678]'])(
+    'finds both passages when the model writes %s',
+    (marks) => {
+      const one = makeChunk('chk_aaaaaaaaaaaaaaaaaabc1234', 'first');
+      const two = makeChunk('chk_bbbbbbbbbbbbbbbbbdef5678', 'second');
+      const { shortIdMap } = formatChunksForPrompt([one, two]);
+      expect(extractCitations(`It is so ${marks}.`, shortIdMap).map((citation) => citation.chunk_id)).toEqual([one.id, two.id]);
+    },
+  );
+
+  it('ignores a passage that was not in the context, also next to one that was', () => {
+    const { shortIdMap } = formatChunksForPrompt([makeChunk('chk_aaaaaaaaaaaaaaaaaabc1234', 'first')]);
+    expect(extractCitations('It is so [abc1234, zzz9999].', shortIdMap)).toHaveLength(1);
+  });
 });
