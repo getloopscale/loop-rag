@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  itemsToText,
-  orderReadingColumns,
   type PdfTextItem,
+  readingText,
   stripRunningHeaders,
 } from './pdf-layout.js';
 
@@ -58,41 +57,67 @@ describe('stripRunningHeaders (M1)', () => {
   });
 });
 
-describe('orderReadingColumns (M1)', () => {
-  it('test_order_reading_columns_two_columns', () => {
-    // Left column x≈50, right column x≈350; input interleaved (stream order).
+const LEFT = ['the company bought a winery', 'and it paid the whole price', 'in cash to the shareholders', 'before the end of the year'];
+const RIGHT = ['a second purchase came later', 'with a loan of a local bank', 'which was paid back in time', 'without any other condition'];
+/** Two columns of prose, line by line, as many files store them. */
+const columns = (top: number, left = LEFT, right = RIGHT): PdfTextItem[] =>
+  left.flatMap((line, k) => [item(line, 50, top - 12 * k), item(right[k]!, 330, top - 12 * k)]);
+
+describe('readingText', () => {
+  it('keeps the label and the figures of a table row on one line', () => {
+    const table = [
+      item('Current assets', 50, 700), item('$', 300, 700), item('513,782', 310, 700),
+      item('Property, plant and equipment', 50, 688), item('438,140', 310, 688),
+      item('Current liabilities', 50, 676), item('310,919', 310, 676),
+    ];
+    expect(readingText(table).split('\n').map((l) => l.replace(/\s+/g, ' '))).toEqual([
+      'Current assets $ 513,782', 'Property, plant and equipment 438,140', 'Current liabilities 310,919',
+    ]);
+  });
+
+  it('keeps the cells of a row apart', () => {
+    expect(readingText([item('Total', 50, 700), item('2015', 300, 700), item('2014', 360, 700)])).toBe('Total   2015   2014');
+  });
+
+  it('reads two columns of prose one after the other', () => {
+    expect(readingText(columns(700)).split('\n')).toEqual([...LEFT, ...RIGHT]);
+  });
+
+  it('reads a title over both columns first, and a line under them last', () => {
+    const title = item('Notes to the consolidated financial statements of the company and its parts', 50, 730);
+    const foot = item('The notes above are a part of the statements of the company, as a whole', 50, 640);
+    expect(readingText([...columns(700), foot, title]).split('\n')).toEqual([title.str, ...LEFT, ...RIGHT, foot.str]);
+  });
+
+  it('keeps the rows of a table that stands in one of two columns', () => {
+    const more = ['the loan had a fixed rate for', 'the first two years, and then', 'it followed the market again'];
+    const rows = [['Goodwill', '634,203'], ['Trademarks', '138,000'], ['Total', '772,203']];
     const items = [
-      item('L-top', 50, 700),
-      item('R-top', 350, 700),
-      item('L-bot', 50, 500),
-      item('R-bot', 350, 500),
+      ...columns(700),
+      ...rows.flatMap(([label, figure], k) => [item(label!, 50, 652 - 12 * k), item(figure!, 220, 652 - 12 * k)]),
+      ...more.map((line, k) => item(line, 330, 652 - 12 * k)),
     ];
-    const ordered = orderReadingColumns(items).map((i) => i.str);
-    // Reading order: whole left column (top→bottom) then whole right column.
-    expect(ordered).toEqual(['L-top', 'L-bot', 'R-top', 'R-bot']);
+    expect(readingText(items).split('\n')).toEqual([
+      ...LEFT, 'Goodwill   634,203', 'Trademarks   138,000', 'Total   772,203', ...RIGHT, ...more,
+    ]);
   });
 
-  it('test_order_single_column_is_noop', () => {
-    // All x≈50 (no column gap), already top→bottom → order preserved.
-    const items = [item('line 1', 50, 700), item('line 2', 50, 600), item('line 3', 50, 500)];
-    expect(orderReadingColumns(items)).toEqual(items);
+  it('keeps the rows of a table that is as wide as the page, above two columns', () => {
+    const rows = [['Balance at the end of the first year', '4,935'], ['Balance at the end of the second year', '3,052'], ['Balance at the end of the third year', '5,236']];
+    const table = rows.flatMap(([label, figure], k) => [item(label!, 50, 760 - 12 * k), item(figure!, 400, 760 - 12 * k)]);
+    expect(readingText([...table, ...columns(700)]).split('\n')).toEqual([...rows.map((row) => row.join('   ')), ...LEFT, ...RIGHT]);
   });
 
-  it('test_order_empty_input_no_throw', () => {
-    expect(orderReadingColumns([])).toEqual([]);
+  it('writes a gap in place of the dots that lead to a figure', () => {
+    expect(readingText([item('Net sales . . . . . . . . . . . . .', 50, 700), item('8,279', 300, 700)])).toBe('Net sales   8,279');
   });
-});
 
-describe('itemsToText (M1)', () => {
-  it('test_items_to_text_newline_on_eol_space_otherwise', () => {
-    const items: PdfTextItem[] = [
-      item('hello', 50, 700, 25, true), // hasEOL → newline after
-      item('world', 50, 700),
-      item('again', 200, 700), // same line → space
-    ];
-    expect(itemsToText(items)).toBe('hello\nworld again');
+  it('keeps a raised character in its word', () => {
+    expect(readingText([item('on the 30', 50, 700), { ...item('th', 95, 704, 6), height: 6 }, item('day', 105, 700)])).toBe('on the 30th day');
   });
-  it('test_items_to_text_empty_is_empty', () => {
-    expect(itemsToText([])).toBe('');
+
+  it('gives nothing for a page without text', () => {
+    expect(readingText([])).toBe('');
+    expect(readingText([item('  ', 50, 700)])).toBe('');
   });
 });

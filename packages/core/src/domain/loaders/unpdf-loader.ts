@@ -2,7 +2,7 @@ import { extractText, extractTextItems as unpdfExtractTextItems } from 'unpdf';
 
 import { createOcrLoader } from './ocr-loader.js';
 import { extractPdfImages } from './pdf-images.js';
-import { itemsToText, orderReadingColumns, type PdfTextItem, stripRunningHeaders } from './pdf-layout.js';
+import { type PdfTextItem, readingText, stripRunningHeaders } from './pdf-layout.js';
 import { gridToMarkdown, reconstructTables } from './pdf-tables.js';
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
 import { LoaderError } from './types.js';
@@ -86,12 +86,12 @@ export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buff
         pageContents = stripped.map((pageItems) => {
           // ROADMAP-v3 M4 tier-1 — hi_res reconstructs aligned tables (pure geometry, zero dep);
           // the fast tier skips it (unchanged behavior/latency).
-          if (textOnly) return { text: itemsToText(orderReadingColumns(pageItems)), tables: [] };
+          if (textOnly) return { text: readingText(pageItems), tables: [] };
           const tables = reconstructTables(pageItems);
           const tableItems = new Set(tables.flatMap((t) => t.items));
           const rest = pageItems.filter((it) => !tableItems.has(it));
           return {
-            text: itemsToText(orderReadingColumns(rest)),
+            text: readingText(rest),
             tables: tables.map((t) => ({ text: gridToMarkdown(t.rows), rows: t.rows })),
           };
         });

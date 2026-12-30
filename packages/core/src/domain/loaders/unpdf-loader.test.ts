@@ -38,10 +38,8 @@ describe('createUnpdfLoader — M1 coordinate cleanup', () => {
     for (const c of chunks) {
       expect(c.text).not.toContain('CONFIDENTIAL'); // running header stripped
     }
-    // Reading order: left column before right, despite right coming first in stream order.
-    expect(chunks[0]!.text).toBe('alpha uno');
-    expect(chunks[1]!.text).toBe('beta dos');
-    expect(chunks[2]!.text).toBe('gamma tres');
+    // Left before right, although the right word comes first in the file.
+    expect(chunks.map((c) => c.text)).toEqual(['alpha   uno', 'beta   dos', 'gamma   tres']);
   });
 
   it('test_hi_res_emits_reconstructed_table_chunk', async () => {
