@@ -883,6 +883,13 @@ describe('connectors routes (M12 T4.3)', () => {
       expect(stored?.encrypted_credentials).not.toContain('super_secret');
     });
 
+    it('refuses an address that is not of Salesforce', async () => {
+      const app = createApp({ queue: makeFakeQueue(), connectorVaultKey: randomBytes(32).toString('hex') });
+      const res = await sfConnect(app, { collection_id: 'c', refresh_token: 'r', instance_url: 'https://evil.example', object: 'Case', fields: ['Subject'] });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_instance_url');
+    });
+
     it('test_salesforce_connect_missing_instance_url_is_422', async () => {
       const app = createApp({ queue: makeFakeQueue() });
       const res = await sfConnect(app, { collection_id: 'c', refresh_token: 'r', object: 'Case', fields: ['Subject'] });
@@ -892,7 +899,7 @@ describe('connectors routes (M12 T4.3)', () => {
 
     it('test_salesforce_connect_rejects_injection_in_object_or_fields_422', async () => {
       const app = createApp({ queue: makeFakeQueue() });
-      const res = await sfConnect(app, { collection_id: 'c', refresh_token: 'r', instance_url: 'https://x.my', object: "Case WHERE Id != ''", fields: ['Subject'] });
+      const res = await sfConnect(app, { collection_id: 'c', refresh_token: 'r', instance_url: 'https://x.my.salesforce.com', object: "Case WHERE Id != ''", fields: ['Subject'] });
       expect(res.status).toBe(422);
       expect(((await res.json()) as { error: string }).error).toBe('invalid_object');
     });

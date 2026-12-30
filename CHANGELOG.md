@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An `external_id` that starts with the id of a connection (`conn_…:`) gets a 422. Those are of the files that a connection brings. (#380)
 - The agent that writes wiki pages reads only what the whole workspace can read. (#380)
 
+### Security
+
+- A Salesforce connection takes only an `https` address that ends in `.salesforce.com`. Any address was accepted, and the worker sent the secret of the OAuth application there. If a deployment sets `SALESFORCE_OAUTH_CLIENT_SECRET` and gives keys with `rag:write` to people it does not trust, change that secret. A connection with another address stops with an error. (#519)
+- The API does not start with the database role of the worker, which reads every workspace. (#519)
+
 ### Fixed
 
 - A document no longer fails when the database takes more than half a second to mark it as being indexed. The job took that for a newer job of the same document and cancelled itself. (#518)

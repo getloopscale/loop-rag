@@ -85,7 +85,9 @@ function privilegedReason(posture: RolePosture): string | undefined {
 
 /** The refusal for the request connection, or `undefined` when RLS binds its role. Pure. */
 export function requestRoleRefusal(posture: RolePosture): string | undefined {
-  const reason = privilegedReason(posture) ?? (posture.owner ? 'owns the tables' : undefined);
+  const reason =
+    privilegedReason(posture) ??
+    (posture.owner ? 'owns the tables' : posture.workerMember ? `is a member of \`${WORKER_ROLE}\`` : undefined);
   if (reason === undefined) return undefined;
   return (
     `the request connection authenticates as "${posture.role}", which ${reason}, so the ` +

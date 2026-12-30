@@ -18,6 +18,7 @@ import { credentialBinding, type CredentialVault } from '../connectors/credentia
 import { serializeGithubConfig } from '../connectors/github-connector.js';
 import type { OAuthCredential } from '../connectors/oauth-token-service.js';
 import { serializeS3Config } from '../connectors/s3-client.js';
+import { isSalesforceUrl } from '../connectors/salesforce-client.js';
 import { serializeSalesforceConfig } from '../connectors/salesforce-connector.js';
 import { assertPublicUrl, SsrfBlockedError } from '../connectors/ssrf-guard.js';
 import { serializeZendeskConfig } from '../connectors/zendesk-connector.js';
@@ -309,8 +310,8 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
       return c.json({ error: 'invalid_refresh_token', detail: 'a Salesforce refresh_token is required' }, 422);
     }
-    if (typeof body.instance_url !== 'string' || body.instance_url === '') {
-      return c.json({ error: 'invalid_instance_url', detail: 'a Salesforce instance_url is required' }, 422);
+    if (typeof body.instance_url !== 'string' || !isSalesforceUrl(body.instance_url)) {
+      return c.json({ error: 'invalid_instance_url', detail: 'an https address that ends in .salesforce.com is required' }, 422);
     }
     // object + field names are interpolated into SOQL — restrict to the SOQL identifier charset
     // at the boundary (defense-in-depth vs injection, even though this is admin-only rag:write input).
