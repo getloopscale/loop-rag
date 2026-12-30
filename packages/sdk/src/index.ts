@@ -103,5 +103,9 @@ export type {
   TrashList,
   TrashQuery,
   UsageCounts,
+  QuestionSettings,
+  QuestionsQuery,
+  RatedAnswer,
+  UnansweredQuestion,
   WorkspaceUsage,
 } from './types.js';

@@ -277,7 +277,7 @@ function streamPipeline() {
   };
 }
 
-const STREAM_REQ: AnswerStreamRequest = { question: 'SECRET STREAM QUESTION', top_k: 5, collection_id: 'col_x' };
+const STREAM_REQ: AnswerStreamRequest = { question: 'SECRET STREAM QUESTION', top_k: 5, collection: 'col_x' };
 
 describe('M5 stream analytics emission (EC-2)', () => {
   it('test_stream_emits_once_without_question_text', async () => {

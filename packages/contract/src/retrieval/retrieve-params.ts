@@ -24,7 +24,8 @@ export const RetrieveParamsSchema = z
     rerank: z.boolean().default(false),
     max_chunks_per_document: z.number().int().min(1).max(100).optional(),
     recency_bias: z.boolean().default(false),
-    collection: z.string().min(1).optional(),
+    /** One collection, or several. Absent: every one of the workspace. */
+    collection: z.union([z.string().min(1), z.array(z.string().min(1))]).optional(),
     /**
      * issue #61 — tenant isolation 2nd layer. INTERNAL retriever input only (this
      * schema is NOT the HTTP request body — that is `RetrievalRequestSchema` in the

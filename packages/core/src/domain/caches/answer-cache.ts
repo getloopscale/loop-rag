@@ -37,8 +37,10 @@ export function normalizeQuery(q: string): string {
 export interface AnswerCacheKeyInput {
   workspaceId: string;
   collectionId: string;
-  epoch: number;
+  epoch: number | string;
   query: string;
+  /** The turns before a question change what it means. */
+  previous_turns?: unknown;
   top_k?: number | undefined;
   strategy?: string | undefined;
   rerank?: boolean | undefined;
@@ -65,7 +67,7 @@ export interface AnswerCacheKeyInput {
 
 export type RetrievalCacheKeyInput = Omit<
   AnswerCacheKeyInput,
-  'self_check' | 'corrective' | 'corrective_web_fallback'
+  'previous_turns' | 'self_check' | 'corrective' | 'corrective_web_fallback'
 >;
 
 /** `{ns, key}` for the exact answer cache. */
@@ -74,6 +76,7 @@ export function answerCacheKey(input: AnswerCacheKeyInput): { ns: string; key: s
   const canonical = {
     epoch: input.epoch,
     q: normalizeQuery(input.query),
+    ...(input.previous_turns === undefined ? {} : { previous_turns: input.previous_turns }),
     top_k: input.top_k ?? null,
     strategy: input.strategy ?? null,
     rerank: input.rerank ?? null,

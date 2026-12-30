@@ -29,7 +29,6 @@
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import { makeId } from 'looprag-contract/_shared';
 import { type Answer, AnswerSchema } from 'looprag-contract/answer';
-import { RetrievalStrategySchema } from 'looprag-contract/retrieval';
 import {
   type Cache,
   answerCacheKey,
@@ -39,10 +38,8 @@ import {
 } from 'looprag-core/caches';
 import type { Embedder } from 'looprag-core/embedders';
 import type { Pipeline } from 'looprag-core/pipeline';
-import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
-import { RERANKER_NOT_CONFIGURED } from '../providers/reranker-selection.js';
 import { classifyAnswerFailureOutcome } from '../resilience/answer-outcome.js';
 import {
   NOOP_RECORDER,
@@ -52,10 +49,13 @@ import {
 import { jsonErr } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
+import type { AskedQuestions } from '../store/asked-questions.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
+import { prepareAnswer } from './_internal/answer-request.js';
 import { furtherStrategy } from './_internal/further-strategy.js';
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
+import { keepQuestion } from './_internal/keep-question.js';
 import {
   DEFAULT_ANSWER_DEADLINE_MS,
   RequestAbortedError,
@@ -71,42 +71,6 @@ export function usedWebFallback(answer: Answer): boolean {
   return answer.retrieved_chunks?.some((ch) => ch.metadata?.['source'] === 'web') ?? false;
 }
 
-// Exported for reuse by the streaming sibling handler (answers-stream.ts) so
-// both endpoints validate request bodies identically (DRY).
-export const AnswerRequestSchema = z
-  .object({
-    question: z.string().max(8192),
-    collection_id: z.string().min(1),
-    // Retriever selection on the ask path, identical enum to /v1/retrievals.
-    // Default 'vector' → existing callers unchanged. v9-M2 (ADR 0009): 'graph' and
-    // 'global' were REMOVED; the schema rejects them with REMOVED_STRATEGY_MESSAGE.
-    strategy: RetrievalStrategySchema.default('vector'),
-    top_k: z.number().int().min(1).max(50).default(5),
-    // r4-api-reranking: opt-in cross-encoder reranking (R2.2). Default false →
-    // existing callers unchanged. When true, pipeline.answer/answerStream rerank
-    // post-retrieval (queryImpl) via the injected reranker.
-    rerank: z.boolean().default(false),
-    rerank_top_n: z.number().int().min(1).max(50).optional(),
-    // M0 self-rag-self-check: opt-in groundedness self-check. Default false →
-    // existing callers unchanged. When true, the answer is graded for
-    // groundedness and `confidence` is populated (regenerated once if ungrounded).
-    self_check: z.boolean().default(false),
-    // M1 crag-corrective: opt-in corrective retrieval. Default false. When true,
-    // an irrelevant retrieval triggers one query-rewrite + re-retrieve before
-    // generation.
-    corrective: z.boolean().default(false),
-    // M3 crag-web-fallback: opt-in web-search fallback on a genuine corpus-miss.
-    // Default false. Requires `corrective: true` (it is the corpus-miss branch of
-    // the corrective flow) AND a server-configured LOOPRAG_TAVILY_API_KEY.
-    corrective_web_fallback: z.boolean().default(false),
-    // M10 (T1.3/T2.3): activated retrieval knobs, identical to /v1/retrievals.
-    recency_bias: z.boolean().default(false),
-    max_chunks_per_document: z.number().int().min(1).max(50).optional(),
-  })
-  .strict();
-
-type AnswerRequest = z.infer<typeof AnswerRequestSchema>;
-
 export interface AnswersRoutesDeps {
   readonly collectionsRepo: CollectionsRepository;
   readonly pipeline: Pipeline;
@@ -114,6 +78,8 @@ export interface AnswersRoutesDeps {
   readonly canRerank?: boolean;
   /** M5 rag-analytics: fail-soft event sink. When absent, no analytics recorded. */
   readonly analyticsSink?: AnalyticsSink;
+  /** Where the questions are kept. Absent without a database. */
+  readonly questions?: AskedQuestions | undefined;
   /** M9 caching layer: exact answer cache. When absent OR a no-op cache,
    * every request runs the pipeline (today's behavior). */
   readonly cache?: Cache;
@@ -164,12 +130,17 @@ interface CachedAnswer {
 // /v1/answers even when the pipeline is not configured at runtime (the live
 // handler below is mounted conditionally; the contract is not).
 const oaErr = oz.object({ error: oz.string() }).passthrough();
+export const answerScopeFields = {
+  collection_id: oz.string().optional().openapi({ description: 'The collection to search. Without it and without `collection_ids`, every collection of the workspace is searched.' }),
+  collection_ids: oz.array(oz.string()).optional().openapi({ description: 'Several collections to search, up to 100.' }),
+  previous_turns: oz.array(oz.object({ question: oz.string(), answer: oz.string() })).optional().openapi({ description: 'The conversation so far, the oldest first, up to 20 turns. The question is rewritten into one that stands on its own, which is searched anew and comes back as `searched_question`.' }),
+};
 export const answersRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/answers', security: [{ bearerAuth: [] }], tags: ['answers'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional().openapi({ description: "Retriever selection on the ask path (vector/keyword/hybrid). Default vector. 'graph' and 'global' were REMOVED in v9-M2 (ADR 0009); sending either returns 422 naming the removal." }), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), self_check: oz.boolean().optional(), corrective: oz.boolean().optional(), corrective_web_fallback: oz.boolean().optional(), recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias retrieval toward recently-ingested chunks. Default false.' }), max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap chunks per document (1..50).' }) }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), ...answerScopeFields, strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional().openapi({ description: "Retriever selection on the ask path (vector/keyword/hybrid). Default vector. 'graph' and 'global' were REMOVED in v9-M2 (ADR 0009); sending either returns 422 naming the removal." }), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), self_check: oz.boolean().optional(), corrective: oz.boolean().optional(), corrective_web_fallback: oz.boolean().optional(), recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias retrieval toward recently-ingested chunks. Default false.' }), max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap chunks per document (1..50).' }) }) } } } },
     responses: {
-      200: { description: 'RAG answer. `has_sources` is false when the answer cites no passage. `outcome` is `answered`, or `no_evidence` when the documents have no answer to the question: `answer` then says so in the language of the question (English, Portuguese or Spanish; English for any other), `citations` is empty and `retrieved_chunks` has the closest passages, if any. Of the `top_k` passages found, the model first chooses those it needs, and asks for up to three further searches when something is missing, twice at most; `retrieved_chunks` has the chosen passages, and then the ones next to them in the same document, with a `score` of 0. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. A server started without `LOOPRAG_RERANKER=local` has no reranker and answers 422 `reranker_not_configured`. When `self_check=true`, the response `confidence` field is populated (`high` = grounded on first try, `medium` = grounded after one corrective regeneration, `low` = still ungrounded); a grader failure leaves `confidence` absent (fail-soft). When `corrective=true` (CRAG), an irrelevant retrieval triggers one query-rewrite + re-retrieve before answer synthesis (fail-soft: keeps the original chunks if the rewrite finds nothing). When `corrective_web_fallback=true` (requires `corrective=true` AND a server-configured `LOOPRAG_TAVILY_API_KEY`), a genuine corpus-miss (rewrite + re-retrieve still finds nothing) falls back to a Tavily web search; web-sourced chunks carry `metadata.source="web"` and `document_name`=the source URL (fail-soft: keeps the corpus result on any web failure).', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
+      200: { description: 'RAG answer. `collection_ids` has the collections that were searched. `has_sources` is false when the answer cites no passage. `outcome` is `answered`, or `no_evidence` when the documents have no answer to the question: `answer` then says so in the language of the question (English, Portuguese or Spanish; English for any other), `citations` is empty and `retrieved_chunks` has the closest passages, if any. Of the `top_k` passages found, the model first chooses those it needs, and asks for up to three further searches when something is missing, twice at most; `retrieved_chunks` has the chosen passages, and then the ones next to them in the same document, with a `score` of 0. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. A server started without `LOOPRAG_RERANKER=local` has no reranker and answers 422 `reranker_not_configured`. When `self_check=true`, the response `confidence` field is populated (`high` = grounded on first try, `medium` = grounded after one corrective regeneration, `low` = still ungrounded); a grader failure leaves `confidence` absent (fail-soft). When `corrective=true` (CRAG), an irrelevant retrieval triggers one query-rewrite + re-retrieve before answer synthesis (fail-soft: keeps the original chunks if the rewrite finds nothing). When `corrective_web_fallback=true` (requires `corrective=true` AND a server-configured `LOOPRAG_TAVILY_API_KEY`), a genuine corpus-miss (rewrite + re-retrieve still finds nothing) falls back to a Tavily web search; web-sourced chunks carry `metadata.source="web"` and `document_name`=the source URL (fail-soft: keeps the corpus result on any web failure).', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: oaErr } } },
       408: { description: 'The client disconnected before the answer was ready (v9-M3 T0.2). Upstream provider work is cancelled; the body is empty because there is no longer a caller to read it.' },
@@ -207,44 +178,20 @@ export function registerAnswersRoutes(
     // 408 (not a 200-shaped body) because there is nobody left to read a payload.
     if (clientSignal.aborted) return c.body(null, 408);
 
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return jsonErr(c, 400, { error: 'invalid_json' });
-    }
-
-    const parsed = AnswerRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      const firstIssue = parsed.error.issues[0];
-      const path = firstIssue?.path.join('.') ?? '';
-      if (path === 'collection_id') {
-        return jsonErr(c, 422, { error: 'invalid_collection_id' });
-      }
-      return jsonErr(c, 422, {
-        error: 'invalid_request',
-        detail: firstIssue?.message ?? 'validation failed',
-        path,
-      });
-    }
-    if (parsed.data.rerank && deps.canRerank === false) return jsonErr(c, 422, RERANKER_NOT_CONFIGURED);
-    const req: AnswerRequest = parsed.data;
-
-    if (req.question.trim().length === 0) {
-      return jsonErr(c, 400, { error: 'empty_question' });
-    }
+    const prepared = await prepareAnswer(c, deps);
+    if (prepared instanceof Response) return prepared;
+    const { req, searched } = prepared;
+    const principal = getPrincipal(c);
+    const oneCollection = searched.ids.length === 1 ? { collection_id: searched.ids[0] } : {};
+    /** The answer as it goes out, once its question is kept. */
+    const reply = async (answer: Answer): Promise<Response> => {
+      await keepQuestion(deps, principal, searched.ids, req.question, answer);
+      return c.json({ ...answer, collection_ids: searched.ids });
+    };
 
     // v9-M2 (ADR D7): the query router is removed. The caller's strategy (or the schema
     // default 'vector') IS the effective strategy — no intercept, no per-request classify call.
     const effectiveStrategy = req.strategy;
-
-    const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
-    if (collection === undefined) {
-      return jsonErr(c, 404, {
-        error: 'collection_not_found',
-        id: req.collection_id,
-      });
-    }
 
     // v9-M3 T0.2 — arm the deadline once the request is known to be servable. It
     // covers every external call the handler can make from here (the semantic-cache
@@ -269,12 +216,15 @@ export function registerAnswersRoutes(
         deps.cache !== undefined
           ? answerCacheKey({
               workspaceId: getPrincipal(c).workspaceId,
-              collectionId: req.collection_id,
-              epoch: collection.cache_epoch,
+              collectionId: searched.cacheId,
+              epoch: searched.epoch,
               // M23 (D2): strategy discriminates the answer cache key — a graph
               // answer must never be served for a vector request over the same corpus.
               strategy: effectiveStrategy,
               query: req.question,
+              ...(req.previous_turns.length > 0 ? { previous_turns: req.previous_turns } : {}),
+              recency_bias: req.recency_bias,
+              max_chunks_per_document: req.max_chunks_per_document,
               top_k: req.top_k,
               rerank: req.rerank,
               ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
@@ -298,7 +248,7 @@ export function registerAnswersRoutes(
             const baseline = typeof cached.baseline_ms === 'number' ? cached.baseline_ms : hitLatency;
             void recordAnalyticsSafe(deps.analyticsSink, {
               workspace_id: getPrincipal(c).workspaceId,
-              collection_id: req.collection_id,
+              ...oneCollection,
               operation: 'answer',
               top_k: req.top_k,
               rerank: req.rerank,
@@ -314,13 +264,8 @@ export function registerAnswersRoutes(
               cache_hit: true,
               saved_latency_ms: Math.max(0, baseline - hitLatency),
             });
-            // Review LOW: mint a FRESH trace_id + timestamps on a hit so distinct
-            // requests don't share one trace_id (matches the retrievals handler).
-            return c.json({
-              ...valid.data,
-              trace_id: makeId('trc'),
-              updated_at: new Date().toISOString(),
-            });
+            // A fresh id and trace on a hit: two people who ask the same do not share an answer to rate.
+            return reply({ ...valid.data, id: makeId('ans'), trace_id: makeId('trc'), updated_at: new Date().toISOString() });
           }
           // invalid shape → fall through to live (treat as miss).
         }
@@ -333,15 +278,18 @@ export function registerAnswersRoutes(
       // params (top_k/rerank/self_check/corrective/model) so a semantic hit never
       // reuses an answer generated under different generation parameters.
       const semParamsTag =
-        deps.cache !== undefined && deps.semanticEmbedder !== undefined
+        // A question that points back to another one is not like the others that have the same words.
+        deps.cache !== undefined && deps.semanticEmbedder !== undefined && req.previous_turns.length === 0
           ? answerCacheKey({
               workspaceId: getPrincipal(c).workspaceId,
-              collectionId: req.collection_id,
-              epoch: collection.cache_epoch,
+              collectionId: searched.cacheId,
+              epoch: searched.epoch,
               // M23 (D2): strategy discriminates the answer cache key — a graph
               // answer must never be served for a vector request over the same corpus.
               strategy: effectiveStrategy,
               query: '', // param-only discriminator (query handled by similarity)
+              recency_bias: req.recency_bias,
+              max_chunks_per_document: req.max_chunks_per_document,
               top_k: req.top_k,
               rerank: req.rerank,
               ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
@@ -353,7 +301,7 @@ export function registerAnswersRoutes(
           : undefined;
       const semNs =
         deps.cache !== undefined && deps.semanticEmbedder !== undefined && semParamsTag !== undefined
-          ? `${semanticNamespace(getPrincipal(c).workspaceId, req.collection_id, collection.cache_epoch)}:${semParamsTag}`
+          ? `${semanticNamespace(getPrincipal(c).workspaceId, searched.cacheId, searched.epoch)}:${semParamsTag}`
           : undefined;
       let queryVec: number[] | undefined;
       if (deps.cache !== undefined && deps.semanticEmbedder !== undefined && semNs !== undefined) {
@@ -370,7 +318,7 @@ export function registerAnswersRoutes(
               const resultCount = valid.data.retrieved_chunks?.length ?? 0;
               void recordAnalyticsSafe(deps.analyticsSink, {
                 workspace_id: getPrincipal(c).workspaceId,
-                collection_id: req.collection_id,
+                ...oneCollection,
                 operation: 'answer',
                 top_k: req.top_k,
                 rerank: req.rerank,
@@ -385,9 +333,7 @@ export function registerAnswersRoutes(
                 confidence: valid.data.confidence,
                 cache_hit: true,
               });
-              return c.json({
-                ...valid.data,
-              });
+              return reply({ ...valid.data, id: makeId('ans') });
             }
           }
         }
@@ -404,7 +350,8 @@ export function registerAnswersRoutes(
         // Default 'vector' via the schema.
         strategy: effectiveStrategy,
         ...furtherStrategy(req),
-        collection: req.collection_id,
+        collection: searched.collection,
+        previous_turns: req.previous_turns,
         // issue #61 — 2nd-layer tenant isolation from the resolved Principal (never the body).
         workspaceId: getPrincipal(c).workspaceId,
         rerank: req.rerank,
@@ -439,7 +386,7 @@ export function registerAnswersRoutes(
       const resultCount = answer.retrieved_chunks?.length ?? 0;
       void recordAnalyticsSafe(deps.analyticsSink, {
         workspace_id: getPrincipal(c).workspaceId,
-        collection_id: req.collection_id,
+        ...oneCollection,
         operation: 'answer',
         top_k: req.top_k,
         rerank: req.rerank,
@@ -457,9 +404,7 @@ export function registerAnswersRoutes(
         total_tokens: answer.usage?.total_tokens,
         cache_hit: false,
       });
-      return c.json({
-        ...answer,
-      });
+      return reply(answer);
     } catch (err) {
       // v9-M3 T0.2 — an abort is NOT an unexpected failure, so it must never reach
       // the generic re-throw and surface as a 500 (`error-handling.md § 2`: errors are

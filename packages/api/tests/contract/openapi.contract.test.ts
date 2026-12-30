@@ -62,6 +62,12 @@ const ALL_V1_ROUTES: readonly (readonly [string, string])[] = [
   ['post', '/v1/trash/{id}/restore'],
   ['delete', '/v1/trash/{id}'],
   ['get', '/v1/usage'],
+  // the questions that a workspace keeps (5)
+  ['get', '/v1/questions/unanswered'],
+  ['get', '/v1/questions/rated'],
+  ['get', '/v1/questions/settings'],
+  ['put', '/v1/questions/settings'],
+  ['post', '/v1/answers/{id}/feedback'],
   // retrievals (1) + answers (2: sync + SSE stream)
   ['post', '/v1/retrievals'],
   ['post', '/v1/answers'],

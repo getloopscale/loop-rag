@@ -72,7 +72,7 @@ function fakeWriter(): {
   };
 }
 
-const REQ: AnswerStreamRequest = { question: 'q', top_k: 5, collection_id: 'col_x' };
+const REQ: AnswerStreamRequest = { question: 'q', top_k: 5, collection: 'col_x' };
 
 describe('POST /v1/answers/stream (r4-api-answers-streaming T1.1)', () => {
   let collectionsRepo: ReturnType<typeof createInMemoryCollectionsRepository>;

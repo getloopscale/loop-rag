@@ -152,7 +152,7 @@ export async function truncateAll(): Promise<void> {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       // The counts of requests too: more than 300 tests in a minute share one caller.
-      await pool.query('TRUNCATE TABLE collections, workspace_usage, workspace_questions, rate_limit_counts RESTART IDENTITY CASCADE');
+      await pool.query('TRUNCATE TABLE collections, workspace_usage, workspace_questions, asked_questions, question_settings, rate_limit_counts RESTART IDENTITY CASCADE');
       await restoreMigrationBaseline(pool);
       return;
     } catch (err) {

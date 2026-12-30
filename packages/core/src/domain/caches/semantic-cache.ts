@@ -29,7 +29,7 @@ const INDEX_KEY = '__sem_index__';
 const DEFAULT_MAX_ENTRIES = 50;
 
 /** Epoch-scoped semantic namespace (EC-6 — epoch in the namespace). */
-export function semanticNamespace(workspaceId: string, collectionId: string, epoch: number): string {
+export function semanticNamespace(workspaceId: string, collectionId: string, epoch: number | string): string {
   return `${workspaceId}:sem:${collectionId}:${epoch}`;
 }
 

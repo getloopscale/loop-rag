@@ -1101,3 +1101,31 @@ export type CollectionQuotaRow = typeof collection_quotas.$inferSelect;
 export type QueryEventRow = typeof query_events.$inferSelect;
 export type GraphEntityRow = typeof graph_entities.$inferSelect;
 export type GraphEdgeRow = typeof graph_edges.$inferSelect;
+
+/** For how many days a workspace keeps its questions. A workspace without a row keeps none (#377). */
+export const questionSettings = pgTable('question_settings', {
+  workspace_id: text('workspace_id').primaryKey().references(() => workspaces.id, { onDelete: 'cascade' }),
+  retention_days: integer('retention_days').notNull(),
+});
+
+/** The questions that got no answer, and the answers that a reader rated (#377). */
+export const askedQuestions = pgTable('asked_questions', {
+  /** The id of the answer. */
+  id: text('id').primaryKey(),
+  workspace_id: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  question: text('question').notNull(),
+  /** The words alone, so that the same question is counted once. */
+  question_key: text('question_key').notNull(),
+  asked_by: text('asked_by'),
+  collection_ids: text('collection_ids').array().notNull(),
+  outcome: text('outcome').notNull(),
+  answer: text('answer').notNull(),
+  document_ids: text('document_ids').array().notNull(),
+  helpful: boolean('helpful'),
+  rated_at: timestamp('rated_at', { withTimezone: true }),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  unanswered: index('asked_questions_unanswered').on(table.workspace_id, table.created_at).where(sql`${table.outcome} = 'no_evidence'`),
+  rated: index('asked_questions_rated').on(table.workspace_id, table.rated_at).where(sql`${table.rated_at} IS NOT NULL`),
+  created: index('asked_questions_created').on(table.created_at),
+}));

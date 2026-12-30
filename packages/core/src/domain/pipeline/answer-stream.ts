@@ -18,12 +18,13 @@ import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
 import { closest, firstSearch, gatherEvidence } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
 import { isRefusal, mayBeRefusal, refusalFor } from './_internal/refusal.js';
+import { standaloneQuestion } from './_internal/standalone-question.js';
 import { PipelineError } from './types.js';
 import type { AnswerDelta, AnswerOptions, PipelineDeps } from './types.js';
 
 export async function* answerStreamImpl(
   deps: PipelineDeps,
-  question: string,
+  asked: string,
   opts: AnswerOptions = {},
 ): AsyncIterable<AnswerDelta> {
   const ansId = makeId('ans');
@@ -31,18 +32,9 @@ export async function* answerStreamImpl(
   const createdAt = new Date().toISOString();
 
   if (deps.llmProvider.generateStream === undefined) {
-    throw new PipelineError('LLM provider does not support streaming', null, {
-      question,
-    });
+    throw new PipelineError('LLM provider does not support streaming', null, { ansId });
   }
 
-  const found = await correctiveRetrieve(deps, question, firstSearch(opts));
-  if (found.length === 0) {
-    yield { type: 'delta', text: refusalFor(question) };
-    yield { type: 'citations', citations: [], retrieved_chunks: [] };
-    yield { type: 'done', id: ansId, trace_id: traceId, created_at: createdAt, outcome: 'no_evidence', has_sources: false };
-    return;
-  }
   const generateOpts: GenerateOptions = {};
   if (opts.model !== undefined) generateOpts.model = opts.model;
   if (opts.temperature !== undefined) generateOpts.temperature = opts.temperature;
@@ -50,6 +42,15 @@ export async function* answerStreamImpl(
   if (opts.signal !== undefined) generateOpts.signal = opts.signal;
   if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;
 
+  const { question, searched } = await standaloneQuestion(deps, asked, opts, generateOpts);
+  const about = searched === undefined ? {} : { searched_question: searched };
+  const found = await correctiveRetrieve(deps, question, firstSearch(opts));
+  if (found.length === 0) {
+    yield { type: 'delta', text: refusalFor(question) };
+    yield { type: 'citations', citations: [], retrieved_chunks: [] };
+    yield { type: 'done', id: ansId, trace_id: traceId, created_at: createdAt, outcome: 'no_evidence', has_sources: false, ...about };
+    return;
+  }
   const { attempts } = await gatherEvidence(deps, question, found, opts, generateOpts);
   let chunks = attempts[0]!;
   let shortIdMap = new Map<string, ScoredChunk>();
@@ -112,6 +113,7 @@ export async function* answerStreamImpl(
     created_at: createdAt,
     outcome: refused ? 'no_evidence' : 'answered',
     has_sources: !refused && citations.length > 0,
+    ...about,
     ...(confidence !== undefined ? { confidence } : {}),
   };
 }

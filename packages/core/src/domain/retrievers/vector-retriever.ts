@@ -26,6 +26,7 @@ import {
 } from './_internal/build-retrieve-sql.js';
 import { candidateLimit } from './_internal/candidate-limit.js';
 import { capChunksPerDocument } from './_internal/cap-per-document.js';
+import { bindCollection } from './_internal/collection-scope.js';
 import { extractContentType } from './_internal/content-type.js';
 import { ParamBuilder } from './_internal/param-builder.js';
 import { applyRecencyBias, RECENCY_DECAY_DEFAULT } from './_internal/recency-bias.js';
@@ -124,8 +125,7 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
       const vecPh = builder.bind(pgvectorToSql(vec) as string); // $1
       const filterRes = composeFilter(params.filter, builder);   // $2, $3, ...
 
-      const collPh =
-        params.collection !== undefined ? builder.bind(params.collection) : undefined;
+      const collPh = bindCollection(builder, params.collection);
       // issue #61 — tenant isolation 2nd layer (workspace_id predicate on chunks).
       const wsPh =
         params.workspaceId !== undefined ? builder.bind(params.workspaceId) : undefined;
@@ -190,11 +190,11 @@ async function queryThroughIndex(
 async function scopeFitsExactRanking(
   pool: VectorRetrieverOptions['pool'],
   exactScopeMax: number,
-  collection: string | undefined,
+  collection: RetrieveParams['collection'],
   workspaceId: string | undefined,
 ): Promise<boolean> {
   const builder = new ParamBuilder();
-  const collPh = collection !== undefined ? builder.bind(collection) : undefined;
+  const collPh = bindCollection(builder, collection);
   const wsPh = workspaceId !== undefined ? builder.bind(workspaceId) : undefined;
   const limitPh = builder.bind(exactScopeMax + 1);
   const result = await pool.query<{ scope_chunks: string | number }>(

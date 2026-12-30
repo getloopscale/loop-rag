@@ -11,6 +11,11 @@ export class Answers extends APIResource {
     return this.client.post<Answer>('/v1/answers', { body: params });
   }
 
+  /** Says whether an answer helped. Only the person who asked can, and only when the workspace keeps its questions. */
+  async rate(id: string, feedback: { readonly helpful: boolean }): Promise<void> {
+    await this.client.post<void>(`/v1/answers/${encodeURIComponent(id)}/feedback`, { body: feedback });
+  }
+
   /**
    * Streaming RAG answer over SSE. Yields `delta`* → `citations` → `done`.
    * Pass `signal` to cancel: aborting closes the body (server cost-control,

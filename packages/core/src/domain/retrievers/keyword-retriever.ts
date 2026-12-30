@@ -15,6 +15,7 @@ import type { Pool } from 'pg';
 
 import { candidateLimit } from './_internal/candidate-limit.js';
 import { capChunksPerDocument } from './_internal/cap-per-document.js';
+import { bindCollection } from './_internal/collection-scope.js';
 import { extractContentType } from './_internal/content-type.js';
 import { ParamBuilder } from './_internal/param-builder.js';
 import { applyRecencyBias, RECENCY_DECAY_DEFAULT } from './_internal/recency-bias.js';
@@ -71,8 +72,7 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
       const queryPh = builder.bind(params.query);
       const requiredPh = builder.bind(everyWord ? required(params.query) : params.query);
       const filterRes = composeFilter(params.filter, builder);
-      const collPh =
-        params.collection !== undefined ? builder.bind(params.collection) : undefined;
+      const collPh = bindCollection(builder, params.collection);
       // issue #61 — tenant isolation 2nd layer (workspace_id predicate on chunks).
       const wsPh =
         params.workspaceId !== undefined ? builder.bind(params.workspaceId) : undefined;
@@ -115,11 +115,7 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
           params.max_chunks_per_document != null ? capChunksPerDocument(found, params.max_chunks_per_document) : found;
         return capped.slice(0, params.top_k);
       } catch (err) {
-        throw new RetrieverError(
-          'keyword retrieval failed',
-          err,
-          { query: params.query },
-        );
+        throw new RetrieverError('keyword retrieval failed', err);
       }
     },
   };

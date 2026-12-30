@@ -347,6 +347,17 @@ spec at `GET /v1/openapi.json`. **72 routes** under `/v1`, plus `/v1/healthz` an
 Both answer endpoints accept three opt-in quality flags (all default off): `rerank`, `self_check`,
 and `corrective`. They compose.
 
+A question searches one collection (`collection_id`), several (`collection_ids`) or, with neither, every
+one of the workspace. `previous_turns` has the questions and answers before it, so that "and in Lisbon?"
+is understood. The answer returns what was searched in `searched_question`.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/v1/questions/unanswered` | What the documents did not answer, and how many people asked |
+| `GET` | `/v1/questions/rated` | Answers that a reader rated |
+| `POST` | `/v1/answers/{id}/feedback` | Say whether an answer helped |
+| `GET` `PUT` | `/v1/questions/settings` | For how many days questions are kept. 0, the default, keeps none |
+
 </details>
 
 <details>

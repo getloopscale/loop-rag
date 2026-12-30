@@ -7,7 +7,8 @@ import { answerCacheKey } from 'looprag-core/caches';
 import { REMOVED_STRATEGY_MESSAGE } from 'looprag-contract/retrieval';
 import { describe, expect, it } from 'vitest';
 
-import { AnswerRequestSchema, answersRouteDefs } from './answers.js';
+import { AnswerRequestSchema } from './_internal/answer-request.js';
+import { answersRouteDefs } from './answers.js';
 import { RetrievalRequestSchema } from './retrievals.js';
 
 describe('AnswerRequestSchema — removed strategies', () => {

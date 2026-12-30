@@ -4,6 +4,7 @@ import type PgBoss from 'pg-boss';
 
 import type { OriginalStorage } from '../originals/original-storage.js';
 import { sweepOriginals } from '../originals/originals.js';
+import { purgeAskedQuestions } from '../store/asked-questions.js';
 
 import { sendDueSyncs } from './connector-schedule.js';
 import { moveDocumentTexts } from './document-texts-move.js';
@@ -37,6 +38,7 @@ export function startMaintenance(options: {
     });
   const tasks = [
     start('trash', 60 * MINUTE, (stopped) => purgeExpiredTrash(pool, stopped), 'expired items removed'),
+    start('questions', 60 * MINUTE, (stopped) => purgeAskedQuestions(pool, stopped), 'questions removed'),
     start('document texts', 60 * MINUTE, (stopped) => moveDocumentTexts(pool, stopped), 'documents moved out of metadata'),
     start('vector index', 10 * MINUTE, (stopped) => indexLargeWorkspaces(pool, { stopped }), 'passages added'),
   ];

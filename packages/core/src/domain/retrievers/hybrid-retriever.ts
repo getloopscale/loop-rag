@@ -54,8 +54,8 @@ export function createHybridRetriever(opts: HybridRetrieverOptions): Retriever {
         vectorRetriever.retrieve(vectorParams),
         keywordRetriever.retrieve(keywordParams),
       ]);
-      if (vectorSide.status === 'rejected') throw failed(vectorSide.reason, params.query);
-      if (keywordSide.status === 'rejected') throw failed(keywordSide.reason, params.query);
+      if (vectorSide.status === 'rejected') throw failed(vectorSide.reason);
+      if (keywordSide.status === 'rejected') throw failed(keywordSide.reason);
 
       const joined = rrfCombine(vectorSide.value, keywordSide.value);
       const capped =
@@ -78,8 +78,8 @@ export function createHybridRetriever(opts: HybridRetrieverOptions): Retriever {
  * Same discipline as `cohere-embedder.ts` and `openai-llm-provider.ts`, which
  * already let this class through untouched.
  */
-function failed(err: unknown, query: string): unknown {
-  return err instanceof BreakerOpenError ? err : new RetrieverError('hybrid retrieval failed', err, { query });
+function failed(err: unknown): unknown {
+  return err instanceof BreakerOpenError ? err : new RetrieverError('hybrid retrieval failed', err);
 }
 
 /**

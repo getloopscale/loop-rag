@@ -9,6 +9,7 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { RetrieveParams } from 'looprag-contract/retrieval';
 import type { Pool } from 'pg';
 
+import { bindCollection } from './_internal/collection-scope.js';
 import { ParamBuilder } from './_internal/param-builder.js';
 import { composeFilter } from './filter-composer.js';
 import { mapKeywordRow, type RawKeywordRow } from './keyword-retriever.js';
@@ -29,7 +30,8 @@ export async function neighbourPassages(
   const conditions = [`NOT EXISTS (SELECT 1 FROM near f WHERE f.document_id = c.document_id AND f.index = c.index)`];
   const filter = composeFilter(scope.filter, builder);
   if (filter.where !== '') conditions.push(filter.where);
-  if (scope.collection !== undefined) conditions.push(`c.collection_id = ${builder.bind(scope.collection)}`);
+  const collection = bindCollection(builder, scope.collection);
+  if (collection !== undefined) conditions.push(`c.collection_id = ${collection}`);
   if (scope.workspaceId !== undefined) conditions.push(`c.workspace_id = ${builder.bind(scope.workspaceId)}`);
 
   try {

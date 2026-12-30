@@ -114,3 +114,20 @@ describe('retry deps default (smoke)', () => {
     expect(vi.isMockFunction(realRetryDeps.sleep)).toBe(false);
   });
 });
+
+describe('the questions that a workspace keeps', () => {
+  it('are read, rated and switched on', async () => {
+    const { fetch, calls } = fakeFetch((url) => (url.endsWith('/feedback') ? new Response(null, { status: 204 }) : json({ items: [], retention_days: 30 })));
+    const client = new RagClient({ apiKey: 'sk-x', baseURL: 'http://h', fetch });
+    await client.questions.updateSettings({ retention_days: 30 });
+    await client.answers.rate('ans_1', { helpful: false });
+    expect(await client.questions.unanswered({ limit: 5 })).toEqual([]);
+    expect(await client.questions.rated({ helpful: false })).toEqual([]);
+    expect(calls.map(({ url, init }) => `${init?.method ?? ''} ${url} ${(init?.body as string | undefined) ?? ''}`.trim())).toEqual([
+      'PUT http://h/v1/questions/settings {"retention_days":30}',
+      'POST http://h/v1/answers/ans_1/feedback {"helpful":false}',
+      'GET http://h/v1/questions/unanswered?limit=5',
+      'GET http://h/v1/questions/rated?helpful=false',
+    ]);
+  });
+});

@@ -20,6 +20,7 @@ import { Elements } from './resources/elements.js';
 import { Members } from './resources/members.js';
 import { Retrievals } from './resources/retrievals.js';
 import { Trash } from './resources/trash.js';
+import { Questions } from './resources/questions.js';
 import { Usage } from './resources/usage.js';
 import { WebhookEndpoints } from './resources/webhooks.js';
 import { Wiki } from './resources/wiki.js';
@@ -164,6 +165,7 @@ export class RagClient {
   readonly analytics: Analytics;
   readonly wiki: Wiki;
   readonly trash: Trash;
+  readonly questions: Questions;
   readonly usage: Usage;
 
   constructor(opts: RagClientOptions) {
@@ -196,6 +198,7 @@ export class RagClient {
     this.analytics = new Analytics(this);
     this.wiki = new Wiki(this);
     this.trash = new Trash(this);
+    this.questions = new Questions(this);
     this.usage = new Usage(this);
   }
 
@@ -261,6 +264,9 @@ export class RagClient {
   }
   post<T>(path: string, opts?: RequestOptions): Promise<T> {
     return this.request<T>('POST', path, opts);
+  }
+  put<T>(path: string, opts?: RequestOptions): Promise<T> {
+    return this.request<T>('PUT', path, opts);
   }
   patch<T>(path: string, opts?: RequestOptions): Promise<T> {
     return this.request<T>('PATCH', path, opts);

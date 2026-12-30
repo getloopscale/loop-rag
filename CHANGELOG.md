@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A connection runs by itself, every hour (`sync_interval_minutes`, `next_sync_at`). It only ran when asked. (#378)
 - A connection shows `last_synced_at`, `item_count`, `failed_item_count` and `failure`, which says why the last run stopped. `active` alone did not say whether its content was current. (#379)
 - `GET /v1/connectors/{id}/failed-items` lists the items that could not be brought, and why. `POST /v1/connectors/{id}/sync?only_failed=true` reads only those again. The SDK has both. (#379)
+- `POST /v1/answers` and its stream take `previous_turns`, the questions and answers before this one. "And when I am sick?" becomes a question that stands on its own, which is searched and comes back as `searched_question`. The SDK and the MCP server have it too. (#375)
+- A question can search several collections, with `collection_ids`, or every one of the workspace, without `collection_id`. The answer lists them in `collection_ids`. (#376)
+- A workspace can keep the questions that its documents did not answer, and whether an answer helped: `GET /v1/questions/unanswered`, `GET /v1/questions/rated` and `POST /v1/answers/{id}/feedback`. It is off until an admin sets for how many days, in `PUT /v1/questions/settings`. (#377)
 
 ### Changed
 
@@ -29,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The text of a question no longer goes to the log of the server with an error. (#377)
+- A cached answer is not served to a request with another `recency_bias` or `max_chunks_per_document`. (#375)
 - `recency_bias` and `max_chunks_per_document` work in the hybrid search and in the search by words. The first ignored the words when it had one of them, and the second refused the request. (#365)
 - Two passages cited in one pair of brackets, as in `[abc1234, def5678]`, are both citations. Both were lost. (#362)
 - A cached answer is not served after a passage is edited, or after a connector removes a document. (#349)
