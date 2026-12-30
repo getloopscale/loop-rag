@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An `external_id` that starts with the id of a connection (`conn_…:`) gets a 422. Those are of the files that a connection brings. (#380)
 - The agent that writes wiki pages reads only what the whole workspace can read. (#380)
 
+### Fixed
+
+- A document no longer fails when the database takes more than half a second to mark it as being indexed. The job took that for a newer job of the same document and cancelled itself. (#518)
+
 ## [0.0.0-rc.108] - 2026-12-30
 
 ### Added
