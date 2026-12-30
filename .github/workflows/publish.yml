@@ -236,8 +236,9 @@ jobs:
   # (getloopscale/loop-runtime#1910): GHCR keeps the image private and admits only a classic
   # personal access token for it. Once `image` has published, this copies that same digest into
   # ECR under the run's channel tag (develop-<sha7> or X.Y.Z), with no build, and checks the
-  # digest ECR then holds. The pusher role trusts the prod-registry environment of this repository
-  # only, which admits develop and v* tags (publish-workflow.test.ts).
+  # digest ECR then holds (.github/scripts/mirror_image.py). The pusher role trusts the
+  # prod-registry environment of this repository only, which admits develop and v* tags, and
+  # pushes only to loop-runtime-prod-host/looprag (publish-workflow.test.ts).
   mirror-prod:
     needs: [image]
     if: ${{ github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v') }}
@@ -248,8 +249,46 @@ jobs:
       contents: read
       packages: read # read the published image on GHCR
       id-token: write # OIDC: assume the pusher role, no static keys
+    env:
+      ECR_REGISTRY: 303316376572.dkr.ecr.us-east-1.amazonaws.com
+      ECR_REPOSITORY: loop-runtime-prod-host/looprag
+      CRANE_VERSION: v0.22.1
+      CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
     steps:
-      - uses: getloopscale/loop-runtime/.github/actions/mirror-prod-image@4b651c13038673dc33dabc07f406965cb568456f # develop
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          image: looprag
-          registry-token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
+      - name: Install crane (checksum-verified)
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/crane.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
+          echo "${CRANE_SHA256}  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" crane
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Assume the pusher role
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::303316376572:role/loopscale/loop-runtime-prod-host/loop-runtime-prod-host-looprag-image-pusher
+          aws-region: us-east-1
+      - name: Log in to GHCR and ECR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | crane auth login ghcr.io -u "$ACTOR" --password-stdin
+          aws ecr get-login-password --region us-east-1 | crane auth login "$ECR_REGISTRY" -u AWS --password-stdin
+      - name: Copy by digest
+        id: copy
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          tag=$(python3 .github/scripts/mirror_image.py tag)
+          python3 .github/scripts/mirror_image.py copy "ghcr.io/$OWNER/looprag:$tag" "$ECR_REGISTRY/$ECR_REPOSITORY:$tag"
+      - name: Summary
+        env:
+          DIGEST: ${{ steps.copy.outputs.digest }}
+        run: echo "ECR \`$ECR_REPOSITORY\`@\`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"

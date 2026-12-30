@@ -194,33 +194,41 @@ describe('the image reports the build it came from', () => {
 
 describe('the copy into production ECR', () => {
   // The single host production pulls looprag from production's ECR
-  // (getloopscale/loop-runtime#1910): GHCR keeps the image private. The mirror-prod job copies the
-  // published digest there with loop-runtime's mirror-prod-image action. The role that action
-  // assumes trusts only the prod-registry environment of this repository, so a copy from a job
-  // outside it, or before `image` published, fails.
+  // (getloopscale/loop-runtime#1910): GHCR keeps the image private. The mirror-prod job copies
+  // the published digest there with .github/scripts/mirror_image.py, written into this workflow
+  // because this repository takes no action from another LoopScale module (check_isolation.py).
+  // The role it assumes trusts only the prod-registry environment of this repository, so a copy
+  // from a job outside it, or before `image` published, fails.
   interface MirrorJob {
     needs?: string[] | string;
     if?: string;
     environment?: string;
     permissions?: Record<string, string>;
+    env?: Record<string, string>;
     steps?: Step[];
   }
   const mirrorJob = (): MirrorJob | undefined =>
     (parseYamlSafely(read(PUBLISH)) as { jobs: Record<string, MirrorJob> }).jobs['mirror-prod'];
 
-  test('runs after image, on develop and v* tags only, with the action pinned by commit', () => {
+  test('runs after image, on develop and v* tags only, in the prod-registry environment', () => {
     const mirror = mirrorJob();
     expect(mirror, 'publish.yml has no mirror-prod job').toBeDefined();
     expect(mirror!.needs).toEqual(['image']);
     expect(mirror!.if).toContain("github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')");
-    const step = mirror!.steps?.find((s) => s.uses?.includes('/mirror-prod-image@'));
-    expect(step?.uses).toMatch(/^getloopscale\/loop-runtime\/\.github\/actions\/mirror-prod-image@[0-9a-f]{40}$/u);
-    expect(step?.with?.image).toBe('looprag');
+    expect(mirror!.environment).toBe('prod-registry');
+    expect(mirror!.permissions).toEqual({ contents: 'read', packages: 'read', 'id-token': 'write' });
   });
 
-  test('runs in the prod-registry environment with read access and an OIDC token alone', () => {
-    const mirror = mirrorJob();
-    expect(mirror?.environment).toBe('prod-registry');
-    expect(mirror?.permissions).toEqual({ contents: 'read', packages: 'read', 'id-token': 'write' });
+  test('assumes the looprag pusher role and copies into its repository with the checked script', () => {
+    const mirror = mirrorJob()!;
+    const role = mirror.steps?.find((s) => s.uses?.startsWith('aws-actions/configure-aws-credentials@'));
+    expect(role?.with?.['role-to-assume']).toBe(
+      'arn:aws:iam::303316376572:role/loopscale/loop-runtime-prod-host/loop-runtime-prod-host-looprag-image-pusher',
+    );
+    expect(mirror.env?.['ECR_REPOSITORY']).toBe('loop-runtime-prod-host/looprag');
+    const copy = mirror.steps?.find((s) => s.run?.includes('mirror_image.py copy'));
+    expect(copy?.run).toContain('python3 .github/scripts/mirror_image.py copy "ghcr.io/$OWNER/looprag:$tag" "$ECR_REGISTRY/$ECR_REPOSITORY:$tag"');
+    const crane = mirror.steps?.find((s) => s.run?.includes('go-containerregistry'));
+    expect(crane?.run, 'crane must be checked against its pinned checksum').toContain('sha256sum -c -');
   });
 });
