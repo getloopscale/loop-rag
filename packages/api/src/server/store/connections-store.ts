@@ -7,6 +7,7 @@
  * Postgres sibling drops in via DIP.
  */
 import { createId } from '@paralleldrive/cuid2';
+import type { ConnectionFailure } from 'looprag-contract/connector';
 
 import type { ConnectionStatus } from '../connectors/oauth-token-service.js';
 
@@ -22,6 +23,17 @@ export interface Connection {
   readonly credentials_iv: string;
   readonly credentials_tag: string;
   readonly cursor: string | null;
+  readonly sync_interval_minutes: number;
+  readonly next_sync_at: string;
+  readonly last_synced_at: string | null;
+  /** The start of the last run that listed the whole source. */
+  readonly last_listed_at: string | null;
+  readonly failure: ConnectionFailure | null;
+  readonly item_count: number;
+  readonly failed_item_count: number;
+  /** The run that has the connection, and until when without a sign of life. */
+  readonly sync_run_id: string | null;
+  readonly sync_lease_until: string | null;
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -34,6 +46,30 @@ export interface CreateConnectionInput {
   readonly credentials_tag: string;
 }
 
+/** How a run ended. What is left out stays as it was. */
+export interface SyncOutcome {
+  readonly status: ConnectionStatus;
+  readonly failure: ConnectionFailure | null;
+  readonly cursor?: string;
+  /** The run went through everything. */
+  readonly synced?: boolean;
+  /** The start of a run that listed the whole source. */
+  readonly listed_at?: Date;
+  readonly item_count: number;
+  readonly failed_item_count: number;
+}
+
+/** A run that gives no sign of life for this long is taken as dead, and another one can start. */
+export const SYNC_LEASE_MS = 5 * 60 * 1000;
+
+/** Whether a run has the connection now. A worker that died in the middle of one leaves the status behind. */
+export function isSyncing(connection: Connection, now = Date.now()): boolean {
+  return (
+    connection.status === 'syncing' &&
+    (connection.sync_lease_until === null || Date.parse(connection.sync_lease_until) > now)
+  );
+}
+
 /** Statuses from which a sync may be started (excludes syncing/revoked/expired). */
 const CLAIMABLE_STATUSES: ReadonlySet<ConnectionStatus> = new Set(['active', 'error']);
 
@@ -42,15 +78,14 @@ export interface ConnectionsRepository {
   create(workspaceId: string, input: CreateConnectionInput): Promise<Connection>;
   get(workspaceId: string, id: string): Promise<Connection | undefined>;
   /**
-   * M12 (review M12-PIPE-06 + HIGH-1): ATOMICALLY claim a connection for a sync
-   * run — sets status → 'syncing' if and only if the current status is claimable
-   * (`active`/`error`), returning true on success. A concurrent job (status
-   * already `syncing`) and a fail-closed connection (`revoked`/`expired`) both
-   * return false, so the caller skips. This is the compare-and-set that makes
-   * single-flight real (no TOCTOU) and stops a revoked connection from
-   * re-attempting on every trigger.
+   * Takes the connection for a run, and returns the id of the run. Null when another run has it, or when
+   * its access was refused for good (`revoked`, `expired`). One statement, so two jobs never both get it.
    */
-  claimForSync(workspaceId: string, id: string): Promise<boolean>;
+  claimForSync(workspaceId: string, id: string): Promise<string | null>;
+  /** A sign of life. False when the run no longer has the connection, and then it has to stop. */
+  renewSync(workspaceId: string, id: string, runId: string): Promise<boolean>;
+  /** Lets go of the connection. Does nothing when the run no longer has it. */
+  finishSync(workspaceId: string, id: string, runId: string, outcome: SyncOutcome): Promise<void>;
   updateStatus(workspaceId: string, id: string, status: ConnectionStatus): Promise<void>;
   updateCursor(workspaceId: string, id: string, cursor: string): Promise<void>;
   updateCredential(
@@ -84,6 +119,15 @@ export function createInMemoryConnectionsRepository(): ConnectionsRepository {
         credentials_iv: input.credentials_iv,
         credentials_tag: input.credentials_tag,
         cursor: null,
+        sync_interval_minutes: 60,
+        next_sync_at: now,
+        last_synced_at: null,
+        last_listed_at: null,
+        failure: null,
+        item_count: 0,
+        failed_item_count: 0,
+        sync_run_id: null,
+        sync_lease_until: null,
         created_at: now,
         updated_at: now,
       };
@@ -95,9 +139,41 @@ export function createInMemoryConnectionsRepository(): ConnectionsRepository {
     },
     claimForSync(workspaceId, id) {
       const c = owned(workspaceId, id);
-      if (c === undefined || !CLAIMABLE_STATUSES.has(c.status)) return Promise.resolve(false);
-      store.set(id, { ...c, status: 'syncing', updated_at: new Date().toISOString() });
+      if (c === undefined || isSyncing(c) || !(c.status === 'syncing' || CLAIMABLE_STATUSES.has(c.status))) {
+        return Promise.resolve(null);
+      }
+      const runId = createId();
+      const now = Date.now();
+      store.set(id, {
+        ...c,
+        status: 'syncing',
+        sync_run_id: runId,
+        sync_lease_until: new Date(now + SYNC_LEASE_MS).toISOString(),
+        updated_at: new Date(now).toISOString(),
+      });
+      return Promise.resolve(runId);
+    },
+    renewSync(workspaceId, id, runId) {
+      const c = owned(workspaceId, id);
+      if (c?.sync_run_id !== runId) return Promise.resolve(false);
+      store.set(id, { ...c, sync_lease_until: new Date(Date.now() + SYNC_LEASE_MS).toISOString() });
       return Promise.resolve(true);
+    },
+    finishSync(workspaceId, id, runId, { synced, listed_at, ...outcome }) {
+      const c = owned(workspaceId, id);
+      if (c?.sync_run_id !== runId) return Promise.resolve();
+      const now = Date.now();
+      store.set(id, {
+        ...c,
+        ...outcome,
+        ...(synced === true ? { last_synced_at: new Date(now).toISOString() } : {}),
+        ...(listed_at === undefined ? {} : { last_listed_at: listed_at.toISOString() }),
+        next_sync_at: new Date(now + c.sync_interval_minutes * 60_000).toISOString(),
+        sync_run_id: null,
+        sync_lease_until: null,
+        updated_at: new Date(now).toISOString(),
+      });
+      return Promise.resolve();
     },
     updateStatus(workspaceId, id, status) {
       const c = owned(workspaceId, id);
@@ -138,7 +214,7 @@ export function createInMemoryConnectionsRepository(): ConnectionsRepository {
       const c = owned(workspaceId, id);
       // Atomic guard (D4): NEVER delete a connection mid-sync — that would orphan the
       // running job. A syncing row returns false (the handler maps that to 409).
-      if (c === undefined || c.status === 'syncing') return Promise.resolve(false);
+      if (c === undefined || isSyncing(c)) return Promise.resolve(false);
       return Promise.resolve(store.delete(id));
     },
   };

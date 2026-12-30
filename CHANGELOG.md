@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A document that failed has `failure`, with a code and a message that say why, until it is indexed again. The `document.failed` webhook has it too. (#350)
 - `GET /v1/collections` returns `next_cursor` and takes `cursor`, like the documents. `offset` still works. (#352)
 - `GET /v1/documents` takes `kind` (`page` or `file`), `status` and `updated_since`, and `X-Total-Count` counts what they leave. The SDK has them too. (#374)
+- A connection runs by itself, every hour (`sync_interval_minutes`, `next_sync_at`). It only ran when asked. (#378)
+- A connection shows `last_synced_at`, `item_count`, `failed_item_count` and `failure`, which says why the last run stopped. `active` alone did not say whether its content was current. (#379)
+- `GET /v1/connectors/{id}/failed-items` lists the items that could not be brought, and why. `POST /v1/connectors/{id}/sync?only_failed=true` reads only those again. The SDK has both. (#379)
 
 ### Changed
 
@@ -37,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A heading is no longer a passage of its own. It goes with the text under it. A document indexed before keeps its passages until it is indexed again. (#360)
 - `pg_restore` no longer computes the words of every passage again, which took hours in a large base. A dump is larger for it. (#456)
 - The worker and the API go on when the database ends a connection that is in use between two queries. The process stopped. (#372)
+- What is removed from Box, Confluence, GitHub, Jira, Notion, S3, Salesforce, Slack, Zendesk or a website also leaves the collection. A complete listing has to miss the item and the source has to confirm it, so a source that is down removes nothing. (#378)
+- One item that cannot be read no longer stops the run of a connection, and the others are read. (#379)
+- A worker that stops in the middle of a run no longer leaves the connection in `syncing` for ever, where it could not run or be deleted. (#379)
+- A run reads every page of an S3 bucket and of a list of Salesforce. It read one page of S3 each time, and only the first page of Salesforce. (#378)
 
 ## [0.0.0-rc.107] - 2026-12-29
 

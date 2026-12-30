@@ -112,6 +112,7 @@ export function createMicrosoft365Connector(
 
   return {
     providerId: 'microsoft-365',
+    reportsRemovals: true,
 
     async discover(cursor?: string): Promise<DiscoverResult> {
       const cursorMap = parseCursor(cursor);

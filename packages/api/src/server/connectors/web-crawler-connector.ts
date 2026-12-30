@@ -21,6 +21,8 @@ import type {
 } from 'looprag-core/connectors';
 import { htmlToMarkdown, linksInHtml } from 'looprag-core/loaders';
 
+import { FileParseError } from '../ingest/file-to-text.js';
+
 import { SourceUnavailableError } from './connector-sync.js';
 import { SsrfBlockedError } from './ssrf-guard.js';
 import { PageTooLargeError, TooManyRedirectsError, type PageFetcher, type RobotsChecker } from './web-page-fetcher.js';
@@ -48,6 +50,16 @@ export interface WebCrawlerDeps {
 }
 
 /** An object-scoped fetch failure that skips ONE page (the sweep continues). */
+/** The site answered, and not with the page. */
+class PageStatusError extends Error {
+  override readonly name = 'PageStatusError';
+  constructor(url: string, readonly status: number) {
+    super(`${url} answered ${String(status)}`);
+  }
+}
+
+const toError = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)));
+
 function isPerSourceSkip(err: unknown): boolean {
   return (
     err instanceof SourceUnavailableError ||
@@ -121,6 +133,7 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
   const seedHost = new URL(seedNorm).hostname;
   // Cache each crawled page's extracted text so `fetch(ref)` is a single-shot hit.
   const pageCache = new Map<string, string>();
+  let reachedLimit = false;
 
   const onSkip = deps.onSkip ?? ((): void => undefined);
 
@@ -153,6 +166,8 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
           const reason = err instanceof SsrfBlockedError ? 'ssrf_blocked' : 'page_unavailable';
           onSkip({ reason, url });
           if (isSeed) throw err; // seed failure → fail-closed at the sync layer
+          // A link to a private address is not a page of the site.
+          if (!(err instanceof SsrfBlockedError)) yield { externalId: url, name: url, mimeType: 'text/html', error: toError(err) };
           continue;
         }
         throw err; // connection-scoped failure → fail-closed at the sync layer
@@ -160,6 +175,8 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
       if (page === null || page.status < 200 || page.status >= 300) {
         onSkip({ reason: page === null ? 'non_html' : `http_${page.status}`, url });
         if (isSeed) throw new SourceUnavailableError(url); // seed unavailable → fail-closed
+        if (page?.status === 404 || page?.status === 410) yield { externalId: url, name: url, mimeType: 'text/html', removed: true };
+        else if (page !== null) yield { externalId: url, name: url, mimeType: 'text/html', error: new PageStatusError(url, page.status) };
         continue;
       }
 
@@ -170,6 +187,7 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
         // HTML nested so deep that the parser gives up on it. One such page does not stop the crawl.
         onSkip({ reason: 'page_unreadable', url });
         if (isSeed) throw err;
+        yield { externalId: url, name: url, mimeType: 'text/html', error: new FileParseError('the page is nested too deep', err) };
         continue;
       }
       pageCache.set(url, text);
@@ -184,7 +202,6 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
       // Enqueue same-host, in-budget, not-yet-visited links (marked at enqueue).
       if (depth + 1 <= config.maxDepth) {
         for (const href of linksInHtml(page.body)) {
-          if (visited.size >= config.maxPages) break;
           let norm: string;
           try {
             norm = normalizeUrl(href, url);
@@ -193,6 +210,10 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
           }
           if (new URL(norm).hostname !== seedHost) continue; // off-host
           if (visited.has(norm)) continue;
+          if (visited.size >= config.maxPages) {
+            reachedLimit = true;
+            break;
+          }
           visited.add(norm);
           frontier.push({ url: norm, depth: depth + 1 });
         }
@@ -207,20 +228,24 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
       // A fresh crawl per run (cursor ignored — full bounded re-crawl); sha-dedup
       // makes unchanged pages cheap (ADR-2).
       pageCache.clear();
-      return Promise.resolve({ sources: crawl(), nextCursor: '' });
+      reachedLimit = false;
+      // Past the limit there can be pages that the crawl did not get to.
+      return Promise.resolve({ sources: crawl(), nextCursor: '', isComplete: () => !reachedLimit });
     },
 
-    fetch(ref: SourceRef): Promise<SourceContent> {
+    async fetch(ref: SourceRef): Promise<SourceContent> {
       const cached = pageCache.get(ref.externalId);
       if (cached === undefined) {
-        // The page was not in this sweep's cache (should not happen in the streaming
-        // discover→fetch interleave) — reject with a typed skip, not a silent empty.
-        return Promise.reject(new SourceUnavailableError(ref.externalId));
+        // Not in this crawl: an item that failed before, or one that the crawl no longer finds.
+        const page = await deps.fetcher.fetchPage(ref.externalId);
+        if (page === null) throw new SourceUnavailableError(ref.externalId);
+        if (page.status < 200 || page.status >= 300) throw new PageStatusError(ref.externalId, page.status);
+        return { text: htmlToMarkdown(page.body, { page: true }), mimeType: 'text/html' };
       }
       // Evict on read: the streaming discover→fetch interleave consumes each page
       // exactly once, so steady-state memory is O(1) page, not O(maxPages) (ARCH-01).
       pageCache.delete(ref.externalId);
-      return Promise.resolve({ text: cached, mimeType: 'text/html' });
+      return { text: cached, mimeType: 'text/html' };
     },
   };
 }

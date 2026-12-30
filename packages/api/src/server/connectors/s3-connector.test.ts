@@ -47,18 +47,17 @@ describe('S3Connector', () => {
     expect(refs[0]?.modifiedTime).toBe('2026-07-01T00:00:00.000Z');
   });
 
-  it('test_discover_threads_continuation_cursor', async () => {
+  it('lists every page of the bucket in one run', async () => {
     const list = vi.fn(async (input: { cursor?: string }): Promise<S3ListResult> =>
       input.cursor === undefined
         ? { objects: [{ key: 'a.txt', size: 1 }], nextCursor: 'CT' }
         : { objects: [{ key: 'b.txt', size: 1 }] },
     );
     const conn = createS3Connector(fakeClient({ list }));
-    const first = await conn.discover();
-    expect(first.nextCursor).toBe('CT');
-    const second = await conn.discover('CT');
-    expect(list).toHaveBeenLastCalledWith({ cursor: 'CT' });
-    expect(second.nextCursor).toBe(''); // sweep complete
+    const { sources, nextCursor, isComplete } = await conn.discover();
+    expect((await collect(sources)).map((ref) => ref.externalId)).toEqual(['a.txt', 'b.txt']);
+    expect(nextCursor).toBe('');
+    expect(isComplete?.()).toBe(true);
   });
 
   it('test_discover_skips_unsupported_mime', async () => {

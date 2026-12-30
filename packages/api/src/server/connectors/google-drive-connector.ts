@@ -57,6 +57,7 @@ async function* fromArray<T>(items: readonly T[]): AsyncIterable<T> {
 export function createGoogleDriveConnector(client: DriveClient): Connector {
   return {
     providerId: 'google-drive',
+    reportsRemovals: true,
 
     async discover(cursor?: string): Promise<DiscoverResult> {
       if (cursor === undefined || cursor === '') {

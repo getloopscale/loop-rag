@@ -10,6 +10,7 @@ import type PgBoss from 'pg-boss';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { createInMemoryConnectionItems } from '../store/connection-items.js';
 import { createInMemoryConnectionsRepository } from '../store/connections-store.js';
 import { createInMemoryDocumentsRepository } from '../store/documents-store.js';
 
@@ -133,7 +134,7 @@ async function seedGithubConnection(
 
 function fakeSalesforce(over: Partial<SalesforceClient> = {}): SalesforceClient {
   return {
-    queryIds: vi.fn(async () => ({ ids: [], maxModstamp: '' })),
+    queryIds: vi.fn(async () => ({ records: [], maxModstamp: '' })),
     getRecordText: vi.fn(async (id: string) => `Subject: rec-${id}`),
     ...over,
   };
@@ -165,7 +166,7 @@ async function seedBoxConnection(connectionsRepo: ReturnType<typeof createInMemo
 }
 
 function fakeZendesk(over: Partial<ZendeskClient> = {}): ZendeskClient {
-  return { listArticleIds: vi.fn(async () => []), getArticle: vi.fn(async (id: string) => ({ title: `T-${id}`, bodyHtml: `<p>b-${id}</p>` })), ...over };
+  return { listArticles: vi.fn(async () => []), getArticle: vi.fn(async (id: string) => ({ title: `T-${id}`, bodyHtml: `<p>b-${id}</p>` })), ...over };
 }
 
 async function seedZendeskConnection(connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>): Promise<string> {
@@ -189,6 +190,9 @@ async function seedConnection(
   return conn.id;
 }
 
+/** The ids of the connections are unique, so one is enough for every test. */
+const items = createInMemoryConnectionItems();
+
 function deps(
   over: Partial<ConnectorSyncDeps> = {},
   tokenSvc: OAuthTokenService = fakeTokenService(),
@@ -201,6 +205,7 @@ function deps(
   const connectionsRepo = createInMemoryConnectionsRepository();
   const documentsRepo = createInMemoryDocumentsRepository();
   const d: ConnectorSyncDeps = {
+    items,
     connectionsRepo,
     documentsRepo,
     vault,
@@ -368,7 +373,7 @@ describe('connector-sync (M12 T4.2)', () => {
       credentials_tag: enc.tag,
     });
     const d: ConnectorSyncDeps = {
-      connectionsRepo,
+      items, connectionsRepo,
       documentsRepo,
       vault,
       tokenService: () => fakeTokenService(),
@@ -402,7 +407,7 @@ describe('connector-sync (M12 T4.2)', () => {
       encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
     });
     const d: ConnectorSyncDeps = {
-      connectionsRepo, documentsRepo, vault, tokenService: () => fakeTokenService(),
+      items, connectionsRepo, documentsRepo, vault, tokenService: () => fakeTokenService(),
       connectorFactory: () => failingNotion,
     };
 
@@ -475,7 +480,7 @@ describe('connector-sync (M12 T4.2)', () => {
       encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
     });
     const depsFor = (client: Microsoft365Client): ConnectorSyncDeps => ({
-      connectionsRepo, documentsRepo, vault, tokenService: () => fakeTokenService(),
+      items, connectionsRepo, documentsRepo, vault, tokenService: () => fakeTokenService(),
       connectorFactory: (providerId) =>
         providerId === 'microsoft-365'
           ? createMicrosoft365Connector(client, { sleep: async (): Promise<void> => undefined })
@@ -504,7 +509,7 @@ describe('connector-sync (M12 T4.2)', () => {
     const tokenServiceSpy = vi.fn((providerId: string) => (providerId === 's3' ? undefined : oauthStub));
     let receivedCredential: string | undefined;
     const d: ConnectorSyncDeps = {
-      connectionsRepo, documentsRepo, vault,
+      items, connectionsRepo, documentsRepo, vault,
       tokenService: tokenServiceSpy,
       connectorFactory: (_providerId, credentialMaterial) => {
         receivedCredential = credentialMaterial;
@@ -542,7 +547,7 @@ describe('connector-sync (M12 T4.2)', () => {
     const tokenServiceSpy = vi.fn(() => undefined);
     let receivedCredential: string | undefined;
     const d: ConnectorSyncDeps = {
-      connectionsRepo, documentsRepo, vault: spyVault,
+      items, connectionsRepo, documentsRepo, vault: spyVault,
       tokenService: tokenServiceSpy,
       connectorFactory: (_providerId, credentialMaterial) => {
         receivedCredential = credentialMaterial;
@@ -645,7 +650,7 @@ describe('connector-sync (M12 T4.2)', () => {
     // The token service factory must NEVER be invoked for a non-OAuth provider.
     const tokenSpy = vi.fn(() => undefined);
     const depsFor = (client: S3SourceClient): ConnectorSyncDeps => ({
-      connectionsRepo, documentsRepo, vault, tokenService: tokenSpy,
+      items, connectionsRepo, documentsRepo, vault, tokenService: tokenSpy,
       connectorFactory: (providerId) =>
         providerId === 's3' ? createS3Connector(client) : createGoogleDriveConnector(fakeDrive()),
     });
@@ -713,7 +718,7 @@ describe('connector-sync (M12 T4.2)', () => {
     const res = await syncConnection(depsFor(fakeS3(list, '', { fetch })), WS, conn.id);
     // the vanished object is skipped; the other is ingested; the run does NOT fail
     expect(res.ingested).toBe(1);
-    expect(res.skippedSources).toBe(1);
+    expect(res.failed).toBe(1);
     expect(res.status).toBe('active');
     expect(await documentsRepo.checkExternalId(WS, COL, 'gone.txt')).toBeUndefined();
     expect(await documentsRepo.checkExternalId(WS, COL, 'ok.txt')).toBeDefined();
@@ -732,7 +737,7 @@ describe('connector-sync (M12 T4.2)', () => {
     });
     const res = await syncConnection(depsFor(fakeS3(list, '', { fetch })), WS, conn.id);
     expect(res.ingested).toBe(1);
-    expect(res.skippedSources).toBe(1);
+    expect(res.failed).toBe(1);
     expect(res.status).toBe('active'); // one bad object did NOT wedge the whole sweep
     expect(await documentsRepo.checkExternalId(WS, COL, 'ok.txt')).toBeDefined();
   });
@@ -747,7 +752,7 @@ describe('connector-sync (M12 T4.2)', () => {
       encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
     });
     const d: ConnectorSyncDeps = {
-      connectionsRepo, documentsRepo, vault,
+      items, connectionsRepo, documentsRepo, vault,
       tokenService: () => undefined,
       // the REAL factory: parseS3Config throws on the corrupt blob.
       connectorFactory: (providerId, cred) =>
@@ -783,7 +788,7 @@ describe('connector-sync (M12 T4.2)', () => {
     const decryptSpy = vi.fn(() => { throw new Error('decrypt MUST NOT be called for web'); });
     const tokenSpy = vi.fn(() => undefined);
     const d: ConnectorSyncDeps = {
-      connectionsRepo, documentsRepo,
+      items, connectionsRepo, documentsRepo,
       vault: { ...vault, decrypt: decryptSpy },
       tokenService: tokenSpy,
       connectorFactory: (providerId, cred) =>
@@ -812,7 +817,7 @@ describe('connector-sync (M12 T4.2)', () => {
       fetchPage: vi.fn(async () => ({ status: 200, contentType: 'text/html', body: '<html><body>same content</body></html>' })),
     };
     const d: ConnectorSyncDeps = {
-      connectionsRepo, documentsRepo, tokenService: () => undefined,
+      items, connectionsRepo, documentsRepo, tokenService: () => undefined,
       connectorFactory: (providerId, cred) =>
         providerId === 'web'
           ? createWebCrawlerConnector(parseWebConfig(cred), { fetcher, robotsFor: async () => ({ isAllowed: () => true }) })
@@ -847,7 +852,7 @@ describe('connector-sync (M12 T4.2)', () => {
     const resolveSpy = vi.fn(async (c: OAuthCredential): Promise<{ accessToken: string }> => ({ accessToken: c.accessToken }));
     const tokenSvc: OAuthTokenService = { resolveAccessToken: resolveSpy };
     const d: ConnectorSyncDeps = {
-      connectionsRepo, documentsRepo, vault, tokenService: () => tokenSvc,
+      items, connectionsRepo, documentsRepo, vault, tokenService: () => tokenSvc,
       connectorFactory: (providerId) =>
         providerId === 'slack' ? createSlackConnector(slackClient) : createGoogleDriveConnector(fakeDrive()),
     };
@@ -891,7 +896,7 @@ describe('connector-sync (M12 T4.2)', () => {
     }));
     const tokenSvc: OAuthTokenService = { resolveAccessToken: resolveSpy };
     const d: ConnectorSyncDeps = {
-      connectionsRepo, documentsRepo, vault, tokenService: () => tokenSvc,
+      items, connectionsRepo, documentsRepo, vault, tokenService: () => tokenSvc,
       connectorFactory: (providerId) =>
         providerId === 'confluence' ? createConfluenceConnector(confluenceClient) : createGoogleDriveConnector(fakeDrive()),
     };
@@ -926,7 +931,7 @@ describe('connector-sync (M12 T4.2)', () => {
     };
     const tokenSvc: OAuthTokenService = { resolveAccessToken: vi.fn(async (): Promise<{ accessToken: string }> => ({ accessToken: 'fresh-at' })) };
     const d: ConnectorSyncDeps = {
-      connectionsRepo, documentsRepo, vault, tokenService: () => tokenSvc,
+      items, connectionsRepo, documentsRepo, vault, tokenService: () => tokenSvc,
       connectorFactory: (providerId) =>
         providerId === 'jira' ? createJiraConnector(jiraClient) : createGoogleDriveConnector(fakeDrive()),
     };
@@ -1076,7 +1081,7 @@ describe('connector-sync — GitHub (v4 M2 T2.3)', () => {
     const connectionsRepo = createInMemoryConnectionsRepository();
     const documentsRepo = createInMemoryDocumentsRepository();
     const d: ConnectorSyncDeps = {
-      connectionsRepo,
+      items, connectionsRepo,
       documentsRepo,
       vault,
       tokenService: (pid) => (pid === 'github' ? undefined : fakeTokenService()),
@@ -1086,7 +1091,7 @@ describe('connector-sync — GitHub (v4 M2 T2.3)', () => {
   }
 
   it('test_github_sync_ingests_each_file_with_external_id', async () => {
-    const gh = fakeGithub({ listPaths: vi.fn(async () => ['README.md', 'docs/guide.md']) });
+    const gh = fakeGithub({ listPaths: vi.fn(async () => [{ path: 'README.md', sha: 'a1' }, { path: 'docs/guide.md', sha: 'b1' }]) });
     const { d, connectionsRepo, documentsRepo } = githubDeps(gh);
     const id = await seedGithubConnection(connectionsRepo);
     const res = await syncConnection(d, WS, id);
@@ -1097,13 +1102,13 @@ describe('connector-sync — GitHub (v4 M2 T2.3)', () => {
   });
 
   it('test_github_resync_unchanged_is_noop_changed_bumps_version', async () => {
-    const gh1 = fakeGithub({ listPaths: vi.fn(async () => ['README.md']), download: vi.fn(async () => Buffer.from('v1')) });
+    const gh1 = fakeGithub({ listPaths: vi.fn(async () => [{ path: 'README.md', sha: 'a1' }]), download: vi.fn(async () => Buffer.from('v1')) });
     const { d, connectionsRepo, documentsRepo } = githubDeps(gh1);
     const id = await seedGithubConnection(connectionsRepo);
     await syncConnection(d, WS, id);
     expect((await documentsRepo.checkExternalId(WS, COL, 'o/r:README.md'))?.version).toBe(1);
 
-    const gh2 = fakeGithub({ listPaths: vi.fn(async () => ['README.md']), download: vi.fn(async () => Buffer.from('v2 CHANGED')) });
+    const gh2 = fakeGithub({ listPaths: vi.fn(async () => [{ path: 'README.md', sha: 'a2' }]), download: vi.fn(async () => Buffer.from('v2 CHANGED')) });
     const res = await syncConnection({ ...d, connectorFactory: (_pid, cred) => createGithubConnector(gh2, parseGithubConfig(cred).repos) }, WS, id);
     expect(res.bumped).toBe(1);
     expect((await documentsRepo.checkExternalId(WS, COL, 'o/r:README.md'))?.version).toBe(2);
@@ -1117,7 +1122,7 @@ describe('connector-sync — Salesforce (v4 M3 T2.3)', () => {
     const connectionsRepo = createInMemoryConnectionsRepository();
     const documentsRepo = createInMemoryDocumentsRepository();
     const d: ConnectorSyncDeps = {
-      connectionsRepo,
+      items, connectionsRepo,
       documentsRepo,
       vault,
       tokenService: (pid) => (pid === 'salesforce' ? undefined : fakeTokenService()),
@@ -1127,7 +1132,7 @@ describe('connector-sync — Salesforce (v4 M3 T2.3)', () => {
   }
 
   it('test_salesforce_sync_ingests_each_record_with_external_id', async () => {
-    const sf = fakeSalesforce({ queryIds: vi.fn(async () => ({ ids: ['001x', '002y'], maxModstamp: '2026-07-01T00:00:00Z' })) });
+    const sf = fakeSalesforce({ queryIds: vi.fn(async () => ({ records: [{ id: '001x', modstamp: 'm1' }, { id: '002y', modstamp: 'm2' }], maxModstamp: '2026-07-01T00:00:00Z' })) });
     const { d, connectionsRepo, documentsRepo } = sfDeps(sf);
     const id = await seedSalesforceConnection(connectionsRepo);
     const res = await syncConnection(d, WS, id);
@@ -1139,13 +1144,13 @@ describe('connector-sync — Salesforce (v4 M3 T2.3)', () => {
   });
 
   it('test_salesforce_resync_unchanged_is_noop_changed_bumps_version', async () => {
-    const sf1 = fakeSalesforce({ queryIds: vi.fn(async () => ({ ids: ['001x'], maxModstamp: 'm1' })), getRecordText: vi.fn(async () => 'v1') });
+    const sf1 = fakeSalesforce({ queryIds: vi.fn(async () => ({ records: [{ id: '001x', modstamp: 'm1' }], maxModstamp: 'm1' })), getRecordText: vi.fn(async () => 'v1') });
     const { d, connectionsRepo, documentsRepo } = sfDeps(sf1);
     const id = await seedSalesforceConnection(connectionsRepo);
     await syncConnection(d, WS, id);
     expect((await documentsRepo.checkExternalId(WS, COL, '001x'))?.version).toBe(1);
 
-    const sf2 = fakeSalesforce({ queryIds: vi.fn(async () => ({ ids: ['001x'], maxModstamp: 'm2' })), getRecordText: vi.fn(async () => 'v2 CHANGED') });
+    const sf2 = fakeSalesforce({ queryIds: vi.fn(async () => ({ records: [{ id: '001x', modstamp: 'm2' }], maxModstamp: 'm2' })), getRecordText: vi.fn(async () => 'v2 CHANGED') });
     const res = await syncConnection({ ...d, connectorFactory: () => createSalesforceConnector(sf2) }, WS, id);
     expect(res.bumped).toBe(1);
     expect((await documentsRepo.checkExternalId(WS, COL, '001x'))?.version).toBe(2);
@@ -1204,14 +1209,14 @@ describe('connector-sync — Zendesk (v4 M5 T2.3)', () => {
     const connectionsRepo = createInMemoryConnectionsRepository();
     const documentsRepo = createInMemoryDocumentsRepository();
     const d: ConnectorSyncDeps = {
-      connectionsRepo, documentsRepo, vault,
+      items, connectionsRepo, documentsRepo, vault,
       tokenService: (pid) => (pid === 'zendesk' ? undefined : fakeTokenService()),
       connectorFactory: (_pid, cred) => { parseZendeskConfig(cred); return createZendeskConnector(zd); },
     };
     return { d, connectionsRepo, documentsRepo };
   }
   it('test_zendesk_sync_ingests_each_article_with_external_id', async () => {
-    const zd = fakeZendesk({ listArticleIds: vi.fn(async () => ['1', '2']) });
+    const zd = fakeZendesk({ listArticles: vi.fn(async () => [{ id: '1', title: 'T-1', updatedAt: 'u1' }, { id: '2', title: 'T-2', updatedAt: 'u1' }]) });
     const { d, connectionsRepo, documentsRepo } = zdDeps(zd);
     const id = await seedZendeskConnection(connectionsRepo);
     const res = await syncConnection(d, WS, id);
@@ -1220,12 +1225,12 @@ describe('connector-sync — Zendesk (v4 M5 T2.3)', () => {
     expect((await connectionsRepo.get(WS, id))?.status).toBe('active');
   });
   it('test_zendesk_resync_unchanged_is_noop_changed_bumps_version', async () => {
-    const zd1 = fakeZendesk({ listArticleIds: vi.fn(async () => ['1']), getArticle: vi.fn(async () => ({ title: 'T', bodyHtml: '<p>v1</p>' })) });
+    const zd1 = fakeZendesk({ listArticles: vi.fn(async () => [{ id: '1', title: 'T-1', updatedAt: 'u1' }]), getArticle: vi.fn(async () => ({ title: 'T', bodyHtml: '<p>v1</p>' })) });
     const { d, connectionsRepo, documentsRepo } = zdDeps(zd1);
     const id = await seedZendeskConnection(connectionsRepo);
     await syncConnection(d, WS, id);
     expect((await documentsRepo.checkExternalId(WS, COL, 'article:1'))?.version).toBe(1);
-    const zd2 = fakeZendesk({ listArticleIds: vi.fn(async () => ['1']), getArticle: vi.fn(async () => ({ title: 'T', bodyHtml: '<p>v2 CHANGED</p>' })) });
+    const zd2 = fakeZendesk({ listArticles: vi.fn(async () => [{ id: '1', title: 'T-1', updatedAt: 'u2' }]), getArticle: vi.fn(async () => ({ title: 'T', bodyHtml: '<p>v2 CHANGED</p>' })) });
     const res = await syncConnection({ ...d, connectorFactory: (_pid, cred) => { parseZendeskConfig(cred); return createZendeskConnector(zd2); } }, WS, id);
     expect(res.bumped).toBe(1);
     expect((await documentsRepo.checkExternalId(WS, COL, 'article:1'))?.version).toBe(2);

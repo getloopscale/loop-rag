@@ -4,20 +4,26 @@
  * encrypted by the caller (the store never sees plaintext).
  */
 import { createId } from '@paralleldrive/cuid2';
-import { and, desc, eq, inArray, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { connections, type ConnectionRow } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import type { ConnectionStatus } from '../connectors/oauth-token-service.js';
 
-import type {
-  Connection,
-  ConnectionsRepository,
-  CreateConnectionInput,
+import {
+  SYNC_LEASE_MS,
+  type Connection,
+  type ConnectionsRepository,
+  type CreateConnectionInput,
 } from './connections-store.js';
 
 const ID_PREFIX = 'conn_';
+
+const LEASE = sql`now() + ${SYNC_LEASE_MS} * interval '1 millisecond'`;
+/** A run that died. A worker older than the lease wrote none, and is given an hour. */
+const LEFT_BEHIND = sql`(${connections.status} = 'syncing'
+  AND coalesce(${connections.sync_lease_until}, ${connections.updated_at} + interval '1 hour') < now())`;
 
 export function _mapRow(row: ConnectionRow): Connection {
   return {
@@ -30,6 +36,15 @@ export function _mapRow(row: ConnectionRow): Connection {
     credentials_iv: row.credentials_iv,
     credentials_tag: row.credentials_tag,
     cursor: row.cursor,
+    sync_interval_minutes: row.sync_interval_minutes,
+    next_sync_at: row.next_sync_at.toISOString(),
+    last_synced_at: row.last_synced_at?.toISOString() ?? null,
+    last_listed_at: row.last_listed_at?.toISOString() ?? null,
+    failure: row.failure,
+    item_count: row.item_count,
+    failed_item_count: row.failed_item_count,
+    sync_run_id: row.sync_run_id,
+    sync_lease_until: row.sync_lease_until?.toISOString() ?? null,
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
   };
@@ -65,16 +80,38 @@ export function createPostgresConnectionsRepository(pool: Pool): ConnectionsRepo
       return row === undefined ? undefined : _mapRow(row);
     },
 
-    async claimForSync(workspaceId: string, id: string): Promise<boolean> {
-      // Atomic compare-and-set: only claim when the current status is claimable
-      // (active/error). Concurrent 'syncing' + fail-closed 'revoked'/'expired'
-      // yield no returned row → false. This is the real single-flight guard.
+    async claimForSync(workspaceId: string, id: string): Promise<string | null> {
+      const runId = createId();
       const claimed = await db
         .update(connections)
-        .set({ status: 'syncing', updated_at: new Date() })
-        .where(and(scoped(workspaceId, id), inArray(connections.status, ['active', 'error'])))
+        .set({ status: 'syncing', sync_run_id: runId, sync_lease_until: LEASE, updated_at: new Date() })
+        .where(and(scoped(workspaceId, id), or(inArray(connections.status, ['active', 'error']), LEFT_BEHIND)))
         .returning({ id: connections.id });
-      return claimed.length > 0;
+      return claimed.length > 0 ? runId : null;
+    },
+
+    async renewSync(workspaceId, id, runId) {
+      const renewed = await db
+        .update(connections)
+        .set({ sync_lease_until: LEASE })
+        .where(and(scoped(workspaceId, id), eq(connections.sync_run_id, runId)))
+        .returning({ id: connections.id });
+      return renewed.length > 0;
+    },
+
+    async finishSync(workspaceId, id, runId, { synced, listed_at, ...outcome }) {
+      await db
+        .update(connections)
+        .set({
+          ...outcome,
+          ...(synced === true ? { last_synced_at: new Date() } : {}),
+          ...(listed_at === undefined ? {} : { last_listed_at: listed_at }),
+          next_sync_at: sql`now() + ${connections.sync_interval_minutes} * interval '1 minute'`,
+          sync_run_id: null,
+          sync_lease_until: null,
+          updated_at: new Date(),
+        })
+        .where(and(scoped(workspaceId, id), eq(connections.sync_run_id, runId)));
     },
 
     async updateStatus(workspaceId: string, id: string, status: ConnectionStatus): Promise<void> {
@@ -116,7 +153,7 @@ export function createPostgresConnectionsRepository(pool: Pool): ConnectionsRepo
       // is orphaned. A zero-row return means not-found OR syncing; the handler maps it.
       const deleted = await db
         .delete(connections)
-        .where(and(scoped(workspaceId, id), ne(connections.status, 'syncing')))
+        .where(and(scoped(workspaceId, id), or(ne(connections.status, 'syncing'), LEFT_BEHIND)))
         .returning({ id: connections.id });
       return deleted.length > 0;
     },

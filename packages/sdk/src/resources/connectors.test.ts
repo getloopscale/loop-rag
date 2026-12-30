@@ -38,6 +38,16 @@ describe('Connectors resource (M21 T2.1)', () => {
     expect(last().init?.method).toBe('POST');
   });
 
+  it('sync can read again only the items that failed, and failedItems lists them', async () => {
+    const item = { external_id: 'a7', name: 'Plan', failure: { step: 'read', code: 'too_large', message: 'm' } };
+    const { fetch, last } = recordingFetch({ items: [item], next_cursor: null });
+    const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
+    await c.connectors.sync('conn_1', { onlyFailed: true });
+    expect(last().url).toBe('http://h/v1/connectors/conn_1/sync?only_failed=true');
+    expect(await (await c.connectors.failedItems('conn_1')).toArray()).toEqual([item]);
+    expect(last().url).toContain('/v1/connectors/conn_1/failed-items');
+  });
+
   it('list returns a CursorPage over /v1/connectors', async () => {
     const { fetch, last } = recordingFetch({ items: [CONN] });
     const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });

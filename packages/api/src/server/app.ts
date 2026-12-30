@@ -101,6 +101,7 @@ import { createInMemoryChunksRepository } from './store/chunks-store.js';
 import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
 import { createInMemoryCollectionsRepository } from './store/collections-store.js';
+import { createInMemoryConnectionItems, createPostgresConnectionItems } from './store/connection-items.js';
 import { createPostgresConnectionsRepository } from './store/connections-store-pg.js';
 import {
   createInMemoryConnectionsRepository,
@@ -648,7 +649,12 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     ...(options.queue !== undefined ? { queue: options.queue } : {}),
   });
   // M21 T0.2: connection-management (list/get/delete) — separate handler (D1, SRP).
-  registerConnectionsRoutes(app, { connectionsRepo });
+  const { pool } = options;
+  const itemsInMemory = createInMemoryConnectionItems();
+  registerConnectionsRoutes(app, {
+    connectionsRepo,
+    itemsOf: (workspaceId) => (pool === undefined ? itemsInMemory : createPostgresConnectionItems(pool, workspaceId)),
+  });
   // r4-api-workspace-members P3+P4: workspace management (role-gated to admin+).
   // api-keys minting consults membersRepo to validate the target member (F-auth-3).
   registerApiKeysRoutes(app, apiKeysRepo, membersRepo);

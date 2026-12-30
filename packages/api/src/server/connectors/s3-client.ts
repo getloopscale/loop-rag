@@ -213,6 +213,9 @@ export function createS3Client(
           ...(obj.LastModified !== undefined ? { lastModified: obj.LastModified } : {}),
         });
       }
+      if (out.IsTruncated === true && typeof out.NextContinuationToken !== 'string') {
+        throw new S3ApiError('S3 cut the listing and did not say where it goes on', 0);
+      }
       return {
         objects,
         ...(out.IsTruncated === true && typeof out.NextContinuationToken === 'string'

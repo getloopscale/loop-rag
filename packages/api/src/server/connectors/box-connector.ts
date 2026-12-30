@@ -5,7 +5,7 @@
  * Box is OAuth2-refresh (rotating refresh_token — the shared token service handles it, ADR-1).
  * `discover` full-sweeps the account's text/markdown files (recursive folder walk); the M11
  * sha-dedup makes unchanged files cheap no-ops (S3 model), so no delta cursor (`nextCursor:''`).
- * The Box file `id` is the stable `external_id`. Deletions are a documented follow-up (as S3).
+ * The Box file `id` is the stable `external_id`.
  */
 import { basename } from 'node:path';
 
@@ -21,6 +21,7 @@ import { mimeFromName } from './mime-from-name.js';
 export interface BoxFile {
   readonly id: string;
   readonly name: string;
+  readonly sha1?: string;
 }
 
 /** Narrow port over the Box REST API (the DIP boundary; raw-fetch impl in `box-client.ts`). */
@@ -56,9 +57,9 @@ export function createBoxConnector(client: BoxClient): Connector {
       for (const f of files) {
         const mimeType = mimeFromName(f.name);
         if (mimeType === undefined) continue; // unsupported type — skip
-        sources.push({ externalId: f.id, name: basename(f.name), mimeType, removed: false });
+        sources.push({ externalId: f.id, name: basename(f.name), mimeType, ...(f.sha1 === undefined ? {} : { version: `${f.sha1}:${f.name}` }), removed: false });
       }
-      return { sources: fromArray(sources), nextCursor: '' };
+      return { sources: fromArray(sources), nextCursor: '', isComplete: () => true };
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {

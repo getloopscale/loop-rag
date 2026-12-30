@@ -173,11 +173,10 @@ describe('S3SourceClient', () => {
     expect(objects.map((o) => o.key)).toEqual(['ok.txt']);
   });
 
-  it('list returns no cursor when truncated but NextContinuationToken is absent (no re-sweep loop)', async () => {
+  it('refuses a listing that is cut and does not say where it goes on', async () => {
     const send = vi.fn(async (_c: ListObjectsV2Command | GetObjectCommand) => ({ Contents: [], IsTruncated: true }));
     const client = createS3Client(CONFIG, { send });
-    const { nextCursor } = await client.list({});
-    expect(nextCursor).toBeUndefined();
+    await expect(client.list({})).rejects.toBeInstanceOf(S3ApiError);
   });
 
   describe('parseS3Config', () => {

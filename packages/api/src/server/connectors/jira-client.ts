@@ -85,7 +85,8 @@ export function createJiraClient(accessToken: string, fetchImpl?: AtlassianFetch
       const params = new URLSearchParams({ jql: opts.jql, fields: 'updated', maxResults: String(DEFAULT_MAX_RESULTS) });
       if (opts.nextPageToken !== undefined && opts.nextPageToken !== '') params.set('nextPageToken', opts.nextPageToken);
       const body = (await call(`/search/jql?${params.toString()}`)) as SearchEnvelope;
-      const issues: JiraIssueRef[] = (body.issues ?? [])
+      if (body.issues === undefined) throw new Error('jira sent a list without issues');
+      const issues: JiraIssueRef[] = body.issues
         .filter((i): i is { id: string; key?: string; fields?: { updated?: string } } => typeof i.id === 'string')
         .map((i) => ({ id: i.id, key: i.key ?? i.id, updated: i.fields?.updated ?? '' }));
       return { issues, nextPageToken: body.nextPageToken ?? '' };

@@ -93,6 +93,12 @@ export function presentConnection(conn: Connection): Record<string, unknown> {
     provider_id: conn.provider_id,
     status: conn.status,
     cursor: conn.cursor,
+    sync_interval_minutes: conn.sync_interval_minutes,
+    next_sync_at: conn.next_sync_at,
+    last_synced_at: conn.last_synced_at,
+    failure: conn.failure,
+    item_count: conn.item_count,
+    failed_item_count: conn.failed_item_count,
     created_at: conn.created_at,
     updated_at: conn.updated_at,
   };
@@ -611,6 +617,10 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     const id = c.req.param('id') ?? '';
     const conn = await deps.connectionsRepo.get(getPrincipal(c).workspaceId, id);
     if (conn === undefined) return c.json({ error: 'connection_not_found', id }, 404);
+    const onlyFailed = c.req.query('only_failed') ?? 'false';
+    if (onlyFailed !== 'true' && onlyFailed !== 'false') {
+      return c.json({ error: 'invalid_only_failed', detail: 'only_failed is true or false' }, 422);
+    }
     // v9-M3 T0.1: explicit SendOptions — never inherit pg-boss's defaults
     // (retryLimit: 2, retryDelay: 0 = three executions with zero spacing).
     await deps.queue.send(
@@ -618,6 +628,7 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
       {
         connection_id: id,
         workspace_id: getPrincipal(c).workspaceId,
+        ...(onlyFailed === 'true' ? { only_failed: true } : {}),
       },
       CONNECTOR_SYNC_SEND_OPTIONS,
     );
