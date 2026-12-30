@@ -124,6 +124,22 @@ describeIntegration('the questions that a workspace keeps', () => {
     expect((await ana('GET', '/v1/questions/unanswered?since=yesterday')).status).toBe(422);
   });
 
+  it('tells apart the people that the platform asks for, and lets it read the list', async () => {
+    const platform = await createWorkspaceClient(WORKSPACE, { pipeline }, {
+      userId: null, role: 'member', scopes: ['rag:read', 'rag:write', 'rag:act-for-user'],
+    });
+    await platform('PUT', '/v1/questions/settings', { retention_days: 30 });
+    const askAs = (user: string) =>
+      platform('POST', '/v1/answers', { question: 'Can I bring my dog?' }, { 'x-loopscale-user-id': user });
+    const { id } = (await askAs('usr_one')).body as { id: string };
+    await askAs('usr_two');
+    expect(await unanswered(platform)).toMatchObject([{ people: 2, times_asked: 2 }]);
+    const rate = (user: string) =>
+      platform('POST', `/v1/answers/${id}/feedback`, { helpful: false }, { 'x-loopscale-user-id': user });
+    expect((await rate('usr_two')).status).toBe(404);
+    expect((await rate('usr_one')).status).toBe(204);
+  });
+
   it('has an own id for each person when the answer comes from the cache', async () => {
     const { createMemoryCache } = await import('looprag-core/caches');
     const cache = createMemoryCache();

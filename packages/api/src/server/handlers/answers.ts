@@ -181,11 +181,10 @@ export function registerAnswersRoutes(
     const prepared = await prepareAnswer(c, deps);
     if (prepared instanceof Response) return prepared;
     const { req, searched } = prepared;
-    const principal = getPrincipal(c);
     const oneCollection = searched.ids.length === 1 ? { collection_id: searched.ids[0] } : {};
     /** The answer as it goes out, once its question is kept. */
     const reply = async (answer: Answer): Promise<Response> => {
-      await keepQuestion(deps, principal, searched.ids, req.question, answer);
+      await keepQuestion(deps, c, searched.ids, req.question, answer);
       return c.json({ ...answer, collection_ids: searched.ids });
     };
 

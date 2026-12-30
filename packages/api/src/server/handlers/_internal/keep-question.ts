@@ -1,6 +1,7 @@
+import type { Context } from 'hono';
 import type { Answer } from 'looprag-contract/answer';
 
-import type { Principal } from '../../auth/auth-verifier.js';
+import { getPrincipal } from '../../middleware/auth.js';
 import type { Logger } from '../../shared/logger.js';
 import type { AskedQuestions } from '../../store/asked-questions.js';
 
@@ -12,24 +13,25 @@ import { askedBy } from './asked-by.js';
  */
 export async function keepQuestion(
   { questions, logger }: { readonly questions?: AskedQuestions | undefined; readonly logger?: Logger | undefined },
-  principal: Principal,
+  c: Context,
   collectionIds: readonly string[],
   asked: string,
   answer: Pick<Answer, 'id' | 'answer' | 'outcome' | 'citations' | 'searched_question'>,
 ): Promise<void> {
   if (questions === undefined || answer.outcome === undefined) return;
+  const { workspaceId } = getPrincipal(c);
   try {
-    await questions.keep(principal.workspaceId, {
+    await questions.keep(workspaceId, {
       id: answer.id,
       // The words of a follow-up say nothing alone.
       question: answer.searched_question ?? asked,
-      askedBy: askedBy(principal),
+      askedBy: askedBy(c),
       collectionIds,
       outcome: answer.outcome,
       answer: answer.answer ?? '',
       documentIds: [...new Set(answer.citations.map((citation) => citation.document_id))],
     });
   } catch (error) {
-    logger?.warn({ workspace_id: principal.workspaceId, error_name: error instanceof Error ? error.name : typeof error }, 'question.not_kept');
+    logger?.warn({ workspace_id: workspaceId, error_name: error instanceof Error ? error.name : typeof error }, 'question.not_kept');
   }
 }

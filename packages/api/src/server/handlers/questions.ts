@@ -2,7 +2,7 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 
-import { getPrincipal, requireRole, requireScopeOnPrincipal } from '../middleware/auth.js';
+import { getPrincipal, requireAdminOrPlatform, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import type { AskedQuestions, QuestionsQuery } from '../store/asked-questions.js';
 
@@ -76,14 +76,14 @@ export function registerQuestionsRoutes(app: OpenAPIHono, questions: AskedQuesti
   };
 
   // What the others asked is for the people in charge.
-  app.get('/v1/questions/unanswered', requireScopeOnPrincipal('rag:read'), requireRole('admin'), (c) =>
+  app.get('/v1/questions/unanswered', requireScopeOnPrincipal('rag:read'), requireAdminOrPlatform(), (c) =>
     list(c, (workspaceId, query) => questions.unanswered(workspaceId, query)));
-  app.get('/v1/questions/rated', requireScopeOnPrincipal('rag:read'), requireRole('admin'), (c) =>
+  app.get('/v1/questions/rated', requireScopeOnPrincipal('rag:read'), requireAdminOrPlatform(), (c) =>
     list(c, (workspaceId, query, helpful) => questions.rated(workspaceId, helpful, query)));
 
   app.get('/v1/questions/settings', requireScopeOnPrincipal('rag:read'), async (c) =>
     c.json({ retention_days: await questions.retentionDays(getPrincipal(c).workspaceId) }));
-  app.put('/v1/questions/settings', requireScopeOnPrincipal('rag:write'), requireRole('admin'), async (c) => {
+  app.put('/v1/questions/settings', requireScopeOnPrincipal('rag:write'), requireAdminOrPlatform(), async (c) => {
     const parsed = Settings.safeParse(await readJsonBody(c));
     if (!parsed.success) {
       return jsonErr(c, 422, { error: 'invalid_settings', message: `retention_days is a whole number from 0 to ${String(MAX_RETENTION_DAYS)}` });
@@ -95,8 +95,7 @@ export function registerQuestionsRoutes(app: OpenAPIHono, questions: AskedQuesti
   app.post('/v1/answers/:id/feedback', requireScopeOnPrincipal('rag:read'), async (c) => {
     const parsed = Feedback.safeParse(await readJsonBody(c));
     if (!parsed.success) return jsonErr(c, 422, { error: 'invalid_feedback', message: 'helpful is true or false' });
-    const principal = getPrincipal(c);
-    const kept = await questions.rate(principal.workspaceId, askedBy(principal), c.req.param('id'), parsed.data.helpful);
+    const kept = await questions.rate(getPrincipal(c).workspaceId, askedBy(c), c.req.param('id'), parsed.data.helpful);
     return kept ? c.body(null, 204) : jsonErr(c, 404, { error: 'answer_not_found' });
   });
 }

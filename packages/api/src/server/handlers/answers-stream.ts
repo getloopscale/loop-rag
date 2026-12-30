@@ -263,11 +263,10 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
     const prepared = await prepareAnswer(c, deps);
     if (prepared instanceof Response) return prepared;
     const { req, searched } = prepared;
-    const principal = getPrincipal(c);
 
     // --- open SSE: status + headers commit here; failures become event:error ---
     const startedAt = Date.now(); // M5: in-handler latency
-    const { workspaceId } = principal;
+    const { workspaceId } = getPrincipal(c);
     c.header('X-Accel-Buffering', 'no');
     return streamSSE(c, (stream) =>
       pumpAnswerStream(
@@ -296,7 +295,7 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
           sink: deps.analyticsSink,
           workspaceId,
           startedAt,
-          keep: (answer) => keepQuestion(deps, principal, searched.ids, req.question, answer),
+          keep: (answer) => keepQuestion(deps, c, searched.ids, req.question, answer),
           ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
         },
       ),
