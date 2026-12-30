@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- LoopRag needs Node.js 22.23.4 or later. The versions before it have a flaw in their Brotli decoder that a crafted file can use to run code (CVE-2026-111497). The published image already has a fixed version. (#533)
+
 ### Fixed
 
+- A date in a spreadsheet is indexed as a date (`2025-03-14`) and a percentage as a percentage (`25%`). They were the numbers that the file stores, `45730` and `0.25`. Ingest a spreadsheet again to get the new text. (#533)
+- Every passage of a sheet has the name of the sheet, so two sheets with the same columns can be told apart. The notes of the speaker of a presentation, and the footnotes, endnotes, headers and footers of a Word file, are indexed, and so are comments, with their author. A hidden sheet or slide, which was already indexed, now says that it is hidden. (#534)
+- A passage that starts with a heading no longer gets the section before it as its own. (#534)
 - The scanned pages of a PDF that also has text are read with OCR, in their place, and `ocr_gap` says when one could not be read. They were left out and the document looked complete. Ingest such a PDF again to get them. (#529)
 - A PDF page scanned in black and white is read. Its picture was skipped, so OCR had nothing to read. A page scanned in strips, or turned by the PDF, is read as the reader sees it. (#536)
 - In `hi_res`, a picture of a PDF comes after the text of its page and has the number of the page, and a scan with few words no longer gets `ocr_gap` when OCR read it. (#529)

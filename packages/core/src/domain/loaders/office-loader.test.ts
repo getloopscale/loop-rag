@@ -45,6 +45,26 @@ describe('createOfficeLoader (M3 T2.1 — hi-res tables + embedded images)', () 
     expect(chunks[0]!.meta.contentType).toBeUndefined();
   });
 
+  it('keeps the notes of a slide that has nothing else', async () => {
+    const slide = { type: 'slide', children: [], notes: [{ type: 'note', children: [para('Say thank you')] }] };
+    const chunks = await collect(createOfficeLoader({ parse: () => Promise.resolve(ast([slide])) }), Buffer.from('x'));
+    expect(chunks.map((c) => c.text)).toEqual(['Speaker notes: Say thank you']);
+  });
+
+  it.each([
+    ['0.07', '0%', '7%'],
+    ['0.1234', '0%', '12.34%'],
+    ['-0.5', '0%;[Red]-0%', '-50%'],
+    ['0.5', '0.0" % of the total"', '0.5'],
+    ['0.5', '0.0\\%', '0.5'],
+    ['1234.5', '#,##0.00', '1234.5'],
+  ])('reads the number %s with the format %s as %s', async (text, numberFormat, expected) => {
+    const cells = [{ type: 'cell', text, metadata: { row: 0, col: 0, valueType: 'number', numberFormat } }];
+    const parsed = ast([{ type: 'sheet', children: [{ type: 'row', children: cells }] }]);
+    const chunks = await collect(createOfficeLoader({ parse: () => Promise.resolve(parsed) }), Buffer.from('x'));
+    expect(chunks.map((c) => c.text)).toEqual([expected]);
+  });
+
   it('yields no chunk when the AST is empty', async () => {
     const loader = createOfficeLoader({ parse: () => Promise.resolve(ast([])) });
     expect(await collect(loader, Buffer.from('x'))).toHaveLength(0);

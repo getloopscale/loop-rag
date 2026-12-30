@@ -16,7 +16,7 @@
 
 import { createRowWriter, type PlacedCell } from './named-rows.js';
 import { createOcrLoader } from './ocr-loader.js';
-import { gridOf, gridToMarkdown, isEmittableTable, placedRows, rowOfNames, withGaps } from './office-table.js';
+import { gridOf, gridToMarkdown, isEmittableTable, placedRows, rowOfNames, textOf, withGaps } from './office-table.js';
 import type { OfficeNodeLike, TableGrid } from './office-table.js';
 import { LoaderError } from './types.js';
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
@@ -30,6 +30,7 @@ interface OfficeAttachmentLike {
 interface OfficeAstLike {
   content?: OfficeNodeLike[];
   attachments?: OfficeAttachmentLike[];
+  auxiliary?: { headers?: OfficeNodeLike[]; footers?: OfficeNodeLike[] };
 }
 
 export interface OfficeLoaderOptions {
@@ -70,32 +71,84 @@ interface WalkItem {
   grid?: TableGrid;
   rows?: PlacedCell[][];
   isSheet?: boolean;
+  /** Of a sheet: its name as a heading, so that every passage cut from the sheet carries it. */
+  heading?: string;
+}
+
+/** The longest name of a sheet or an author, and how much of a commented text its comment repeats. */
+const MAX_LABEL = 100;
+
+const labelOf = (value: unknown): string =>
+  typeof value === 'string' ? value.replace(/\s+/gu, ' ').trim().slice(0, MAX_LABEL) : '';
+
+/** People who open the file do not see it, and the reader of an answer has to know that. */
+const isHidden = (node: OfficeNodeLike): boolean => (node.metadata as { hidden?: unknown } | undefined)?.hidden === true;
+
+function headingOf(node: OfficeNodeLike): string {
+  const name = labelOf((node.metadata as { sheetName?: unknown } | undefined)?.sheetName);
+  if (node.type !== 'sheet' || name === '') return '';
+  // The second level: the first one would take the place of the title of the document.
+  return `## ${name}${isHidden(node) ? ' (hidden)' : ''}\n`;
+}
+
+/** The notes and comments of a node itself. `about` is what a comment is on. */
+function* asidesOf(node: OfficeNodeLike, about: OfficeNodeLike): Generator<string> {
+  for (const note of node.notes ?? []) {
+    const text = textOf(note);
+    if (text !== '') yield `${node.type === 'slide' ? 'Speaker notes' : 'Note'}: ${text}`;
+  }
+  for (const comment of node.comments ?? []) {
+    const text = textOf(comment);
+    if (text === '') continue;
+    const author = labelOf((comment.metadata as { author?: unknown } | undefined)?.author);
+    const target = labelOf(about.type === 'row' ? (about.children ?? []).map(textOf).join(' | ') : about.text);
+    yield `Comment${author === '' ? '' : ` by ${author}`}${target === '' ? '' : ` on "${target}"`}: ${text}`;
+  }
+}
+
+/** The notes and comments of a node and of what is inside it. A comment on a cell is about its row. */
+function* asidesIn(node: OfficeNodeLike, row?: OfficeNodeLike): Generator<string> {
+  yield* asidesOf(node, row ?? node);
+  for (const child of node.children ?? []) yield* asidesIn(child, row ?? (node.type === 'row' ? node : undefined));
+}
+
+/** The headers or the footers of a document. The same one can be there for each of its sections. */
+function* margins(label: string, nodes: readonly OfficeNodeLike[] = []): Generator<string> {
+  for (const text of new Set(nodes.map(textOf))) if (/\p{L}/u.test(text)) yield `${label}: ${text}`;
 }
 
 /** Depth-first walk yielding text runs and table grids in document order. */
 function* walk(nodes: OfficeNodeLike[]): Generator<WalkItem> {
   for (const node of nodes) {
     if (node.type === 'table' || node.type === 'sheet') {
+      const heading = headingOf(node);
       const rows = placedRows(node).filter((row) => row.length > 0);
       const grid = gridOf(rows);
       if (grid !== null && isEmittableTable(grid)) {
-        yield { kind: 'table', grid, rows, isSheet: node.type === 'sheet' };
+        yield { kind: 'table', grid, rows, isSheet: node.type === 'sheet', heading };
       } else if (rows.length > 0) {
         // One row or one column is not a table. Its text stays.
-        yield { kind: 'text', text: rows.map((row) => row.map(([, value]) => value).join(' ')).join('\n') };
+        yield { kind: 'text', text: heading + rows.map((row) => row.map(([, value]) => value).join(' ')).join('\n') };
       } else if (typeof node.text === 'string' && node.text.trim().length > 0) {
-        yield { kind: 'text', text: node.text.trim() };
+        yield { kind: 'text', text: heading + node.text.trim() };
       }
+      yield* asText(asidesIn(node));
     } else if (node.type !== undefined && TEXT_LEAF.has(node.type)) {
       if (typeof node.text === 'string' && node.text.trim().length > 0) {
         yield { kind: 'text', text: node.text.trim() };
       }
-    } else if (node.children !== undefined && node.children.length > 0) {
-      yield* walk(node.children);
-    } else if (typeof node.text === 'string' && node.text.trim().length > 0) {
-      yield { kind: 'text', text: node.text.trim() };
+      yield* asText(asidesIn(node));
+    } else {
+      if (node.type === 'slide' && isHidden(node)) yield { kind: 'text', text: '(Hidden slide)' };
+      if (node.children !== undefined && node.children.length > 0) yield* walk(node.children);
+      else if (typeof node.text === 'string' && node.text.trim().length > 0) yield { kind: 'text', text: node.text.trim() };
+      yield* asText(asidesOf(node, node));
     }
   }
+}
+
+function* asText(lines: Iterable<string>): Generator<WalkItem> {
+  for (const text of lines) yield { kind: 'text', text };
 }
 
 export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffer> {
@@ -143,7 +196,7 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
           continue;
         }
         if (item.kind === 'table' && item.grid !== undefined && item.rows !== undefined) {
-          const text = (): string => rowsToText(item.rows!, item.isSheet === true);
+          const text = (): string => (item.heading ?? '') + rowsToText(item.rows!, item.isSheet === true);
           // The fast tier has no table passages, and neither has a table above the limit.
           if (textOnly || tablesEmitted >= maxTables) {
             textBuffer.push(text());
@@ -163,6 +216,8 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
           };
         }
       }
+      // After the text: a short header on the first line would be taken for the title of the document.
+      textBuffer.push(...margins('Header', ast.auxiliary?.headers), ...margins('Footer', ast.auxiliary?.footers));
       yield* flushText(); // trailing text
 
       // M4 fast tier — skip embedded-image OCR entirely (the expensive path).

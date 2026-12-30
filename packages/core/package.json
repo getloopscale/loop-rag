@@ -92,7 +92,7 @@
     }
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.23.4"
   },
   "files": [
     "src/**/*.ts",
@@ -162,7 +162,7 @@
     "@tesseract.js-data/por": "1.0.0",
     "@tesseract.js-data/spa": "1.0.0",
     "cohere-ai": "^8.0.0",
-    "officeparser": "^8.0.0",
+    "officeparser": "^8.9.1",
     "papaparse": "^5.7.2",
     "tesseract.js": "^7.0.0"
   },
