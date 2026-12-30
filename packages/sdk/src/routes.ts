@@ -73,6 +73,9 @@ export const ROUTES: readonly RouteEntry[] = [
   { method: 'get', path: '/v1/wiki/pages/{id}/versions', handler: 'wiki.versions' },
   { method: 'get', path: '/v1/wiki/pages/{id}/versions/{version}', handler: 'wiki.version' },
   { method: 'get', path: '/v1/wiki/pages/{id}/diff', handler: 'wiki.diff' },
+  { method: 'get', path: '/v1/wiki/pages/{id}/backlinks', handler: 'wiki.backlinks' },
+  { method: 'put', path: '/v1/documents/{id}/verification', handler: 'documents.verify' },
+  { method: 'delete', path: '/v1/documents/{id}/verification', handler: 'documents.unverify' },
   { method: 'post', path: '/v1/wiki/pages/{id}/restore', handler: 'wiki.restore' },
   // trash (3)
   { method: 'get', path: '/v1/trash', handler: 'trash.list' },

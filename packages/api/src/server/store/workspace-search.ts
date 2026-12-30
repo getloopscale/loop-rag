@@ -5,11 +5,14 @@
  */
 import type { Pool } from 'pg';
 
+import { VERIFICATION_STATE_SQL, type VerificationState } from './document-verification.js';
+
 export interface FoundDocument {
   readonly id: string;
   readonly name: string;
   readonly collection_id: string;
   readonly source_type: string;
+  readonly verification: VerificationState;
   /** The passage that has the words. Null when the name has them. */
   readonly passage: { readonly id: string; readonly text: string } | null;
 }
@@ -40,7 +43,7 @@ export function createWorkspaceSearch(pool: Pick<Pool, 'query'>): WorkspaceSearc
       const words = query.split(/\s+/).filter((word) => word !== '');
       // One more than asked for tells whether there are others.
       const named = await pool.query<FoundDocument>(
-        `SELECT d.id, d.name, d.collection_id, d.source_type, NULL AS passage
+        `SELECT d.id, d.name, d.collection_id, d.source_type, ${VERIFICATION_STATE_SQL} AS verification, NULL AS passage
            FROM documents d
           WHERE d.workspace_id = $1 AND d.deleted_at IS NULL AND d.name ILIKE ALL ($2::text[]) AND ${NOT_A_FOLDER_MARKER}
           ORDER BY length(d.name), d.name, d.id
@@ -66,7 +69,7 @@ export function createWorkspaceSearch(pool: Pick<Pool, 'query'>): WorkspaceSearc
             WHERE c.workspace_id = $1
             ORDER BY c.document_id, score DESC, c.index
          )
-         SELECT d.id, d.name, d.collection_id, d.source_type,
+         SELECT d.id, d.name, d.collection_id, d.source_type, ${VERIFICATION_STATE_SQL} AS verification,
                 json_build_object('id', best.id, 'text', best.text) AS passage
            FROM best JOIN documents d ON d.id = best.document_id
           WHERE d.workspace_id = $1 AND ${NOT_A_FOLDER_MARKER}

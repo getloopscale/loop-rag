@@ -167,6 +167,7 @@ export interface StreamAnalyticsContext {
   /** r4-api-observability — structured logger (absent → no log). */
   readonly logger?: Logger | undefined;
   /** Keeps the question of a finished answer, before `done` goes out. */
+  readonly describeCitations?: (citations: Answer['citations']) => Promise<Answer['citations']>;
   readonly keep?: (answer: Pick<Answer, 'id' | 'answer' | 'outcome' | 'citations' | 'searched_question'>) => Promise<void>;
 }
 
@@ -219,8 +220,10 @@ export async function pumpAnswerStream(
         await analytics?.keep?.({ ...delta, answer: text, citations });
       }
       if (stream.aborted) break; // EC-1: never write after client disconnect
+      const described =
+        delta.type === 'citations' ? { citations: (await analytics?.describeCitations?.(delta.citations)) ?? delta.citations } : {};
       const collections = delta.type === 'done' ? { collection_ids: [req.collection].flat() } : {};
-      await stream.writeSSE({ event: delta.type, data: JSON.stringify({ ...delta, ...collections }) });
+      await stream.writeSSE({ event: delta.type, data: JSON.stringify({ ...delta, ...collections, ...described }) });
     }
   } catch (err) {
     if (!stream.aborted) {
@@ -295,6 +298,7 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
           sink: deps.analyticsSink,
           workspaceId,
           startedAt,
+          ...(deps.describeCitations === undefined ? {} : { describeCitations: deps.describeCitations.bind(undefined, workspaceId) }),
           keep: (answer) => keepQuestion(deps, c, searched.ids, req.question, answer),
           ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
         },

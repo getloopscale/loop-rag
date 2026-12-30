@@ -11,10 +11,20 @@ export interface Author {
   readonly id: string;
 }
 
+/** Why the server wrote a version by itself: a page that this one links to has a new name (#356). */
+export interface VersionReason {
+  readonly kind: 'page_renamed';
+  readonly page_id: string;
+  readonly from: string;
+  readonly to: string;
+}
+
 export interface PageVersionSummary {
   readonly version: number;
   readonly name: string;
+  /** Of a version with a `reason`, who renamed the other page. */
   readonly author: Author | null;
+  readonly reason: VersionReason | null;
   readonly created_at: string;
 }
 
@@ -59,6 +69,7 @@ interface VersionRow {
   readonly name: string;
   readonly author_kind: Author['kind'] | null;
   readonly author_id: string | null;
+  readonly reason: VersionReason | null;
   readonly created_at: Date;
 }
 
@@ -66,10 +77,11 @@ const toSummary = (row: VersionRow): PageVersionSummary => ({
   version: row.version,
   name: row.name,
   author: row.author_kind === null || row.author_id === null ? null : { kind: row.author_kind, id: row.author_id },
+  reason: row.reason,
   created_at: row.created_at.toISOString(),
 });
 
-const SUMMARY_COLUMNS = `t.version, coalesce(t.name, d.name) AS name, t.author_kind, t.author_id, t.created_at`;
+const SUMMARY_COLUMNS = `t.version, coalesce(t.name, d.name) AS name, t.author_kind, t.author_id, t.reason, t.created_at`;
 const FROM_VERSIONS = `FROM document_contents t
   JOIN documents d ON d.workspace_id = t.workspace_id AND d.id = t.document_id
  WHERE t.workspace_id = $1 AND t.document_id = $2`;

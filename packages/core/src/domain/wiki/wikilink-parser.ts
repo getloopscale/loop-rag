@@ -52,22 +52,47 @@ function decoded(path: string): string {
   }
 }
 
-/** The links of a markdown body to wiki pages, each once: the names first, then the paths. */
-export function parseWikilinks(markdown: string): readonly WikiLink[] {
-  const text = markdown.replace(CODE_RE, ' ');
-  const found = new Map<string, WikiLink>();
-  const push = (kind: WikiLink['kind'], raw: string): void => {
-    const target = raw.trim();
-    if (slugifyWikiName(target) !== '') found.set(`${kind}:${target}`, { kind, target });
+/** A link and where the page writes its target. */
+export interface WikiLinkPlace extends WikiLink {
+  /** The whole link, brackets included. */
+  readonly start: number;
+  readonly end: number;
+  /** The target as it is written, spaces and `%20` included. A path stops at its `?` or `#`. */
+  readonly written: { readonly start: number; readonly end: number };
+}
+
+/** Every link of a markdown body to a wiki page, in the order of the text. */
+export function findWikilinks(markdown: string): readonly WikiLinkPlace[] {
+  // As long as the code it covers, so that the places are those of the page.
+  const text = markdown.replace(CODE_RE, (code) => ' '.repeat(code.length));
+  const found: WikiLinkPlace[] = [];
+  const push = (kind: WikiLink['kind'], target: string, match: RegExpExecArray, at: number, length: number): void => {
+    if (slugifyWikiName(target) === '') return;
+    found.push({
+      kind, target, start: match.index, end: match.index + match[0].length, written: { start: at, end: at + length },
+    });
   };
 
-  for (const m of text.matchAll(WIKILINK_RE)) push('name', m[1] ?? '');
-  for (const m of text.matchAll(MD_LINK_RE)) {
-    if (m[1] === '!') continue; // image
-    const target = m[2] ?? '';
+  for (const match of text.matchAll(WIKILINK_RE)) {
+    const written = match[1] ?? '';
+    push('name', written.trim(), match, match.index + 2, written.length);
+  }
+  for (const match of text.matchAll(MD_LINK_RE)) {
+    if (match[1] === '!') continue; // image
+    const target = match[2] ?? '';
     if (/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(target)) continue; // external / anchor / protocol-relative
     const path = target.split(/[?#]/)[0] ?? '';
-    if (/\.md$/i.test(path)) push('path', decoded(path));
+    if (/\.md$/i.test(path)) push('path', decoded(path).trim(), match, match.index + match[0].indexOf('](') + 2, path.length);
+  }
+  return found.sort((a, b) => a.start - b.start);
+}
+
+/** The links of a markdown body to wiki pages, each once: the names first, then the paths. */
+export function parseWikilinks(markdown: string): readonly WikiLink[] {
+  const found = new Map<string, WikiLink>();
+  const places = findWikilinks(markdown);
+  for (const wanted of ['name', 'path'] as const) {
+    for (const { kind, target } of places) if (kind === wanted) found.set(`${kind}:${target}`, { kind, target });
   }
   return [...found.values()];
 }

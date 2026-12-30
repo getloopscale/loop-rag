@@ -56,12 +56,13 @@ describeIntegration('POST /v1/search', () => {
     expect(await search({ query: 'refund' })).toEqual({
       has_more: false,
       items: [
-        { id: 'named', name: 'refund-rules.pdf', collection_id: 'col_29', source_type: 'raw', passage: null },
+        { id: 'named', name: 'refund-rules.pdf', collection_id: 'col_29', source_type: 'raw', verification: 'unverified', passage: null },
         {
           id: 'written',
           name: 'plan.md',
           collection_id: 'col_28',
           source_type: 'wiki',
+          verification: 'unverified',
           passage: { id: 'written_1', text: 'A refund takes ten days.' },
         },
       ],

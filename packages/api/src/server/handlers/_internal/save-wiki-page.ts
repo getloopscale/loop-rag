@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 
 import { requestAuthor } from '../../auth/request-author.js';
 import { getPrincipal } from '../../middleware/auth.js';
+import { relinkAfterRename } from '../../queue/wiki-relink.js';
 import type { Document } from '../../store/documents-store.js';
 import { notFound, queueUnavailable, reextractElements, type DocumentsRoutesDeps } from '../documents-ingest-shared.js';
 
@@ -70,6 +71,7 @@ export async function saveWikiPage(
       ...(author === undefined ? {} : { author }),
     },
     { status: page.status, jobId: observedJobId(page.metadata), version: page.version },
+    relinkAfterRename(deps.queue, page, next.name, author),
   );
   if (outcome.outcome === 'not_found') return notFound(c, id);
   if (outcome.outcome === 'conflict') {

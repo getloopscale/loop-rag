@@ -241,12 +241,19 @@ export const documents = pgTable(
     version: integer('version').notNull().default(1),
     /** The ingest job that owns the row. Null after a new text, until its job is enqueued (#343). */
     ingest_job_id: text('ingest_job_id'),
+    /** The person who answers for the document (#373). Named by the caller, and not checked here. */
+    owner_id: text('owner_id'),
+    /** Who said that the text is right, when, and until when. All three or none. A new text clears them. */
+    verified_by: text('verified_by'),
+    verified_at: timestamp('verified_at', { withTimezone: true }),
+    verified_until: timestamp('verified_until', { withTimezone: true }),
     /** In the trash since then (#345). Equal to that of its collection when both went together. */
     deleted_at: timestamp('deleted_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
+    verificationIsWhole: check('documents_verification_is_whole', sql`num_nulls(${table.verified_by}, ${table.verified_at}, ${table.verified_until}) IN (0, 3)`),
     /** The key `document_contents` points at, so that a text stays in the workspace of its document. */
     workspaceIdUnique: unique('documents_workspace_id_id_unique').on(table.workspace_id, table.id),
     /**
@@ -331,6 +338,8 @@ export const document_contents = pgTable(
     okf: jsonb('okf'),
     author_kind: text('author_kind'),
     author_id: text('author_id'),
+    /** Why the server wrote this version (`VersionReason`). Null when a person or a program did. */
+    reason: jsonb('reason'),
     /** When the run of close saves that wrote this version began. Null when no save may absorb it. */
     editing_since: timestamp('editing_since', { withTimezone: true }),
     /**
