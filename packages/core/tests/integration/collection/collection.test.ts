@@ -20,18 +20,9 @@ describeIntegration('collection — CRUD + limits (T2.1)', () => {
       id: r.rows[0].id,
       name: r.rows[0].name,
       description: r.rows[0].description,
-      is_default: r.rows[0].is_default,
-      context_aware: r.rows[0].context_aware,
-      metadata_schema: r.rows[0].metadata_schema,
-      limits: {
-        pages_hosted_limit_monthly: r.rows[0].pages_hosted_limit_monthly,
-        pages_processed_limit_monthly: r.rows[0].pages_processed_limit_monthly,
-        pages_hosted_limit_max: r.rows[0].pages_hosted_limit_max,
-        pages_processed_limit_max: r.rows[0].pages_processed_limit_max,
-      },
-      limit_exceeded_at: r.rows[0].limit_exceeded_at?.toISOString() ?? null,
+      workspace_id: r.rows[0].workspace_id,
+      metadata: r.rows[0].metadata_schema ?? {},
       created_at: r.rows[0].created_at.toISOString(),
-      updated_at: r.rows[0].updated_at.toISOString(),
     });
     expect(parsed.success).toBe(true);
   });

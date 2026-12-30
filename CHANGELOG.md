@@ -11,8 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - An answer has `has_sources`, also in the `done` event of the stream. It is false when the answer cites no passage, so a client can tell it from a cited one without reading the text. (#362)
 - The API and the worker say when they start that `ffmpeg` does not run there. Without it, a video can only be read with `video_mode=audio_only`. (#462)
+- A document that failed has `failure`, with a code and a message that say why, until it is indexed again. The `document.failed` webhook has it too. (#350)
+- `GET /v1/collections` returns `next_cursor` and takes `cursor`, like the documents. `offset` still works. (#352)
 
 ### Changed
+
+- **Breaking:** without a `baseURL`, the SDK and the MCP server call the LoopScale platform at `https://api.getloopscale.com/v1/rag`. They called `https://api.getloopscale.com/v1`, where the platform does not serve LoopRag. A LoopRag of your own needs its address in `baseURL`, as before. (#353)
+- **Breaking:** in the SDK, the types of a document and of a collection have the fields that the API sends. A document has `collection_id`, and no longer `collection`, `errors`, `size_bytes`, `page_count` or `chunk_count`, which never arrived. (#352)
 
 - A request with `rerank: true` gets a 422, `reranker_not_configured`, when the server has no reranker. It used to get the same order back, as if the passages had been compared. Set `LOOPRAG_RERANKER=local` to have one. (#365)
 - A hybrid search fails when its search by words fails. It used to answer with the search by meaning alone and say nothing. (#365)
@@ -25,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A cached answer is not served after a passage is edited, or after a connector removes a document. (#349)
 - A video is not transcribed, which is paid, when its frames cannot be taken. (#462)
 - In the local stack, a health check cut by its timeout no longer restarts PostgreSQL. (#371)
+- Each document sends its webhooks: `document.created`, `document.deleted`, `document.status_changed`, `document.ready` and `document.failed`, once for each endpoint. The last three were never sent, and a document changed outside the API sent none. An event leaves within seconds of the change, and the time in the queue no longer loses it. (#350)
+- In the SDK, reading a list to its end returns every collection, and not only the first page. (#352)
+- `[[C]]`, `[[C++]]` and `[[C#]]` lead to three pages, a name such as `[[日本語]]` leads to its page, and `[[Plan#Rules]]` leads to `Plan`. (#355)
+- A heading is no longer a passage of its own. It goes with the text under it. A document indexed before keeps its passages until it is indexed again. (#360)
 
 ## [0.0.0-rc.107] - 2026-12-29
 

@@ -14,9 +14,8 @@ import type { RetrievalResponse } from 'looprag-contract/retrieval';
  * Common pagination query for list endpoints.
  * MUST be a `type` (not `interface`): a type-alias object literal carries an
  * implicit index signature, making it assignable to the client's `QueryParams`.
- * Cursor endpoints (chunks, webhooks) use `cursor`; offset endpoints
- * (collections, documents, members, api-keys) use `offset` (the server ignores
- * `cursor` there — see `CursorPage` notes).
+ * `cursor` is the `next_cursor` of the page before. `offset` only counts without it, and only
+ * documents and collections have it.
  */
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
 export type ListQuery = {

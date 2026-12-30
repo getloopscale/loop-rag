@@ -89,6 +89,15 @@ export async function runReconcileOnce(deps: ReconcileDeps): Promise<ReconcileRe
   return { claimed: orphans.length, reEnqueued };
 }
 
+/** A large import writes many events at once, and one batch for each tick would deliver them hours later. */
+async function runReconcileUntilEmpty(deps: ReconcileDeps, stopped: () => boolean): Promise<void> {
+  for (;;) {
+    const { reEnqueued } = await runReconcileOnce(deps);
+    // A batch with a failure waits for the next tick, or it would try the same row without end.
+    if (reEnqueued < deps.batchLimit || stopped()) return;
+  }
+}
+
 export interface ReconcilerHandle {
   readonly stop: () => void;
 }
@@ -101,10 +110,11 @@ export interface ReconcilerHandle {
  */
 export function startReconciler(deps: ReconcileDeps, intervalMs: number): ReconcilerHandle {
   let running = false;
+  let stopped = false;
   const timer = setInterval(() => {
     if (running) return; // reentrancy guard
     running = true;
-    void runReconcileOnce(deps)
+    void runReconcileUntilEmpty(deps, () => stopped)
       .catch((err: unknown) => {
         (deps.logger ?? console).warn(
           `[webhook-reconciler] tick failed: ${(err as Error).message}`,
@@ -116,5 +126,10 @@ export function startReconciler(deps: ReconcileDeps, intervalMs: number): Reconc
   }, intervalMs);
   // Do not keep the event loop alive solely for the reconciler.
   timer.unref?.();
-  return { stop: () => clearInterval(timer) };
+  return {
+    stop: () => {
+      stopped = true;
+      clearInterval(timer);
+    },
+  };
 }

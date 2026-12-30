@@ -36,6 +36,7 @@ import {
 import { withTimeout, type BreakerRegistry } from 'looprag-core/resilience';
 import type { Pool } from 'pg';
 
+import { NoTextError } from './server/ingest/ingest-failure.js';
 import type { IngestStage } from './server/ingest/ingest-state-machine.js';
 import { selectEmbedder } from './server/providers/embedder-selection.js';
 import type { DrainLogger } from './server/queue/graceful-drain.js';
@@ -294,7 +295,7 @@ export function buildDefaultStageExecutor(
         // embeddings) that plan Risk 7 exists to eliminate. The catch
         // block in worker.ts transitions to 'failed' honestly.
         if (chunked.fragments.length === 0 && !marker) {
-          throw new Error(
+          throw new NoTextError(
             `[worker] parsing produced zero fragments for doc=${doc.id} ` +
               `(input may be empty or whitespace-only); refusing to ` +
               `transition to 'ready' with no content`,

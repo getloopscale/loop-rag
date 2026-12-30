@@ -206,6 +206,8 @@ export const documents = pgTable(
     chunk_count: integer('chunk_count'),
     metadata: jsonb('metadata').notNull().default(sql`'{}'::jsonb`),
     errors: text('errors').array().notNull().default(sql`ARRAY[]::text[]`),
+    /** Why the document failed, as `DocumentFailure`. Null in any other status (#350). */
+    failure: jsonb('failure'),
     /**
      * R4.1.3 T1.2: SHA256 content-hash for idempotency dedupe per ADR D4.
      * Partial unique on (collection_id, sha256_hash) enables EC-2 race recovery
@@ -803,8 +805,12 @@ export const webhook_endpoints = pgTable('webhook_endpoints', {
   secret: text('secret').notNull(),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [
+  /** Every change of a document looks for them (#350). */
+  index('webhook_endpoints_active').on(table.workspace_id).where(sql`${table.active}`),
+]);
 
+/** A trigger on `documents` writes the events of a document here, in the transaction of the change (#350). */
 export const webhook_deliveries = pgTable('webhook_deliveries', {
   id: text('id').primaryKey(),
   endpoint_id: text('endpoint_id')

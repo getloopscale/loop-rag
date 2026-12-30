@@ -30,6 +30,7 @@ function makeRow(overrides: Partial<DocumentRow> = {}): DocumentRow {
     chunk_count: null,
     metadata: {},
     errors: [],
+    failure: null,
     version: 1,
     sha256_hash: 'abc123',
     idempotency_key: null,

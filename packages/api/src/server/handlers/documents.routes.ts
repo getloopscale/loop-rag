@@ -21,6 +21,7 @@ const oDoc = oz.object({
   external_id: oz.string().nullable().optional(),
   version: oz.number().int(),
   metadata: oz.record(oz.string(), oz.unknown()),
+  failure: oz.object({ code: oz.string(), message: oz.string() }).nullable().optional(),
   created_at: oz.string(),
 }).passthrough();
 const oErr = oz.object({ error: oz.string() }).passthrough();

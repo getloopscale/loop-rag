@@ -55,6 +55,7 @@ import {
   type TransactionSql,
   type UpdateDocumentInput,
   type UpdateIfUnchangedOutcome,
+  nextFailure,
 } from './documents-store.js';
 import { continuesEdit, type Author } from './page-versions.js';
 import { type Limits, limitsFromEnv, withinLimits } from './workspace-usage.js';
@@ -94,6 +95,7 @@ export function _mapRow(row: DocumentRow, text?: DocumentText | null): Document 
     external_id: row.external_id,
     version: row.version,
     metadata,
+    failure: row.failure as Document['failure'] & (object | null),
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
   };
@@ -310,6 +312,7 @@ export function createPostgresDocumentsRepository(
       .set({
         name: input.name ?? existing.name,
         status: input.status ?? existing.status,
+        failure: nextFailure(existing, input),
         source_uri: input.source_uri === undefined ? existing.source_uri : input.source_uri,
         metadata: storedMetadata(metadata),
         ingest_job_id: jobIdOf(metadata),

@@ -724,8 +724,7 @@ describe('createIngestJobHandler', () => {
   });
 
   // F-inf-2 absorbed: stage error → docs.status='failed' transition fires
-  // + webhook emits processing→failed
-  it('F-inf-2 — on stage throw, handler transitions doc to status="failed" and emits webhook', async () => {
+  it('F-inf-2 — on stage throw, handler transitions doc to status="failed"', async () => {
     const { docsRepo, checkpointsRepo } = makeRepos();
     const docsUpdateSpy = vi.mocked(docsRepo.update);
     // #74: the doc is owned by this job (job_id === 'jobX') so the catch marks it failed.
@@ -733,14 +732,10 @@ describe('createIngestJobHandler', () => {
     const executeStage = vi.fn(async () => {
       throw new Error('stage exploded');
     });
-    const webhookWriter = {
-      recordStatusTransition: vi.fn(async () => undefined),
-    };
     const handler = createIngestJobHandler({
       docsRepo,
       checkpointsRepo,
       executeStage,
-      webhookWriter,
       logger: makeLogger(),
     });
 
@@ -751,15 +746,8 @@ describe('createIngestJobHandler', () => {
     // Asserts status transition to 'failed' happened
     expect(docsUpdateSpy).toHaveBeenCalledWith('default', 'doc_fail_path', {
       status: 'failed',
+      failure: expect.objectContaining({ code: 'internal_error' }) as unknown,
     });
-    // Webhook emitted the processing→failed transition
-    expect(webhookWriter.recordStatusTransition).toHaveBeenCalledWith(
-      expect.objectContaining({
-        doc_id: 'doc_fail_path',
-        from: 'processing',
-        to: 'failed',
-      }),
-    );
   });
 
   // F-inf-5 absorbed (review MEDIUM): re-entrancy guard pattern in
@@ -795,14 +783,10 @@ describe('createIngestJobHandler', () => {
       return makeDoc({ status: 'failed' });
     });
     const executeStage = vi.fn(async () => ({ outputRef: 'x', ctx: {} }));
-    const webhookWriter = {
-      recordStatusTransition: vi.fn(async () => undefined),
-    };
     const handler = createIngestJobHandler({
       docsRepo,
       checkpointsRepo,
       executeStage,
-      webhookWriter,
       logger: makeLogger(),
     });
 
@@ -815,10 +799,8 @@ describe('createIngestJobHandler', () => {
     expect(docsUpdateSpy).toHaveBeenCalledTimes(2);
     expect(docsUpdateSpy).toHaveBeenNthCalledWith(2, 'default', 'doc_entry_fail', {
       status: 'failed',
+      failure: expect.objectContaining({ code: 'internal_error' }) as unknown,
     });
-    expect(webhookWriter.recordStatusTransition).toHaveBeenCalledWith(
-      expect.objectContaining({ from: 'processing', to: 'failed' }),
-    );
     // Stage loop never ran because the entry transition threw first.
     expect(executeStage).not.toHaveBeenCalled();
   });

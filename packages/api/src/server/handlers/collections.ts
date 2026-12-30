@@ -23,6 +23,7 @@ import type {
 } from '../store/collections-store.js';
 import type { TrashRepository } from '../store/trash.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
+import { decodeListCursor } from '../store/list-cursor.js';
 import { enqueueWebhookDelivery } from '../webhooks/webhook-enqueuer.js';
 
 /**
@@ -109,8 +110,8 @@ const collectionsRouteDefs = [
   }),
   createRoute({
     method: 'get', path: '/v1/collections', security: SEC, tags: ['collections'],
-    request: { query: oz.object({ limit: oz.string().optional(), offset: oz.string().optional() }) },
-    responses: { 200: { description: 'List of collections', content: { 'application/json': { schema: oz.object({ items: oz.array(oCollection) }) } } } },
+    request: { query: oz.object({ limit: oz.string().optional(), offset: oz.string().optional(), cursor: oz.string().optional() }) },
+    responses: { 200: { description: 'List of collections', content: { 'application/json': { schema: oz.object({ items: oz.array(oCollection), next_cursor: oz.string().nullable() }) } } }, 400: { description: 'Invalid cursor', content: { 'application/json': { schema: oz.object({ error: oz.string() }).passthrough() } } } },
   }),
   createRoute({
     method: 'get', path: '/v1/collections/{id}', security: SEC, tags: ['collections'],
@@ -174,12 +175,17 @@ export function registerCollectionsRoutes(
     // Issue #110: page at the storage layer (newest-first) instead of loading every
     // collection into memory; total comes from a dedicated count so X-Total-Count is
     // still exact.
-    const [items, total] = await Promise.all([
-      repository.list(workspaceId, { limit, offset }),
+    const cursor = c.req.query('cursor');
+    const after = cursor === undefined ? undefined : decodeListCursor(cursor);
+    if (cursor !== undefined && after === undefined) {
+      return c.json({ error: 'invalid_cursor', detail: 'send the next_cursor of the previous page' }, 400);
+    }
+    const [page, total] = await Promise.all([
+      repository.listPage(workspaceId, { limit, offset, ...(after === undefined ? {} : { after }) }),
       repository.count(workspaceId),
     ]);
     c.header('X-Total-Count', String(total));
-    return c.json({ items }, 200);
+    return c.json(page, 200);
   });
 
   app.get('/v1/collections/:id', requireScopeOnPrincipal('rag:read'), async (c) => {

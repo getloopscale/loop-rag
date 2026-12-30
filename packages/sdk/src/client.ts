@@ -28,8 +28,11 @@ import { DEFAULT_MAX_RETRIES, realRetryDeps, withRetry, type RetryDeps } from '.
 /** The subset of the Fetch API the SDK depends on (DIP seam, ADR D2). */
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** Default API origin (host root, NO `/v1` — route paths carry the version). */
-export const DEFAULT_BASE_URL = 'https://api.getloopscale.com';
+/** LoopRag on the LoopScale platform, which serves each `/v1/...` of LoopRag under `/v1/rag/...`. */
+export const DEFAULT_BASE_URL = 'https://api.getloopscale.com/v1/rag';
+
+/** An address with a version in its path, such as the one of the platform. */
+const HAS_VERSION = /^[^?#]*?:\/\/[^/]+\/(?:.*\/)?v1(?:\/|$)/;
 
 /** Query parameter values the SDK serializes. */
 export type QueryValue = string | number | boolean | null | undefined | readonly (string | number)[];
@@ -89,7 +92,10 @@ function mergeSignals(caller?: AbortSignal, timeout?: AbortSignal): AbortSignal 
 /** Constructor options for {@link RagClient}. */
 export interface RagClientOptions {
   readonly apiKey: string;
-  /** API origin (host root). Default {@link DEFAULT_BASE_URL}. Must NOT include `/v1`. */
+  /**
+   * Default {@link DEFAULT_BASE_URL}, the LoopScale platform. For a LoopRag of your own, its address
+   * without `/v1`, such as `http://localhost:8787`.
+   */
   readonly baseURL?: string;
   /** Injected transport. Default: global `fetch`. */
   readonly fetch?: FetchLike;
@@ -195,7 +201,7 @@ export class RagClient {
 
   /** Build the `[url, init]` for a call — exposed for testing the request shape. */
   buildRequest(method: string, path: string, opts: RequestOptions = {}): { url: string; init: RequestInit } {
-    const url = new URL(this.baseURL + path);
+    const url = new URL(this.baseURL + (HAS_VERSION.test(this.baseURL) ? path.replace(/^\/v1(?=\/)/, '') : path));
     applyQuery(url, opts.query);
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.apiKey}`,

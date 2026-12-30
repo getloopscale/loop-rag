@@ -49,12 +49,11 @@ import { JOB_NAMES } from '../queue/queue.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import { changedReservedKeys } from '../store/document-metadata.js';
 import {
-  decodeDocumentCursor,
   type CreateDocumentInput,
   type Document,
-  type DocumentCursor,
   type DocumentsRepository,
 } from '../store/documents-store.js';
+import { decodeListCursor, type ListCursor } from '../store/list-cursor.js';
 import type { Author } from '../store/page-versions.js';
 import { wikiPagesOf } from '../store/wiki-pages.js';
 import {
@@ -136,7 +135,7 @@ async function listAllWikiPages(
   collectionId: string,
 ): Promise<Document[]> {
   const pages: Document[] = [];
-  let after: DocumentCursor | undefined;
+  let after: ListCursor | undefined;
   do {
     const page = await repository.listPage(workspaceId, {
       collection_id: collectionId,
@@ -145,7 +144,7 @@ async function listAllWikiPages(
       ...(after === undefined ? {} : { after }),
     });
     pages.push(...page.items);
-    after = page.next_cursor === null ? undefined : decodeDocumentCursor(page.next_cursor);
+    after = page.next_cursor === null ? undefined : decodeListCursor(page.next_cursor);
   } while (after !== undefined);
   return pages;
 }
@@ -153,9 +152,9 @@ async function listAllWikiPages(
 /** The author of what `/v1/wiki/agent/run` writes. */
 const WIKI_AGENT: Author = { kind: 'agent', id: 'wiki-agent' };
 
-function parseDocumentCursor(raw: string | undefined): DocumentCursor | 'invalid' | undefined {
+function parseListCursor(raw: string | undefined): ListCursor | 'invalid' | undefined {
   if (raw === undefined || raw === '') return undefined;
-  return decodeDocumentCursor(raw) ?? 'invalid';
+  return decodeListCursor(raw) ?? 'invalid';
 }
 
 function invalidCursor(c: Context): Response {
@@ -217,7 +216,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
     const workspaceId = getPrincipal(c).workspaceId;
-    const after = parseDocumentCursor(c.req.query('cursor'));
+    const after = parseListCursor(c.req.query('cursor'));
     if (after === 'invalid') return invalidCursor(c);
     // Without a limit the answer has every page, which is what clients older than the cursor expect.
     const limitRaw = c.req.query('limit');
@@ -635,7 +634,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
   app.get('/v1/documents', requireScopeOnPrincipal('rag:read'), async (c) => {
     const collectionId = c.req.query('collection_id');
     const { limit, offset } = parseOffsetPagination(c.req.query('limit'), c.req.query('offset'));
-    const after = parseDocumentCursor(c.req.query('cursor'));
+    const after = parseListCursor(c.req.query('cursor'));
     if (after === 'invalid') return invalidCursor(c);
     const workspaceId = getPrincipal(c).workspaceId;
     const scope = collectionId === undefined ? {} : { collection_id: collectionId };
