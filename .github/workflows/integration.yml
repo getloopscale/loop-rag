@@ -275,7 +275,8 @@ jobs:
       # It still runs when the key check fails: most of the core suite needs no provider.
       - name: Run every integration suite (real Postgres + real provider)
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
-        run: pnpm -r test:integration
+        # Without `--no-bail`, a failure in core hides the result of the API.
+        run: pnpm -r --no-bail test:integration
 
   # The journey of the pull request tier (pr.yml, `isolation`), with the real model provider. The
   # network has a way out here, because the provider is outside.

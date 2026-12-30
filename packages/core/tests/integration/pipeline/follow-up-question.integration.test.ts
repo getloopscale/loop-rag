@@ -47,7 +47,8 @@ describe.skipIf(!process.env['OPENAI_API_KEY'])('a follow-up question', () => {
     }, 60_000);
 
     it('is refused when no page covers it, after an answer that was not', async () => {
-      expect(await ask('and when I adopt a dog?')).toMatchObject({ outcome: 'no_evidence', cited: [] });
+      const answer = await ask('and when I adopt a dog?');
+      expect(answer, `${answer.searched_question} -> ${answer.answer}`).toMatchObject({ outcome: 'no_evidence', cited: [] });
     }, 60_000);
 
     it('leaves a new subject alone', async () => {
