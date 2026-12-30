@@ -54,3 +54,7 @@ export const MODEL_TO_MAX_INPUT_TOKENS = {
   'text-embedding-3-small': 8191,
   'text-embedding-3-large': 8191,
 } as const satisfies Record<OpenAIEmbeddingModel, number>;
+
+/** What one request to `/v1/embeddings` may carry, for every model. Above either limit the answer is 400. */
+export const MAX_INPUTS_PER_REQUEST = 2048;
+export const MAX_TOKENS_PER_REQUEST = 300_000;

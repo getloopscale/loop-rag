@@ -3,7 +3,8 @@
 #
 #   OPENAI_API_KEY=... benchmark/run.sh <system> <questions> <dollars> <output folder> [rounds] [per kind]
 #
-# <questions> is tuning, held_out, proof, enterprise, or a set of external.py: wixqa, vidore and their -pilot.
+# <questions> is tuning, held_out, proof, enterprise, or a set of external.py: wixqa, vidore and their -pilot,
+# or practice, practice-pilot, practice-check and practice-search (practice.py), to improve LoopRag with: their report has the stages of stages.py.
 # Needs Docker and uv. The system reaches the models only through the proxy, which holds the key
 # and stops at the given number of dollars. JUDGE=yes judges the answers with RAGAS, NOISE_QUESTIONS
 # is how many of them get the noise sensitivity, and AGREEMENT=yes compares the judge with labels.
@@ -50,10 +51,15 @@ elif [[ "$half" = wixqa* || "$half" = vidore* ]]; then
   cp "$output/set/questions.json" "$output/questions.json"
   # These questions do not say that they are about the documents.
   export ONYX_DOCUMENTS_ONLY=yes
+elif [[ "$half" = practice* ]]; then
+  uv run --no-sync python -m looprag_benchmark.practice build "$half" "$output/set" | tee "$output/set.json"
+  cp "$output/set/questions.json" "$output/questions.json"
+  if [ "$system" = looprag ]; then export STAGES=yes; fi
+  if [ "$half" = practice-search ]; then set -- 0; JUDGE=no; fi
 else
   uv run --no-sync python -m looprag_benchmark.build "$half" "$output/set"
 fi
-OPENAI_API_KEY=$key uv run --no-sync python -m looprag_benchmark.proxy "$output/spent.json" "$dollars" 2>"$output/proxy.log" &
+OPENAI_API_KEY=$key uv run --no-sync python -m looprag_benchmark.proxy "$output/spent.json" "$dollars" "$output/choices.jsonl" 2>"$output/proxy.log" &
 proxy=$!
 export JUDGE_URL=http://127.0.0.1:8090/judge/v1
 if [[ "$system" = *-check ]]; then
@@ -118,6 +124,9 @@ fi
   if [[ "$half" = wixqa* || "$half" = vidore* ]]; then
     cat "$output/set.json"
     if [ "${JUDGE:-}" = yes ]; then uv run --no-sync python -m looprag_benchmark.external report "$output/set" "$output"; fi
+  elif [[ "$half" = practice* ]]; then
+    cat "$output/set.json"
+    uv run --no-sync python -m looprag_benchmark.stages "$output/set" "$output"
   else
     uv run --no-sync python -m looprag_benchmark.score "$output/set" "$output/answers.jsonl"
   fi
