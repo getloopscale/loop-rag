@@ -38,7 +38,8 @@ export async function startPpocr(folder: string): Promise<OcrEngine> {
   return {
     async read(picture): Promise<OcrReading> {
       const read = reply();
-      thread.postMessage(new Uint8Array(picture));
+      const copy = new Uint8Array(picture);
+      thread.postMessage(copy, [copy.buffer]);
       const lines = await read;
       return { text: textOfLines(lines), confidence: confidenceOf(lines) };
     },

@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { OcrEngine } from '../../../src/domain/loaders/ocr-engines.js';
+import { encodeBmp } from '../../../src/domain/loaders/pdf-images.js';
 import { startPpocr } from '../../../src/domain/loaders/ppocr-reader.js';
 
 const fixture = (name: string): Buffer => readFileSync(fileURLToPath(new URL(`fixtures/${name}`, import.meta.url)));
@@ -32,6 +33,11 @@ describe.skipIf(folder === undefined)('with the models', () => {
     const reading = await engine.read(await sharp(PAGE).rotate(degrees).png().toBuffer());
     expect(reading.text).toBe(TEXT);
     expect(reading.confidence).toBeGreaterThan(0.9);
+  });
+
+  it('reads a page in the format that the PDF loader gives', { timeout: 120_000 }, async () => {
+    const { data, info } = await sharp(PAGE).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    expect((await engine.read(encodeBmp(data, info.width, info.height, info.channels as 3))).text).toBe(TEXT);
   });
 
   it('reads a dark photo of a crooked page on its side', { timeout: 120_000 }, async () => {

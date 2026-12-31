@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { encodeBmp } from './pdf-images.js';
 import { textOfLines } from './picture-text.js';
-import { decode, linesOnMap, partsOf, type Picture, type PictureLine, turnedLine } from './ppocr-engine.js';
+import { decode, linesOnMap, partsOf, type Picture, type PictureLine, readBitmap, turnPicture } from './ppocr-engine.js';
 
 /** A map of text where the rectangles are text and the rest is not. */
 function mapWith(columns: number, rows: number, ...areas: [x: number, y: number, width: number, height: number][]): Float32Array {
@@ -11,6 +12,22 @@ function mapWith(columns: number, rows: number, ...areas: [x: number, y: number,
   }
   return map;
 }
+
+describe('readBitmap', () => {
+  const pixels = Uint8ClampedArray.from({ length: 3 * 3 * 2 }, (_, k) => 10 * k);
+
+  it('gives the pixels that were encoded, in the order of the page', () => {
+    expect(readBitmap(encodeBmp(pixels, 3, 2, 3))).toEqual({ data: new Uint8Array(pixels), width: 3, height: 2 });
+  });
+
+  it('leaves another format to somebody else, and refuses a bitmap that is cut or that says it is huge', () => {
+    expect(readBitmap(new Uint8Array(100))).toBeUndefined();
+    const bitmap = encodeBmp(pixels, 3, 2, 3);
+    expect(() => readBitmap(bitmap.subarray(0, bitmap.length - 4))).toThrow('unsupported bitmap');
+    bitmap.writeInt32LE(2_000_000, 18);
+    expect(() => readBitmap(bitmap)).toThrow('unsupported bitmap');
+  });
+});
 
 describe('partsOf', () => {
   /** A page of `width` by `height` with a stripe of ink in each 40 rows, which leaves 10 rows blank. */
@@ -39,15 +56,19 @@ describe('partsOf', () => {
   });
 });
 
-describe('turnedLine', () => {
+describe('turnPicture', () => {
+  // A row of three pixels: 1, 2 and 3.
+  const row: Picture = { data: Uint8Array.from([1, 1, 1, 2, 2, 2, 3, 3, 3]), width: 3, height: 1 };
+
   it.each([
-    [0, 20, 30],
-    [1, 30, 80],
-    [2, 80, 170],
-    [3, 170, 20],
-  ])('gives the place of a line after %i quarters of a turn', (turns, x, y) => {
-    const line = { x: 20, y: 30, width: 50, height: 10, angle: (turns * Math.PI) / 2 };
-    expect(turnedLine(line, turns, { width: 100, height: 200 })).toEqual({ ...line, x, y, angle: 0 });
+    [0, [1, 2, 3], 3],
+    [1, [3, 2, 1], 1],
+    [2, [3, 2, 1], 3],
+    [3, [1, 2, 3], 1],
+  ])('turns the pixels %i quarters to the left', (turns, order, width) => {
+    const turned = turnPicture(row, turns);
+    expect([...turned.data].filter((_, k) => k % 3 === 0)).toEqual(order);
+    expect([turned.width, turned.height]).toEqual([width, 3 / width]);
   });
 });
 
@@ -91,6 +112,31 @@ describe('textOfLines', () => {
     const right = ['Each one of them has a team', 'of twelve people, who had a', 'training of three weeks in', 'the site of the head office.'];
     const text = textOfLines([left, right].flatMap((column, side) => column.map((words, n) => line(words, 120 + 260 * side, 100 + 30 * n))));
     expect(text.split('\n').filter((row) => row !== '')).toEqual([...left, ...right]);
+  });
+
+  it('reads a news page: a title over two of three columns, with little space between them', () => {
+    const story = (name: string): string[] => Array.from({ length: 6 }, (_, n) => `the ${name} column says this in ${String(n)}`);
+    const column = (name: string, side: number, from: number): PictureLine[] =>
+      story(name).map((words, n) => line(words, 100 + 205 * side, from + 24 * n + 7 * side));
+    const title = { ...line('The mayor opens the new bridge', 202, 60), width: 400, height: 40 };
+    const text = textOfLines([...column('third', 2, 50), title, ...column('second', 1, 110), ...column('first', 0, 110)]);
+    expect(text.split('\n')).toEqual([title.text, ...story('first'), ...story('second'), ...story('third')]);
+  });
+
+  it('keeps the label and the figures of a table row on one line, also beside a column of text', () => {
+    const cells = [['Chairs', '12', '1,200.00'], ['Tables', '3', '900.00'], ['Lamps', '40', '800.00']];
+    const table = cells.flatMap((row, n) => row.map((cell, k) => ({ ...line(cell, 100 + 120 * k, 100 + 30 * n), width: 60 })));
+    expect(textOfLines(table).split('\n')).toEqual(cells.map((row) => row.join('   ')));
+    const story = ['The shop sold more than it did', 'in the year before, because of', 'the new site in the north.'];
+    const both = textOfLines([...table, ...story.map((words, n) => line(words, 560, 100 + 30 * n))]);
+    expect(both.split('\n')).toEqual([...cells.map((row) => row.join('   ')), ...story]);
+  });
+
+  it('orders the most lines that a page can have in little time', () => {
+    const many = Array.from({ length: 1000 }, (_, n) => line(`some words of the line ${String(n)}`, (n * 7919) % 3000, (n * 104729) % 4000));
+    const start = performance.now();
+    expect(textOfLines(many).split('\n').length).toBeGreaterThan(1);
+    expect(performance.now() - start).toBeLessThan(3000);
   });
 
   it('keeps the order of the lines of a photo that is tilted', () => {
