@@ -226,6 +226,20 @@ export function versionMismatch(c: Context, id: string, currentVersion: number):
   );
 }
 
+/** The edit does not say which version it started from, so it could replace the text of somebody else. */
+export function versionRequired(c: Context, id: string, currentVersion: number): Response {
+  c.header('ETag', versionEtag(currentVersion));
+  return c.json(
+    {
+      error: 'if_match_required',
+      id,
+      current_version: currentVersion,
+      detail: 'send If-Match with the ETag of the page that was read, or * to replace whatever is there',
+    },
+    428,
+  );
+}
+
 /**
  * Issue #71: the re-ingest optimistic-concurrency loser. Returned when the store
  * CAS reports `conflict` — a concurrent re-ingest already mutated the document's

@@ -61,7 +61,7 @@ describeIntegration('a page that is indexed again', () => {
     return created.body.id as string;
   };
   const save = async (id: string, content: string): Promise<void> => {
-    expect((await call('PUT', `/v1/wiki/pages/${id}`, { content })).status).toBe(202);
+    expect((await call('PUT', `/v1/wiki/pages/${id}`, { content }, { 'if-match': '*' })).status).toBe(202);
   };
   const finds = async (word: string): Promise<boolean> => {
     const res = await call('POST', '/v1/retrievals', { query: word, collection_id: COL, strategy: 'keyword', top_k: 5 });

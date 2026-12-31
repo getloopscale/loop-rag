@@ -144,7 +144,7 @@ describeIntegration('a document with no live job', () => {
     const id = page.body.id as string;
     await work();
     vi.spyOn(boss, 'send').mockRejectedValueOnce(new Error('queue away'));
-    expect((await call('PUT', `/v1/wiki/pages/${id}`, { content: 'second text' })).status).toBe(500);
+    expect((await call('PUT', `/v1/wiki/pages/${id}`, { content: 'second text' }, { 'if-match': '*' })).status).toBe(500);
     await letTimePass(id);
     expect((await recoverStuckDocuments(pool, boss)).requeued).toEqual([id]);
     await work();

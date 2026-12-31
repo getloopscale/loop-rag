@@ -17,22 +17,30 @@ import {
   tryCancelActiveJob,
   versionEtag,
   versionMismatch,
+  versionRequired,
 } from './helpers.js';
 
 export interface EditablePage {
   readonly page: Document;
-  /** The version the caller read. Undefined when it did not say: then the last write wins. */
+  /** The version the caller read. Undefined when it takes any: then the last write wins. */
   readonly expectedVersion: number | undefined;
 }
 
 /** The page of the path when the request may change it, or the answer that refuses the change. */
-export async function findEditablePage(c: Context, deps: DocumentsRoutesDeps, id: string): Promise<EditablePage | Response> {
+export async function findEditablePage(
+  c: Context,
+  deps: DocumentsRoutesDeps,
+  id: string,
+  { requireVersion = false }: { readonly requireVersion?: boolean } = {},
+): Promise<EditablePage | Response> {
   if (deps.queue === undefined) return queueUnavailable(c);
   const page = await deps.repository.get(getPrincipal(c).workspaceId, id);
   if (page === undefined || page.source_type !== 'wiki') return c.json({ error: 'wiki_page_not_found' }, 404);
   if (page.status === 'deleting') return documentDeleting(c, id);
 
-  const expectedVersion = parseIfMatch(c.req.header('if-match'));
+  const header = c.req.header('if-match');
+  if (header === undefined && requireVersion) return versionRequired(c, id, page.version);
+  const expectedVersion = parseIfMatch(header);
   if (expectedVersion === 'invalid') {
     return c.json(
       { error: 'invalid_if_match', detail: 'If-Match must be the ETag of the page, for example "3", or *' },

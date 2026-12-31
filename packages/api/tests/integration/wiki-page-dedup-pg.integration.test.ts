@@ -29,7 +29,7 @@ describeIntegration('wiki pages with the same content', () => {
   it('creates one page per request', async () => {
     const monday = await createPage('Monday');
     const tuesday = await createPage('Tuesday');
-    await call('PUT', `/v1/wiki/pages/${monday.body.id}`, { content: 'what was decided' });
+    await call('PUT', `/v1/wiki/pages/${monday.body.id}`, { content: 'what was decided' }, { 'if-match': '*' });
     const wednesday = await createPage('Wednesday');
 
     expect([monday.status, tuesday.status, wednesday.status]).toEqual([202, 202, 202]);

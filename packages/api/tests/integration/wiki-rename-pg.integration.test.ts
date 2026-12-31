@@ -49,7 +49,7 @@ describeIntegration('a renamed wiki page', () => {
     const a = await create('A.md', 'Read [[B|the rules]] first.');
     const b = await create('B.md', 'Rules.');
     const other = await create('D.md', 'Nothing.');
-    await call('PUT', `/v1/wiki/pages/${b}`, { name: 'C.md', content: 'Rules.' });
+    await call('PUT', `/v1/wiki/pages/${b}`, { name: 'C.md', content: 'Rules.' }, { 'if-match': '*' });
     jobs.push(...jobs.filter(({ name }) => name === 'wiki_relink')); // It can run twice.
     expect(await work()).toBe(1);
 
@@ -76,7 +76,7 @@ describeIntegration('a renamed wiki page', () => {
 
   it('sends no job when the name stays, and none is left when the save is refused', async () => {
     const b = await create('B.md', 'Rules.');
-    await call('PUT', `/v1/wiki/pages/${b}`, { content: 'More rules.' });
+    await call('PUT', `/v1/wiki/pages/${b}`, { content: 'More rules.' }, { 'if-match': '*' });
     expect((await call('PUT', `/v1/wiki/pages/${b}`, { name: 'C.md', content: 'x' }, { 'if-match': '"1"' })).status).toBe(412);
     expect(jobs.filter(({ name }) => name === 'wiki_relink')).toEqual([]);
   });
@@ -92,7 +92,7 @@ describeIntegration('a renamed wiki page', () => {
       ...repository,
       get: async (workspaceId: string, id: string) => {
         const page = await repository.get(workspaceId, id);
-        if (!edited) await call('PUT', `/v1/wiki/pages/${a}`, { content: 'Edited. [[B]]' });
+        if (!edited) await call('PUT', `/v1/wiki/pages/${a}`, { content: 'Edited. [[B]]' }, { 'if-match': '*' });
         edited = true;
         return page;
       },

@@ -311,7 +311,7 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
   // doc metadata, and re-embeds via the same concurrency-safe re-ingest path.
   // Rename/move is a content update (the OKF `path` lives in the frontmatter).
   app.put('/v1/wiki/pages/:id', requireScopeOnPrincipal('rag:write'), async (c) => {
-    const editable = await findEditablePage(c, deps, c.req.param('id'));
+    const editable = await findEditablePage(c, deps, c.req.param('id'), { requireVersion: true });
     if (editable instanceof Response) return editable;
 
     const body = await readJsonBody<{ name?: string; content?: string }>(c);
