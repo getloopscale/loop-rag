@@ -59,18 +59,27 @@ def sentences_in_order(blocks: list[str], found: list[str]) -> float | None:
 
 
 def joined(pairs: list[list[str]], text: str) -> int:
-    """Lines with three words that only one column has, and three that only the other one has."""
+    """Lines with three words that only one column has, and three that only the other one has.
+
+    A line whose words are nearly all in one column is of that column, also when two others share its common words.
+    """
     columns = [(set(words(left)), set(words(right))) for left, right in pairs]
-    lines = [set(words(line)) for line in text.splitlines()]
-    return sum(any(len(line & (left - right)) >= 3 and len(line & (right - left)) >= 3 for left, right in columns)
-               for line in lines)
+    every = [column for pair in columns for column in pair]
+
+    def is_joined(line: set[str]) -> bool:
+        if any(len(line & column) >= 0.8 * len(line) for column in every):
+            return False
+        return any(len(line & (left - right)) >= 3 and len(line & (right - left)) >= 3 for left, right in columns)
+
+    return sum(is_joined(set(words(line))) for line in text.splitlines())
 
 
 def rows_kept(rows: list[str], text: str) -> float:
-    """How much of a row of a table is on one line of the reading. The mean of the rows."""
+    """How well one line of the reading has a row of a table and nothing more: the F1 of its words."""
     lines = [Counter(words(line)) for line in text.splitlines()] or [Counter()]
     wanted = [Counter(words(row)) for row in rows]
-    return statistics.fmean(max((row & line).total() for line in lines) / max(1, row.total()) for row in wanted)
+    return statistics.fmean(max(2 * (row & line).total() / max(1, row.total() + line.total()) for line in lines)
+                            for row in wanted)
 
 
 def compare(page: dict, text: str) -> dict:
@@ -154,7 +163,8 @@ def by_page(pages: list[dict], readings: dict[str, list[dict]]) -> list[dict]:
     return [{"engine": engine, "id": row["id"], "language": known[row["id"]]["language"],
              "kind": known[row["id"]]["kind"], **compare(known[row["id"]], row["text"]),
              "read": len(words(row["text"])), "letters": sum(map(str.isalnum, row["text"])),
-             "lines": row.get("lines"), "turns": row.get("turns"), "confidence": row.get("confidence"), "seconds": row["seconds"], "megabytes": row["megabytes"]}
+             "lines": row.get("lines"), "turns": row.get("turns"), "confidence": row.get("confidence"),
+             "seconds": row["seconds"], "megabytes": row["megabytes"]}
             for engine, rows in readings.items() for row in rows]
 
 
