@@ -75,6 +75,7 @@ import { createServiceMetrics, metricsPortFrom, serveMetrics } from './server/me
 import { startMaintenance } from './server/queue/maintenance.js';
 import { relinkPages, type WikiRelinkJob } from './server/queue/wiki-relink.js';
 import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
+import { endProcess } from './server/shared/end-process.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
@@ -829,13 +830,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     warn: (msg, ...args) => console.warn(msg, ...args),
     error: (msg, ...args) => console.error(msg, ...args),
   };
-  // ADR 0008 D3, by name: "`process.exitCode` and never `process.exit(1)`: when stdout is
-  // a pipe (Docker, Kubernetes, CI), Node writes are asynchronous and
-  // `process.exit()` discards the buffered output". The server had already been fixed; the worker
-  // was left behind and its refusal message was discarded exactly where it matters most.
-  const exit = deps.exit ?? ((code: number): void => {
-    process.exitCode = code;
-  });
+  const exit = deps.exit ?? endProcess;
 
   // SHAPE GATE (#134, ADR 0008 D2): BEFORE loading any module.
   //
@@ -1293,9 +1288,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
 if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
   void bootWorker({ env: process.env }).catch((err) => {
     console.error('[worker] fatal boot error:', err);
-      // ADR 0008 D3: exitCode, not exit(). This is the FATAL error path, precisely
-      // where the message above is most valuable and where exit() would discard it in a pipe.
-      process.exitCode = 1;
+    endProcess(1);
   });
 }
 /* eslint-enable no-console */
