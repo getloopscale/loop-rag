@@ -10,6 +10,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parentPort, workerData } from 'node:worker_threads';
 
 import { env, InferenceSession, Tensor } from 'onnxruntime-web';
 import sharp from 'sharp';
@@ -63,8 +64,9 @@ const MIN_LINE_WIDTH = 320;
 const LINES_AT_ONCE = 6;
 /** A line much taller than wide is a line on its side. */
 const ON_ITS_SIDE = 1.5;
-/** Lines read both ways to know whether the page is upside down, and how much surer the other way has to be. */
+/** Lines read to know whether the page is upside down. Below `SURE` they are read the other way too, which has to be surer by `SURER`. */
 const LINES_TO_ORIENT = 6;
+const SURE = 0.9;
 const SURER = 0.05;
 
 async function open(file: Uint8Array): Promise<Picture> {
@@ -311,26 +313,55 @@ export async function createEngine(folder: string, sizes: { finds: ModelSize; re
     return read;
   };
 
-  /** Turns the page until its lines are read from left to right. Most pages are, and nothing changes. */
-  const upright = async (picture: Picture, lines: Rectangle[]): Promise<[Picture, Rectangle[]]> => {
+  const surenessOf = (read: readonly Read[]): number => read.reduce((sum, line) => sum + line.confidence, 0) / Math.max(1, read.length);
+
+  /**
+   * Turns the page until its lines are read from left to right. Most pages are, and nothing changes.
+   * The lines that it read to know that come in `known`, because reading is most of the time of a page.
+   */
+  const upright = async (picture: Picture, lines: Rectangle[]): Promise<{ page: Picture; lines: Rectangle[]; known: Map<Rectangle, Read> }> => {
     const lengthOf = (some: readonly Rectangle[]): number => some.reduce((sum, line) => sum + Math.max(line.width, line.height), 0);
     const onSide = lines.filter((line) => line.height >= ON_ITS_SIDE * line.width);
     const straight = lines.filter((line) => line.width >= ON_ITS_SIDE * line.height);
-    const page = lengthOf(onSide) > lengthOf(straight) ? turnLeft(picture, lines) : ([picture, lines] as [Picture, Rectangle[]]);
-    const longest = page[1].filter((line) => line.width > line.height).sort((a, b) => b.width - a.width).slice(0, LINES_TO_ORIENT);
-    const sure = async (turn: number): Promise<number> => {
-      const read = await readLines(page[0], longest.map((line) => ({ ...line, angle: line.angle + turn })));
-      return read.reduce((sum, line) => sum + line.confidence, 0) / Math.max(1, read.length);
-    };
-    return (await sure(Math.PI)) > (await sure(0)) + SURER ? turnLeft(...turnLeft(...page)) : page;
+    const [page, turned] = lengthOf(onSide) > lengthOf(straight) ? turnLeft(picture, lines) : [picture, lines];
+    const longest = turned.filter((line) => line.width > line.height).sort((a, b) => b.width - a.width).slice(0, LINES_TO_ORIENT);
+    const read = await readLines(page, longest);
+    if (surenessOf(read) < SURE) {
+      const other = await readLines(page, longest.map((line) => ({ ...line, angle: line.angle + Math.PI })));
+      if (surenessOf(other) > surenessOf(read) + SURER) {
+        const [half, there] = turnLeft(...turnLeft(page, turned));
+        return { page: half, lines: there, known: new Map() };
+      }
+    }
+    return { page, lines: turned, known: new Map(longest.map((line, k) => [line, read[k]!])) };
   };
 
   return {
     async read(file) {
       const picture = await open(file);
-      const [page, lines] = await upright(picture, await linesOf(picture));
-      const read = await readLines(page, lines);
-      return lines.map((line, k) => ({ ...line, ...read[k]! })).filter((line) => line.text !== '');
+      const { page, lines, known } = await upright(picture, await linesOf(picture));
+      const left = lines.filter((line) => !known.has(line));
+      (await readLines(page, left)).forEach((read, k) => known.set(left[k]!, read));
+      return lines.map((line) => ({ ...line, ...known.get(line)! })).filter((line) => line.text !== '');
     },
   };
+}
+
+/** What the thread sends: once when it is ready, and then once for each picture, in order. */
+export type ThreadReply = { readonly lines: PictureLine[] } | { readonly error: string };
+
+const { ocrModels } = (workerData ?? {}) as { ocrModels?: string };
+if (parentPort !== null && ocrModels !== undefined) {
+  const port = parentPort;
+  const reply = async (lines: Promise<PictureLine[]>): Promise<void> => {
+    port.postMessage(
+      await lines.then(
+        (read): ThreadReply => ({ lines: read }),
+        (error: unknown): ThreadReply => ({ error: String(error) }),
+      ),
+    );
+  };
+  const engine = createEngine(ocrModels, { finds: 'small', reads: 'small' });
+  void reply(engine.then(() => []));
+  port.on('message', (file: Uint8Array) => void reply(engine.then((ready) => ready.read(file))));
 }
