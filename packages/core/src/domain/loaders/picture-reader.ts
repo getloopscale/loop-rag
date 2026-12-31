@@ -10,23 +10,30 @@ import { startTesseract } from './tesseract-engine.js';
 const IDLE_MS = 5 * 60_000;
 /** On 395 pages of #538 this leaves out 17, and in 14 of them most of the words were not on the page. */
 const LEAST_SURE = 0.75;
+/** On 100 photos without text it left 1 with an invented passage and not 4, and no page or sign lost its text (#563). */
+const LEAST_CHARACTERS = 3;
+/** Two characters are a word already in Chinese, Japanese and Korean. */
+const ONE_IS_A_SYLLABLE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+const charactersOf = (text: string): number => (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) + (text.match(ONE_IS_A_SYLLABLE)?.length ?? 0) / 2;
 
 interface ChosenEngine {
   readonly name: string;
   readonly start: () => Promise<OcrEngine>;
   /** What an engine is less sure of than this is mostly words that the picture does not have. */
   readonly leastSure: number;
+  /** A picture with fewer letters and digits than this has no text. */
+  readonly leastCharacters: number;
 }
 
 /** PP-OCRv6 when its models are there, as in the published image, and Tesseract without them (#539). */
 function chosenEngine(): ChosenEngine {
   const folder = process.env['LOOPRAG_OCR_MODELS'];
-  if (folder === undefined || folder === '') return { name: 'tesseract', start: startTesseract, leastSure: 0 };
+  if (folder === undefined || folder === '') return { name: 'tesseract', start: startTesseract, leastSure: 0, leastCharacters: 0 };
   for (const model of [`det_${MODELS.finds}`, `rec_${MODELS.reads}`, `rec_${MODELS.doubts.reads}`]) {
     const file = join(folder, modelFile(model));
     if (!existsSync(file)) throw new Error(`invalid LOOPRAG_OCR_MODELS='${folder}': ${file} does not exist.`);
   }
-  return { name: 'pp-ocrv6', start: () => startPpocr(folder), leastSure: LEAST_SURE };
+  return { name: 'pp-ocrv6', start: () => startPpocr(folder), leastSure: LEAST_SURE, leastCharacters: LEAST_CHARACTERS };
 }
 
 function positiveInteger(name: string, fallback: number): number {
@@ -67,13 +74,14 @@ export function pictureReader(sourceUri: string): (picture: Buffer) => Promise<s
   return async (picture) => {
     try {
       const { text, confidence } = await read(picture);
-      const sure = confidence >= by.leastSure;
+      const enough = charactersOf(text) >= by.leastCharacters;
+      const left = confidence < by.leastSure ? ' left out: not sure enough' : enough ? '' : ' left out: too few characters';
       // eslint-disable-next-line no-console -- stderr line; it tells why a page has, or does not have, its text
       console.error(
         `[ocr] engine=${by.name} confidence=${confidence.toFixed(2)} characters=${String(text.trim().length)}` +
-          `${sure ? '' : ' left out: not sure enough'} (${sourceUri})`,
+          `${left} (${sourceUri})`,
       );
-      return sure ? text : '';
+      return left === '' ? text : '';
     } catch (err) {
       // eslint-disable-next-line no-console -- stderr warning; a picture that fails does not stop the document
       console.error(`[ocr] a picture was not read (${sourceUri}):`, err instanceof Error ? err.message : String(err));
