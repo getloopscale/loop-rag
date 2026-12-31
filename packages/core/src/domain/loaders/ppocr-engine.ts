@@ -268,13 +268,28 @@ export interface Engine {
   read(file: Uint8Array): Promise<PictureLine[]>;
 }
 
+export interface EngineModels {
+  readonly finds: ModelSize;
+  readonly reads: ModelSize;
+  /** Another model reads again the lines that the first one was less sure of than `below`. */
+  readonly doubts?: { readonly reads: ModelSize; readonly below: number };
+}
+
+interface Reader {
+  readonly session: InferenceSession;
+  readonly characters: readonly string[];
+}
+
 /** `folder` has the files of the models. */
-export async function createEngine(folder: string, sizes: { finds: ModelSize; reads: ModelSize }): Promise<Engine> {
+export async function createEngine(folder: string, { finds, reads, doubts }: EngineModels): Promise<Engine> {
   env.wasm.numThreads = 1;
-  const readerFile = readFileSync(join(folder, `PP-OCRv6_rec_${sizes.reads}.onnx`));
-  const characters = charactersOf(readerFile);
-  const detector = await InferenceSession.create(readFileSync(join(folder, `PP-OCRv6_det_${sizes.finds}.onnx`)));
-  const reader = await InferenceSession.create(readerFile);
+  const openReader = async (size: ModelSize): Promise<Reader> => {
+    const file = readFileSync(join(folder, `PP-OCRv6_rec_${size}.onnx`));
+    return { session: await InferenceSession.create(file), characters: charactersOf(file) };
+  };
+  const reader = await openReader(reads);
+  const second = doubts === undefined ? undefined : await openReader(doubts.reads);
+  const detector = await InferenceSession.create(readFileSync(join(folder, `PP-OCRv6_det_${finds}.onnx`)));
 
   const linesOf = async (picture: Picture): Promise<Rectangle[]> => {
     const columns = Math.max(1, Math.round(picture.width / STRIDE)) * STRIDE;
@@ -289,7 +304,7 @@ export async function createEngine(folder: string, sizes: { finds: ModelSize; re
     }));
   };
 
-  const readLines = async (picture: Picture, lines: readonly Rectangle[]): Promise<Read[]> => {
+  const readLines = async (picture: Picture, lines: readonly Rectangle[], { session, characters } = reader): Promise<Read[]> => {
     const read: Read[] = [];
     const widthOf = (line: Rectangle): number => Math.max(1, Math.round((LINE_HEIGHT * line.width) / line.height));
     // Lines of about the same width together: each one is as wide as the widest of its group.
@@ -303,7 +318,7 @@ export async function createEngine(folder: string, sizes: { finds: ModelSize; re
         sample(picture, lines[k]!, { data, offset: place * 3 * plane, stride: columns, plane, rows: LINE_HEIGHT, columns: widthOf(lines[k]!) });
       });
       const input = new Tensor('float32', data, [group.length, 3, LINE_HEIGHT, columns]);
-      const output = (await reader.run({ [reader.inputNames[0]!]: input }))[reader.outputNames[0]!]!;
+      const output = (await session.run({ [session.inputNames[0]!]: input }))[session.outputNames[0]!]!;
       const [, steps, classes] = output.dims as [number, number, number];
       group.forEach((k, place) => {
         const scores = (output.data as Float32Array).subarray(place * steps * classes, (place + 1) * steps * classes);
@@ -342,6 +357,12 @@ export async function createEngine(folder: string, sizes: { finds: ModelSize; re
       const { page, lines, known } = await upright(picture, await linesOf(picture));
       const left = lines.filter((line) => !known.has(line));
       (await readLines(page, left)).forEach((read, k) => known.set(left[k]!, read));
+      if (second !== undefined) {
+        const doubtful = lines.filter((line) => known.get(line)!.confidence < doubts!.below);
+        (await readLines(page, doubtful, second)).forEach((read, k) => {
+          if (read.confidence > known.get(doubtful[k]!)!.confidence) known.set(doubtful[k]!, read);
+        });
+      }
       return lines.map((line) => ({ ...line, ...known.get(line)! })).filter((line) => line.text !== '');
     },
   };
