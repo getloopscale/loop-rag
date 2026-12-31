@@ -5,6 +5,7 @@ import type { LlmProvider, Message } from '../llm-providers/types.js';
 
 import { answerStreamImpl } from './answer-stream.js';
 import { answerImpl } from './answer.js';
+import { JOINED_TOP_K } from './_internal/corrective-retrieve.js';
 import { CLOSEST_CHARACTERS, DISAGREEING_CHOICE_RULE, FIRST_TOP_K, MAX_CHOSEN, MAX_CHOSEN_PER_DOCUMENT, PARTS_RULE } from './_internal/evidence.js';
 import { DISAGREEING_RULE, REFUSAL_ANSWER } from './_internal/prompt.js';
 import type { AnswerDelta, AnswerOptions, PipelineDeps } from './types.js';
@@ -84,6 +85,22 @@ describe('the evidence of an answer', () => {
 
   describe('with a change that is being measured', () => {
     const [first, second, third] = [1, 2, 6].map((index) => ({ ...passage(`lark00${index}`, `Part ${index}.`), document_id: 'doc_lark', index }));
+
+    it('joins the search by meaning with the one by words, and offers no more than its limit', async () => {
+      const { deps, asked } = setUp('USE: wren001', 'Wren has 65. [wren001]');
+      const searches: (string | undefined)[] = [];
+      deps.retriever.retrieve = ({ strategy }) => {
+        searches.push(strategy);
+        const others = Array.from({ length: JOINED_TOP_K }, (_, n) => passage(`m${String(n).padStart(6, '0')}`, 'Other.'));
+        return Promise.resolve(strategy === 'keyword' ? [WREN] : others);
+      };
+
+      const answer = await answerImpl({ ...deps, trials: new Set(['joined']) }, QUESTION);
+
+      expect(searches).toEqual(['vector', 'keyword']);
+      expect(asked[0]![1]!.content.match(/^\[/gmu)).toHaveLength(JOINED_TOP_K);
+      expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([WREN.id]);
+    });
 
     it('shows the source, the author and the date of a passage, with the rule for two that disagree', async () => {
       const dated = {

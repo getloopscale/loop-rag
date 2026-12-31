@@ -11,6 +11,7 @@
  */
 import type { ScoredChunk } from 'looprag-contract/chunk';
 
+import { rrfCombine } from '../../retrievers/_internal/rrf-combine.js';
 import { queryImpl } from '../query.js';
 import type { AnswerOptions, PipelineDeps } from '../types.js';
 
@@ -24,6 +25,17 @@ function mustPropagate(e: unknown): boolean {
   );
 }
 
+/** The most passages of the first search. The model that chooses reads all of them, and that is most of the price. */
+export const JOINED_TOP_K = 100;
+
+/** By meaning and by words, where one rare word is enough: `hybrid` asks for every word. For the trial `joined`. */
+async function searchBothWays(deps: PipelineDeps, question: string, opts: AnswerOptions): Promise<ScoredChunk[]> {
+  const sides = await Promise.all(
+    (['vector', 'keyword'] as const).map((strategy) => queryImpl(deps, question, { ...opts, strategy, top_k: JOINED_TOP_K })),
+  );
+  return rrfCombine(sides[0]!, sides[1]!).slice(0, JOINED_TOP_K);
+}
+
 /**
  * Retrieve chunks for `question`, applying the CRAG corrective loop when
  * `opts.corrective` is set and both a grader and a rewriter are injected.
@@ -33,7 +45,7 @@ export async function correctiveRetrieve(
   question: string,
   opts: AnswerOptions = {},
 ): Promise<ScoredChunk[]> {
-  const chunks = await queryImpl(deps, question, opts);
+  const chunks = deps.trials?.has('joined') === true ? await searchBothWays(deps, question, opts) : await queryImpl(deps, question, opts);
 
   // EC-2: skip the whole block (including the grade LLM call) when corrective is
   // off OR either port is missing — grading is wasted if we cannot act on it.
