@@ -235,6 +235,19 @@ describeIntegration('the runs of a connection', () => {
     expect(await sync()).toMatchObject({ ingested: 17, failed: 0 });
   });
 
+  it.each([
+    ['the connection broke', new Error('Connection terminated due to connection timeout')],
+    ['the server stops', Object.assign(new Error('terminating connection due to administrator command'), { code: '57P01' })],
+  ])('does not say that the source failed when it was the database: %s', async (_, cause) => {
+    const { connector } = fakeSource(articles(2));
+    const { pool, id, connectionsRepo, sync } = await connect(connector);
+    const lost = Object.assign(new Error('Failed query', { cause }), { query: 'select 1' });
+    const items = { ...createPostgresConnectionItems(pool, WORKSPACE), isUnchanged: () => Promise.reject(lost) };
+    await expect(sync(false, { items })).rejects.toThrow('Failed query');
+    expect(await connectionsRepo.get(WORKSPACE, id)).toMatchObject({ status: 'error', failure: { code: 'internal_error' } });
+    expect(await sync()).toMatchObject({ ingested: 2, failed: 0 });
+  });
+
   it('gives the connection to one run at a time, and to another when the first one died', async () => {
     const { connector } = fakeSource(articles(1));
     const { pool, id, connectionsRepo } = await connect(connector);
