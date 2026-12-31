@@ -39,6 +39,7 @@ import { createOriginals, type Originals } from './server/originals/originals.js
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { ensureQueues, resolveQueue } from './server/queue/queue.js';
 import { DatabaseRoleRefusal, assertRequestRoleContained } from './server/shared/db-role-guard.js';
+import { endProcess } from './server/shared/end-process.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { createJsonLogger } from './server/shared/logger.js';
 import { redactUri } from './server/shared/redact-uri.js';
@@ -305,12 +306,7 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
       const stack = error instanceof Error ? (error.stack ?? '') : '';
       logger.error({ err: redactUri(detail), stack: redactUri(stack) }, 'boot failed');
     }
-    // EC-1: NEVER terminate the process eagerly here — on a pipe (Docker/k8s/CI) that
-    // discards the buffered
-    // stdout write above, dropping the refusal in exactly the context that made this
-    // defect high-risk. Assigning exitCode lets the event loop drain and exit 1 anyway;
-    // nothing is left running, because the guard fires before any listener/pool/queue.
-    process.exitCode = 1;
+    endProcess(1);
   });
 }
 /* eslint-enable no-console */

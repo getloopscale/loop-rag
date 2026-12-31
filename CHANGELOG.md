@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A server, a worker or an MCP process that cannot start now ends with the exit code 1. It logged the error and stayed up without working, so nobody started it again, and with a worker in that state new documents stayed `pending`. A worker of `0.0.0-rc.111` got there when it started before the migrations of that version. The order of the update is the migrations, then the worker, then the server. (#565)
+
 ## [0.0.0-rc.111] - 2026-12-31
 
 ### Changed
