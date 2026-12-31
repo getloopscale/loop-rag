@@ -7,13 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.111] - 2026-12-31
+
 ### Changed
 
 - A file that needs OCR is accepted at once and read by the worker: a picture, a PDF with scanned pages, and every PDF or Office file in `hi_res`. The upload answered only after the last page, which could take minutes and end in a timeout. Now it answers `202`, and the document becomes `ready` when its text is there. A file in which no text is found was refused with `422`. It now becomes a document with the status `failed` and the reason in `failure`. (#540)
 - Update the worker before the server, because a worker from before this version does not read the files that wait. (#540)
 - A file that needs OCR and has no `external_id` is known by its bytes and no longer by its text. Sending one that is already indexed creates a second document, once. (#540)
 - The search by words also finds a passage by the name of its document and by the sections above it, so a search for `ABC-123` finds the ticket with that name. A rare word of the question weighs more than a common one, counted only in the passages that the search may read. The scores of a `keyword` search are other numbers, still from 0 to 1. A long question over many passages is also answered about four times faster. The migration writes every passage again, and uploads wait until it ends: 31 seconds for 64,000 passages in our measurement. (#545)
-
 - The image reads pictures and scanned pages with PP-OCRv6, whose models come inside it, and no longer with Tesseract. It reads photos of paper, pages on their side or upside down, and columns one after the other. A page that it is not sure of gives no text, because most of it would be words that the page does not have. Set `LOOPRAG_OCR_MODELS` to an empty value to keep Tesseract. Ingest a scanned document again to get the new text. (#539, #530)
 
 ### Added
