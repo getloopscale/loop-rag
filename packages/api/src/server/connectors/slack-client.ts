@@ -38,7 +38,9 @@ export interface SlackMessage {
   readonly ts: string;
   readonly threadTs?: string;
   readonly text: string;
+  /** The id of a person. An app has `username` instead. */
   readonly user?: string;
+  readonly username?: string;
   readonly replyCount?: number;
   readonly subtype?: string;
 }
@@ -77,13 +79,19 @@ export interface SlackClient {
   getHistory(channel: string, opts: { oldest?: string; cursor?: string }): Promise<{ messages: SlackMessage[]; nextCursor: string }>;
   /** One page of a thread's replies (parent first, then replies). */
   getReplies(channel: string, threadTs: string, cursor?: string): Promise<{ messages: SlackMessage[]; nextCursor: string }>;
+  /** The address of the workspace, such as `https://acme.slack.com/`. */
+  workspaceUrl(): Promise<string | undefined>;
+  /** The name that people see. It needs the scope `users:read`. */
+  userName(user: string): Promise<string | undefined>;
 }
 
 interface SlackEnvelope {
   readonly ok?: boolean;
   readonly error?: string;
   readonly channels?: { id?: string; name?: string; is_member?: boolean }[];
-  readonly messages?: { ts?: string; thread_ts?: string; text?: string; user?: string; reply_count?: number; subtype?: string }[];
+  readonly messages?: { ts?: string; thread_ts?: string; text?: string; user?: string; reply_count?: number; subtype?: string; username?: string; bot_profile?: { name?: string } }[];
+  readonly url?: string;
+  readonly user?: { real_name?: string; name?: string; profile?: { display_name?: string } };
   readonly response_metadata?: { next_cursor?: string };
 }
 
@@ -142,6 +150,15 @@ export function createSlackClient(botToken: string, fetchImpl?: SlackFetch): Sla
   }
 
   return {
+    async workspaceUrl(): Promise<string | undefined> {
+      return (await call('auth.test', {})).url;
+    },
+
+    async userName(user: string): Promise<string | undefined> {
+      const { user: found } = await call('users.info', { user });
+      return found?.profile?.display_name || found?.real_name || found?.name;
+    },
+
     async listChannels(cursor?: string): Promise<{ channels: SlackChannel[]; nextCursor: string }> {
       const body = await call('conversations.list', {
         types: 'public_channel,private_channel',
@@ -185,6 +202,7 @@ function mapMessages(raw: SlackEnvelope['messages']): SlackMessage[] {
       text: m.text ?? '',
       ...(typeof m.thread_ts === 'string' ? { threadTs: m.thread_ts } : {}),
       ...(typeof m.user === 'string' ? { user: m.user } : {}),
+      ...(m.username === undefined && m.bot_profile?.name === undefined ? {} : { username: m.username ?? m.bot_profile?.name ?? '' }),
       ...(typeof m.reply_count === 'number' ? { replyCount: m.reply_count } : {}),
       ...(typeof m.subtype === 'string' ? { subtype: m.subtype } : {}),
     }));

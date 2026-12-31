@@ -10,6 +10,8 @@
  * @see references/nango/packages/providers/providers.yaml:13872 (notion-version, header auth)
  * @see references/llama-index/.../readers/notion/base.py:12,14 (endpoints)
  */
+import type { SourceOrigin } from 'looprag-core/connectors';
+
 const NOTION_VERSION = '2022-06-28';
 const SEARCH_URL = 'https://api.notion.com/v1/search';
 const BLOCK_CHILDREN_URL = 'https://api.notion.com/v1/blocks';
@@ -19,6 +21,7 @@ export interface NotionPage {
   readonly id: string;
   readonly title: string;
   readonly lastEditedTime: string;
+  readonly origin?: SourceOrigin;
   readonly archived: boolean;
 }
 
@@ -135,6 +138,8 @@ export function createNotionClient(accessToken: string, fetchImpl?: NotionFetch)
         const p = r as {
           id: string;
           last_edited_time?: string;
+          created_time?: string;
+          url?: string;
           archived?: boolean;
           properties?: Record<string, unknown>;
         };
@@ -142,6 +147,7 @@ export function createNotionClient(accessToken: string, fetchImpl?: NotionFetch)
           id: p.id,
           title: extractTitle(p),
           lastEditedTime: p.last_edited_time ?? '',
+          origin: { url: p.url, createdAt: p.created_time },
           archived: p.archived ?? false,
         };
       });

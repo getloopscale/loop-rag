@@ -13,6 +13,8 @@
  *
  * @see .claude/knowledge-base/discoveries/blueprints/atlassian-connector-blueprint.md § 4
  */
+import type { SourceOrigin } from 'looprag-core/connectors';
+
 import { type AdfNode } from './adf-to-text.js';
 import { resolveCloudId, type AtlassianSite } from './atlassian-cloudid.js';
 import { atlassianError, type AtlassianFetch } from './atlassian-error.js';
@@ -28,6 +30,7 @@ export interface JiraIssueRef {
   readonly key: string;
   /** RFC3339 `fields.updated` — the incremental watermark. */
   readonly updated: string;
+  readonly origin?: SourceOrigin;
 }
 
 /** A Jira issue's content (summary + ADF description + ADF comment bodies). */
@@ -45,8 +48,16 @@ export interface JiraClient {
   getIssue(key: string): Promise<JiraIssueContent>;
 }
 
+interface IssueHeader {
+  readonly updated?: string;
+  readonly created?: string;
+  readonly status?: { name?: string } | null;
+  readonly creator?: { displayName?: string } | null;
+  readonly project?: { name?: string } | null;
+}
+
 interface SearchEnvelope {
-  readonly issues?: { id?: string; key?: string; fields?: { updated?: string } }[];
+  readonly issues?: { id?: string; key?: string; fields?: IssueHeader }[];
   readonly nextPageToken?: string;
 }
 
@@ -82,13 +93,24 @@ export function createJiraClient(accessToken: string, fetchImpl?: AtlassianFetch
 
   return {
     async searchIssues(opts: { jql: string; nextPageToken?: string }): Promise<{ issues: JiraIssueRef[]; nextPageToken: string }> {
-      const params = new URLSearchParams({ jql: opts.jql, fields: 'updated', maxResults: String(DEFAULT_MAX_RESULTS) });
+      const params = new URLSearchParams({ jql: opts.jql, fields: 'updated,created,status,creator,project', maxResults: String(DEFAULT_MAX_RESULTS) });
       if (opts.nextPageToken !== undefined && opts.nextPageToken !== '') params.set('nextPageToken', opts.nextPageToken);
       const body = (await call(`/search/jql?${params.toString()}`)) as SearchEnvelope;
       if (body.issues === undefined) throw new Error('jira sent a list without issues');
       const issues: JiraIssueRef[] = body.issues
-        .filter((i): i is { id: string; key?: string; fields?: { updated?: string } } => typeof i.id === 'string')
-        .map((i) => ({ id: i.id, key: i.key ?? i.id, updated: i.fields?.updated ?? '' }));
+        .filter((i): i is typeof i & { id: string } => typeof i.id === 'string')
+        .map(({ id, key = id, fields }) => ({
+          id,
+          key,
+          updated: fields?.updated ?? '',
+          origin: {
+            url: site === undefined || site.baseUrl === '' ? undefined : `${site.baseUrl}/browse/${key}`,
+            path: fields?.project?.name,
+            author: fields?.creator?.displayName,
+            createdAt: fields?.created,
+            state: fields?.status?.name,
+          },
+        }));
       return { issues, nextPageToken: body.nextPageToken ?? '' };
     },
 

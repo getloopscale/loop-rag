@@ -79,6 +79,7 @@ function toSourceRef(driveId: string, item: GraphDriveItem): SourceRef | null {
     externalId,
     name: item.name,
     mimeType: mime,
+    origin: { url: item.webUrl, author: item.createdBy?.user?.displayName, createdAt: item.createdDateTime },
     ...(item.lastModifiedDateTime !== undefined ? { modifiedTime: item.lastModifiedDateTime } : {}),
     removed: false,
   };

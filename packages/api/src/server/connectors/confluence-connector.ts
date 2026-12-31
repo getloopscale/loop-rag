@@ -72,6 +72,7 @@ export function createConfluenceConnector(client: ConfluenceClient, deps: Conflu
             externalId: p.id,
             name: p.title,
             mimeType: 'text/html',
+            ...(p.origin === undefined ? {} : { origin: p.origin }),
             ...(p.lastModified !== '' ? { modifiedTime: p.lastModified, version: p.lastModified } : {}),
             removed: false,
           });

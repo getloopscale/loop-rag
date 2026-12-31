@@ -11,15 +11,21 @@ const TOP_LEVEL_OPERATORS = new Set(['$and', '$or', '$not']);
 // Value-position operators ($eq/$ne/$gt/$gte/$lt/$lte/$in/$nin) are
 // enforced via ValueOperatorObjectSchema.strict() below.
 
+/** A date (`2026-12-29`) or a moment with its time zone (`2026-12-29T14:00:00Z`). */
+const DateValueSchema = z.union([z.iso.date(), z.iso.datetime({ offset: true })]);
+
+/** What `$gt`, `$gte`, `$lt` and `$lte` compare: numbers, or dates. */
+const OrderedValueSchema = z.union([z.number(), DateValueSchema]);
+
 /** Operator-keyed value object: `{$eq: ...}`, `{$in: [...]}`, etc. */
 const ValueOperatorObjectSchema = z
   .object({
     $eq: MetadataValueSchema.optional(),
     $ne: MetadataValueSchema.optional(),
-    $gt: z.number().optional(),
-    $gte: z.number().optional(),
-    $lt: z.number().optional(),
-    $lte: z.number().optional(),
+    $gt: OrderedValueSchema.optional(),
+    $gte: OrderedValueSchema.optional(),
+    $lt: OrderedValueSchema.optional(),
+    $lte: OrderedValueSchema.optional(),
     $in: z.union([z.array(z.string()), z.array(z.number())]).optional(),
     $nin: z.union([z.array(z.string()), z.array(z.number())]).optional(),
     // M24 — jsonb array/key membership (e.g. okf_tags contains a tag).

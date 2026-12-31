@@ -672,6 +672,22 @@ export function createPostgresDocumentsRepository(
       );
     },
 
+    async describe(workspaceId, collectionId, externalId, { set, remove }): Promise<void> {
+      // One statement, because a sync asks this for each item that did not change. An answer with a filter
+      // can depend on these fields, so the cached ones go when a field changes.
+      await pool.query(
+        `WITH changed AS (
+           UPDATE documents SET metadata = (metadata - $4::text[]) || $5::jsonb
+            WHERE workspace_id = $1 AND collection_id = $2 AND external_id = $3
+              AND metadata IS DISTINCT FROM (metadata - $4::text[]) || $5::jsonb
+           RETURNING collection_id
+         )
+         UPDATE collections SET cache_epoch = cache_epoch + 1
+          WHERE workspace_id = $1 AND id IN (SELECT collection_id FROM changed)`,
+        [workspaceId, collectionId, externalId, [...remove], JSON.stringify(set)],
+      );
+    },
+
     async updateWithVersionBump(
       workspaceId: string,
       id: string,

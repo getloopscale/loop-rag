@@ -17,6 +17,8 @@ function fakeClient(over: Partial<SlackClient> = {}): SlackClient {
     listChannels: vi.fn(async () => ({ channels: [] as SlackChannel[], nextCursor: '' })),
     getHistory: vi.fn(async () => ({ messages: [] as SlackMessage[], nextCursor: '' })),
     getReplies: vi.fn(async () => ({ messages: [] as SlackMessage[], nextCursor: '' })),
+    workspaceUrl: vi.fn(async () => undefined),
+    userName: vi.fn(async () => undefined),
     ...over,
   };
 }

@@ -13,6 +13,8 @@
  *
  * @see .claude/knowledge-base/discoveries/blueprints/atlassian-connector-blueprint.md § 4
  */
+import type { SourceOrigin } from 'looprag-core/connectors';
+
 import { resolveCloudId, type AtlassianSite } from './atlassian-cloudid.js';
 import { atlassianError, type AtlassianFetch } from './atlassian-error.js';
 
@@ -25,6 +27,7 @@ export interface ConfluencePage {
   readonly title: string;
   /** RFC3339 last-modified (`version.when`) — the incremental watermark. */
   readonly lastModified: string;
+  readonly origin?: SourceOrigin;
 }
 
 /** Narrow port over the Confluence read API (the DIP boundary). */
@@ -40,8 +43,11 @@ interface SearchEnvelope {
     id?: string;
     title?: string;
     version?: { when?: string };
+    space?: { name?: string; key?: string };
+    history?: { createdDate?: string; createdBy?: { displayName?: string } };
+    _links?: { webui?: string };
   }[];
-  readonly _links?: { next?: string };
+  readonly _links?: { next?: string; base?: string };
 }
 
 interface PageEnvelope {
@@ -80,13 +86,23 @@ export function createConfluenceClient(accessToken: string, fetchImpl?: Atlassia
 
   return {
     async searchPages(opts: { cql: string; cursor?: string }): Promise<{ pages: ConfluencePage[]; nextCursor: string }> {
-      const params = new URLSearchParams({ cql: opts.cql, limit: String(DEFAULT_LIMIT), expand: 'version' });
+      const params = new URLSearchParams({ cql: opts.cql, limit: String(DEFAULT_LIMIT), expand: 'version,space,history' });
       if (opts.cursor !== undefined && opts.cursor !== '') params.set('cursor', opts.cursor);
       const body = (await call(`/content/search?${params.toString()}`)) as SearchEnvelope;
       if (body.results === undefined) throw new Error('confluence sent a list without results');
       const pages: ConfluencePage[] = body.results
-        .filter((r): r is { id: string; title?: string; version?: { when?: string } } => typeof r.id === 'string')
-        .map((r) => ({ id: r.id, title: r.title ?? r.id, lastModified: r.version?.when ?? '' }));
+        .filter((r): r is typeof r & { id: string } => typeof r.id === 'string')
+        .map((r) => ({
+          id: r.id,
+          title: r.title ?? r.id,
+          lastModified: r.version?.when ?? '',
+          origin: {
+            url: body._links?.base !== undefined && r._links?.webui !== undefined ? `${body._links.base}${r._links.webui}` : undefined,
+            path: r.space?.name ?? r.space?.key,
+            author: r.history?.createdBy?.displayName,
+            createdAt: r.history?.createdDate,
+          },
+        }));
       return { pages, nextCursor: nextCursorFrom(body._links?.next) };
     },
 

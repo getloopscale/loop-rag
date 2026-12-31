@@ -53,6 +53,7 @@ export function createNotionConnector(client: NotionClient): Connector {
             name: page.title,
             mimeType: 'text/plain',
             modifiedTime: page.lastEditedTime,
+            ...(page.origin === undefined ? {} : { origin: page.origin }),
             version: page.lastEditedTime,
             removed: page.archived,
           });

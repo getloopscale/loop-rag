@@ -344,6 +344,16 @@ export interface DocumentsRepository {
     id: string,
     input: CreateDocumentInput,
   ): Promise<Document | undefined>;
+  /**
+   * Writes fields of the metadata of the document with this `external_id` and leaves the others, without
+   * indexing it again (#544). `remove` goes first. A document that already has them is not written.
+   */
+  describe(
+    workspaceId: string,
+    collectionId: string,
+    externalId: string,
+    change: { readonly set: Readonly<Record<string, string>>; readonly remove: readonly string[] },
+  ): Promise<void>;
 }
 
 /**
@@ -589,6 +599,17 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
             d.external_id === external_id,
         ),
       );
+    },
+    describe(workspaceId, collectionId, externalId, { set, remove }) {
+      const found = findByPredicate(
+        store,
+        (d) => d.workspace_id === workspaceId && d.collection_id === collectionId && d.external_id === externalId,
+      );
+      if (found !== undefined) {
+        const kept = Object.entries(found.metadata).filter(([key]) => !remove.includes(key));
+        store.set(found.id, { ...found, metadata: { ...Object.fromEntries(kept), ...set } });
+      }
+      return Promise.resolve();
     },
     updateWithVersionBump(workspaceId, id, input) {
       const existing = owned(workspaceId, id);

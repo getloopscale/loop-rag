@@ -22,13 +22,15 @@ import type {
   SourceRef,
 } from 'looprag-core/connectors';
 
-import { SlackApiError, type SlackClient } from './slack-client.js';
+import { SlackApiError, type SlackClient, type SlackMessage } from './slack-client.js';
 
 /** Injected sleep + retry bound + skip hook (deterministic in tests). */
 export interface SlackConnectorDeps {
   readonly sleep?: (ms: number) => Promise<void>;
   /** Max attempts per Slack call before a throttle propagates (default 4). */
   readonly maxRetries?: number;
+  /** Whether to ask who wrote each message (default yes). */
+  readonly authors?: boolean;
   /** Called when a channel is skipped mid-sync (e.g. the bot was removed) — auditable. */
   readonly onSkip?: (event: { channel: string; reason: string }) => void;
 }
@@ -48,6 +50,12 @@ function parseCursor(cursor: string | undefined): Record<string, string> {
     return {};
   }
 }
+
+/** The id of a message is the time it was sent, in seconds. */
+const timeOf = (ts: string): string | undefined => {
+  const seconds = Number(ts);
+  return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : undefined;
+};
 
 async function* fromArray<T>(items: readonly T[]): AsyncIterable<T> {
   await Promise.resolve(); // satisfy require-await; keeps the AsyncIterable contract
@@ -89,6 +97,7 @@ interface CachedMessage {
   readonly ts: string;
   readonly isThread: boolean;
   readonly text: string; // rendered standalone text (unused for threads)
+  readonly by: Pick<SlackMessage, 'user' | 'username'>;
 }
 
 export function createSlackConnector(client: SlackClient, deps: SlackConnectorDeps = {}): Connector {
@@ -112,6 +121,33 @@ export function createSlackConnector(client: SlackClient, deps: SlackConnectorDe
     }
   }
 
+  /** What only makes a document better. A token without the scope, or a workspace that does not say, goes without it. */
+  async function optional<T>(fn: () => Promise<T>): Promise<T | undefined> {
+    try {
+      return await withRetry(fn);
+    } catch (err) {
+      if (err instanceof SlackApiError) return undefined;
+      throw err;
+    }
+  }
+
+  const names = new Map<string, Promise<string | undefined>>();
+  let refused = false;
+  const nameOf = async ({ user, username }: Pick<SlackMessage, 'user' | 'username'>): Promise<string | undefined> => {
+    if (username !== undefined || user === undefined || deps.authors === false || refused) return username;
+    let name = names.get(user);
+    if (name === undefined) {
+      name = withRetry(() => client.userName(user)).catch((err: unknown) => {
+        if (!(err instanceof SlackApiError)) throw err;
+        // The same answer for everybody, so nobody else is asked for.
+        if (err.fatal) refused = true;
+        return undefined;
+      });
+      names.set(user, name);
+    }
+    return name;
+  };
+
   return {
     providerId: 'slack',
 
@@ -120,6 +156,7 @@ export function createSlackConnector(client: SlackClient, deps: SlackConnectorDe
       const nextMap: Record<string, string> = { ...cursorMap };
       let skippedChannel = false;
       const sources: SourceRef[] = [];
+      const address = await optional(() => client.workspaceUrl());
 
       // Enumerate all channels the bot can read (paginated), keeping members only.
       const channels = [];
@@ -152,11 +189,17 @@ export function createSlackConnector(client: SlackClient, deps: SlackConnectorDe
                 ts: msg.ts,
                 isThread,
                 text: isThread ? '' : renderSlackText(msg.text),
+                by: msg,
               });
               sources.push({
                 externalId,
                 name: `#${channel.name}`,
                 mimeType: 'text/plain',
+                origin: {
+                  url: address === undefined ? undefined : `${address}archives/${channel.id}/p${msg.ts.replace('.', '')}`,
+                  path: `#${channel.name}`,
+                  createdAt: timeOf(msg.ts),
+                },
                 removed: false,
               });
               if (newest === undefined || msg.ts > newest) newest = msg.ts;
@@ -196,19 +239,27 @@ export function createSlackConnector(client: SlackClient, deps: SlackConnectorDe
       const cached = cache.get(ref.externalId);
       if (cached !== undefined && !cached.isThread) {
         cache.delete(ref.externalId); // evict on read (bounds memory)
-        return { text: cached.text, mimeType: 'text/plain' };
+        return { text: cached.text, mimeType: 'text/plain', origin: { author: await nameOf(cached.by) } };
       }
       cache.delete(ref.externalId);
       // A thread (or a cache miss) — assemble the parent + all replies into one unit.
-      const parts: string[] = [];
+      const messages: SlackMessage[] = [];
       let replyCursor: string | undefined;
       for (;;) {
         const page = await withRetry(() => client.getReplies(channel, ts, replyCursor));
-        for (const msg of page.messages) parts.push(renderSlackText(msg.text));
+        messages.push(...page.messages);
         if (page.nextCursor === '') break;
         replyCursor = page.nextCursor;
       }
-      return { text: parts.join('\n\n'), mimeType: 'text/plain' };
+      const [first, last] = [messages[0], messages.at(-1)];
+      return {
+        text: messages.map((message) => renderSlackText(message.text)).join('\n\n'),
+        mimeType: 'text/plain',
+        origin: {
+          author: first === undefined ? undefined : await nameOf(first),
+          modifiedAt: last === undefined ? undefined : timeOf(last.ts),
+        },
+      };
     },
   };
 }

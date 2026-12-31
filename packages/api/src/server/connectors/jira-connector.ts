@@ -69,6 +69,7 @@ export function createJiraConnector(client: JiraClient, deps: JiraConnectorDeps 
             externalId: issue.id, // immutable id — stable across key renames
             name: issue.key,
             mimeType: 'text/plain',
+            ...(issue.origin === undefined ? {} : { origin: issue.origin }),
             ...(issue.updated !== '' ? { modifiedTime: issue.updated, version: issue.updated } : {}),
             removed: false,
           });

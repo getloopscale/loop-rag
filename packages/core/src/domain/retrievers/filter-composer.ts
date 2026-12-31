@@ -61,6 +61,9 @@ export const SUPPORTED_OPERATORS = [
 const FIELDS = '(d.metadata || c.metadata)';
 
 const NUMERIC_OPERATORS = new Set(['$gt', '$gte', '$lt', '$lte']);
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+const DAY_LENGTH = 'YYYY-MM-DD'.length;
+
 const NUMERIC_SQL_OPS: Record<string, string> = {
   $gt: '>',
   $gte: '>=',
@@ -271,6 +274,15 @@ function composeOperatorObject(
   return `(${parts.join(' AND ')})`;
 }
 
+/**
+ * Dates of ISO 8601 in UTC sort as text, so a field that has some other text is only compared and never
+ * breaks the query, as a cast would. A day has no time, so `$lte` of a day ends when the day starts.
+ */
+function composeDate(keyPh: string, sqlOp: string, val: string, builder: ParamBuilder): string {
+  const vPh = builder.bind(val.length === DAY_LENGTH ? val : new Date(val).toISOString());
+  return `(jsonb_typeof(${FIELDS}->${keyPh}::text) = 'string' AND (${FIELDS}->>${keyPh}::text) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND (${FIELDS}->>${keyPh}::text) COLLATE "C" ${sqlOp} ${vPh}::text)`;
+}
+
 function composeOperator(
   key: string,
   op: string,
@@ -295,8 +307,11 @@ function composeOperator(
     return negateNullSafe(keyPh, `${FIELDS}->>${keyPh}::text = ${vPh}::text`);
   }
   if (NUMERIC_OPERATORS.has(op)) {
+    if (typeof val === 'string' && ISO_DATE.test(val) && !Number.isNaN(Date.parse(val))) {
+      return composeDate(keyPh, NUMERIC_SQL_OPS[op]!, val, builder);
+    }
     if (typeof val !== 'number') {
-      throw new RetrieverError(`${op} expects a number`, null, {
+      throw new RetrieverError(`${op} expects a number or a date`, null, {
         key,
         operator: op,
         received: typeof val,
