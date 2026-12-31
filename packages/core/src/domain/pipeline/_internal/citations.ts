@@ -23,6 +23,8 @@
 import type { Citation } from 'looprag-contract/answer';
 import type { ScoredChunk } from 'looprag-contract/chunk';
 
+import type { EvidenceTrial } from '../types.js';
+
 import { originOf } from './outline.js';
 
 export interface FormattedChunks {
@@ -47,14 +49,43 @@ const CITATION_PATTERN = /\[([a-z0-9_]{7,8}(?:\s*[,;]\s*[a-z0-9_]{7,8})*)\]/gi;
 /** Between two passages of a document with text between them that is not there. */
 const MISSING_TEXT = '[...]';
 
-export function formatChunksForPrompt(chunks: ScoredChunk[], { showGaps = false } = {}): FormattedChunks {
+/** What the prompt shows next to the text of a passage. Both are being measured, and off by default. */
+export interface PromptLayout {
+  /** Marks where a document has text between two of its passages that is not there. */
+  readonly showGaps?: boolean;
+  /** Shows the place, the author and the date that a connector or a client gave with the document. */
+  readonly showOrigins?: boolean;
+}
+
+export const promptLayout = (trials: ReadonlySet<EvidenceTrial> | undefined): PromptLayout => ({
+  showGaps: trials?.has('ordered') === true,
+  showOrigins: trials?.has('origins') === true,
+});
+
+/** One line without square brackets, because these come from outside and a marker is written with them. */
+const field = (value: unknown): string =>
+  typeof value === 'string' ? value.replace(/\s+/gu, ' ').replaceAll('[', '(').replaceAll(']', ')').trim().slice(0, 200) : '';
+
+function sourceOf(metadata: ScoredChunk['document_metadata']): string {
+  const [path, author] = [field(metadata['source_path']), field(metadata['source_author'])];
+  const day = (key: string): string | undefined => /^\d{4}-\d{2}-\d{2}/u.exec(field(metadata[key]))?.[0];
+  const [changed, written] = [day('source_modified_at'), day('source_created_at')];
+  const date = changed !== undefined ? `; last changed on ${changed}` : written !== undefined ? `; written on ${written}` : '';
+  return `${path && `; from ${path}`}${author && `; by ${author}`}${date}`;
+}
+
+export function formatChunksForPrompt(
+  chunks: ScoredChunk[],
+  { showGaps = false, showOrigins = false }: PromptLayout = {},
+): FormattedChunks {
   const shortIdMap = new Map<string, ScoredChunk>();
   const lines: string[] = [];
   let before: ScoredChunk | undefined;
   for (const chunk of chunks) {
     if (showGaps && before?.document_id === chunk.document_id && chunk.index !== before.index + 1) lines.push(MISSING_TEXT);
     before = chunk;
-    const passage = `(${originOf(chunk.document_name, chunk.metadata['headingPath'])})\n${chunk.text}`;
+    const source = showOrigins ? sourceOf(chunk.document_metadata) : '';
+    const passage = `(${originOf(chunk.document_name, chunk.metadata['headingPath'])}${source})\n${chunk.text}`;
     const shortId = shortIdFor(chunk.id);
     if (shortIdMap.has(shortId)) {
       // EC-3 collision discriminator: use last 8 chars as alternate key.

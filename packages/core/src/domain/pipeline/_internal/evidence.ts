@@ -63,6 +63,9 @@ SEARCH: a short search for one thing that is still missing, in the language of t
 - Search for each document, place or item apart, and use the names that the passages gave you.
 - For something with a number or a code, write only what it is and that number, such as "invoice 4417".`;
 
+export const DISAGREEING_CHOICE_RULE =
+  '- When two passages disagree about the same thing, choose both, so that the answer can say which one changed last.';
+
 /** Asks for the passages of each part of the question, and not of the question as a whole (#541). */
 export const PARTS_RULE = `- First find the parts of the question: each thing, person, period or condition that it asks about. Then choose for each part. No part stays without a passage when one deals with it.`;
 
@@ -170,7 +173,9 @@ export async function gatherEvidence(
   const chosen = new Map<string, ScoredChunk>();
   const seen = new Map(first.map((passage) => [passage.id, passage]));
   const trials = deps.trials ?? new Set<EvidenceTrial>();
-  const system = trials.has('parts') ? EVIDENCE_PROMPT.replace('\n- Choose each', `\n${PARTS_RULE}\n- Choose each`) : EVIDENCE_PROMPT;
+  const rules = [...(trials.has('parts') ? [PARTS_RULE] : []), ...(trials.has('origins') ? [DISAGREEING_CHOICE_RULE] : [])];
+  const system = EVIDENCE_PROMPT.replace('\n- Choose each', () => ['', ...rules, '- Choose each'].join('\n'));
+  const layout = { showOrigins: trials.has('origins') };
   let candidates = first;
   let usage: Usage;
   const search = ({ text, all }: Search): Promise<ScoredChunk[]> => {
@@ -187,7 +192,7 @@ export async function gatherEvidence(
   let made = '';
   for (let round = 0; ; round += 1) {
     const shown = [...chosen.values(), ...candidates];
-    const { text, shortIdMap } = formatChunksForPrompt(shown);
+    const { text, shortIdMap } = formatChunksForPrompt(shown, layout);
     const reply = await deps.llmProvider.generate(
       [
         { role: 'system', content: system },
