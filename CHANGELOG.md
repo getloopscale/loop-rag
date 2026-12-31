@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A request gets `503` with `Retry-After` when the connection to the database breaks, as in a restart of PostgreSQL. It got `500` in plain text. (#555)
 - A number of a spreadsheet keeps its currency or its unit (`R$ 1234.5`, `2.5 kg`). The number alone was indexed. A number that its format shows in thousands or millions still has no unit, because the whole number is indexed. Ingest a spreadsheet again to get the new text. (#550)
 
+### Security
+
+- A small wiki page with crafted YAML at its start could use all the memory of the server and stop it for everybody. `js-yaml` is now 4.3.3, which does not write such a key out. (GHSA-2xrw-5p2q-h55j)
+
 ## [0.0.0-rc.110] - 2026-12-30
 
 ### Changed
