@@ -90,7 +90,7 @@ export function createGmailConnector(client: GmailClient): Connector {
       const m = await client.getMessage(ref.externalId);
       const bodyText = m.bodyIsHtml ? await fileToText(Buffer.from(m.body, 'utf8'), 'text/html', ref.name) : m.body;
       const text = `Subject: ${m.subject}\nFrom: ${m.from}\nDate: ${m.date}\n\n${bodyText}`;
-      return { text, mimeType: 'text/plain' };
+      return { text, mimeType: 'text/plain', origin: { author: m.from, createdAt: m.date } };
     },
   };
 }

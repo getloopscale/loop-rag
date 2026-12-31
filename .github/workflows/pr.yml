@@ -91,6 +91,10 @@ jobs:
       - name: Isolation (nothing from other modules)
         if: ${{ !cancelled() }}
         run: .github/scripts/check_isolation.py
+      # Nothing else runs this script before a release needs it.
+      - name: Tests of the copy into the production registry
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/test_mirror_image.py
       # Same image digest as actionlint.yml, which keeps running on push to develop and main.
       - name: actionlint (workflows + shellcheck of run blocks)
         if: ${{ !cancelled() && steps.affected.outputs.workflows == 'true' }}
@@ -161,6 +165,19 @@ jobs:
         run: |
           read -ra packages <<< "$PACKAGES"
           scripts/run-in-packages.sh typecheck "${packages[@]}"
+      # The models that read pictures: the tests of OCR run on them, as the image does. The cache keeps
+      # them, so their site is asked only when the list changes.
+      - name: Cache the OCR models
+        if: ${{ !cancelled() && matrix.tests }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/ocr-models
+          key: ocr-models-${{ hashFiles('scripts/download-ocr-models.sh') }}
+      - name: Download the OCR models
+        if: ${{ !cancelled() && matrix.tests }}
+        run: |
+          [ -f ~/ocr-models/PP-OCRv6_rec_tiny.onnx ] || scripts/download-ocr-models.sh ~/ocr-models
+          echo "LOOPRAG_OCR_MODELS=$HOME/ocr-models" >> "$GITHUB_ENV"
       # The package's `test` script: the unit and contract suites, no database. The Postgres suite
       # (`test:integration`) runs on develop in integration.yml.
       - name: Unit and contract suites

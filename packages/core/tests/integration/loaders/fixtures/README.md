@@ -20,6 +20,7 @@ provided one we could imitate.
 | `pdf/whitespace-page-1.pdf` | PDF | T2.1 (edge, EC-6) | 2 pages where page 1 is whitespace-only; validates skip + `pageNumber: 2` advance + `chunkIndex: 0` | ~1.7 KB |
 | `pdf/encrypted.pdf` | PDF | T2.1 (edge, EC-7) | Password-protected PDF; validates `unpdf` throws and `LoaderError.cause` is preserved | ~1.5 KB |
 | `formats.xlsx`, `formats-1904.xlsx` | XLSX | office | Dates, percentages and two sheets with the same columns, in both date systems of Excel (openpyxl) | ~15 KB each |
+| `units.xlsx` | XLSX | office | Numbers with a currency, a unit and a format in thousands (written by hand) | ~2 KB |
 | `hidden-sheets.xlsx` | XLSX | office | A hidden sheet, a very hidden one and a comment on a cell. openpyxl made it, and its comments were moved to the path that Excel uses, `xl/comments1.xml` | ~7 KB |
 | `notes.docx` | DOCX | office | A comment, a footnote, a header and a footer (python-docx) | ~38 KB |
 | `speaker-notes.pptx` | PPTX | office | The notes of a speaker and a hidden slide (python-pptx) | ~33 KB |

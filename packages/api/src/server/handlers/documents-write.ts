@@ -8,15 +8,18 @@
  *  - PUT  /v1/documents/:id/raw    — content-replace re-ingest (T2.1)
  *  - PUT  /v1/documents/:id/url    — url-replace re-ingest (T2.2)
  */
+import { createHash } from 'node:crypto';
+
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { VideoModeSchema } from 'looprag-contract/document';
 import { parseOkfFrontmatter } from 'looprag-core/pipeline';
 
-import { extractFile, type ExtractedFile } from '../ingest/extract-file.js';
+import { extractAtUpload, extractFile, type UploadedText } from '../ingest/extract-file.js';
 import { FileParseError, isSupportedMime, mimeToContentType, SUPPORTED_MIMES, videoLoaderMapFor } from '../ingest/file-to-text.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import type { UploadedFile } from '../originals/originals.js';
+import { WAITING_FILE } from '../queue/ingest-jobs.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import type { CreateDocumentInput } from '../store/documents-store.js';
 import {
@@ -54,7 +57,8 @@ import { emptyUrlResponse, fetchDocumentContent, UrlFetchError, urlFetchErrorRes
 export async function parseMultipartUpload(
   c: Context,
   body: Record<string, unknown>,
-): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown>; externalId: string | null; contentType: string; file: UploadedFile }> {
+  canWait: boolean,
+): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown>; externalId: string | null; contentType: string; waits: boolean; file: UploadedFile }> {
   const file = body['file'];
   if (!(file instanceof File)) {
     return c.json({ error: 'invalid_file_field', detail: 'file must be a multipart file upload, not a string' }, 422);
@@ -96,21 +100,23 @@ export async function parseMultipartUpload(
       422,
     );
   }
-  let extracted: ExtractedFile;
+  let extracted: UploadedText;
   try {
-    extracted = await extractFile({
+    const uploaded = {
       bytes: buf, mime, name: file.name, mode: ingestMode,
       ...(videoLoaderOverride === undefined ? {} : { videoLoaders: videoLoaderOverride }),
-    });
+    };
+    extracted = canWait ? await extractAtUpload(uploaded) : { ...(await extractFile(uploaded)), waits: false };
   } catch (err) {
     if (err instanceof FileParseError) return c.json({ error: 'file_parse_error', detail: err.message }, 422);
     throw err;
   }
-  const { content } = extracted;
-  if (content.trim().length === 0) {
+  const { content, waits } = extracted;
+  if (!waits && content.trim().length === 0) {
     return c.json({ error: 'empty_content', detail: 'file produced no text content' }, 422);
   }
-  const hash = sha256(content);
+  // The text of a file that waits is not known yet, so the same file in the same mode is a repeat.
+  const hash = waits ? sha256(`${ingestMode}:${createHash('sha256').update(buf).digest('hex')}`) : sha256(content);
   const name = typeof body['name'] === 'string' && body['name'] !== '' ? body['name'] : file.name;
   let metadata: Record<string, unknown> = {};
   if (typeof body['metadata'] === 'string' && body['metadata'] !== '') {
@@ -122,14 +128,14 @@ export async function parseMultipartUpload(
   }
   // SECURITY (M4 review M4-DOM-01): these belong to the server. A caller that could send its own
   // `loaded_chunks` would choose what the worker indexes.
-  for (const key of ['loaded_chunks', 'ingest_mode', 'ocr_gap', 'page_starts']) delete metadata[key];
+  for (const key of ['loaded_chunks', 'ingest_mode', 'ocr_gap', 'page_starts', WAITING_FILE]) delete metadata[key];
   const { content_type: contentType, ...serverMetadata } = extracted.metadata;
-  Object.assign(metadata, serverMetadata);
+  Object.assign(metadata, serverMetadata, waits ? { [WAITING_FILE]: true } : {});
   // M11 (review M11-WIRE-07): thread external_id from the multipart form so a
   // re-uploaded file under the same stable external_id version-bumps in place,
   // consistent with the raw + url JSON paths.
   const externalId = typeof body['external_id'] === 'string' && body['external_id'] !== '' ? body['external_id'] : null;
-  return { collectionId, name, content, hash, metadata, externalId, contentType, file: { bytes: buf, mime, name: file.name } };
+  return { collectionId, name, content, hash, metadata, externalId, contentType, waits, file: { bytes: buf, mime, name: file.name } };
 }
 
 /** r4-api-documents-file-upload T1.2: POST /v1/documents (multipart). */
@@ -138,11 +144,12 @@ export function registerMultipartUploadRoute(app: OpenAPIHono, deps: DocumentsRo
     if (deps.queue === undefined) return queueUnavailable(c);
     const body = await c.req.parseBody();
 
-    const parsed = await parseMultipartUpload(c, body);
+    const parsed = await parseMultipartUpload(c, body, deps.waitingFiles !== undefined);
     if (parsed instanceof Response) return parsed;
 
     const workspaceId = getPrincipal(c).workspaceId;
-    const originalId = await keepOriginal(c, deps.originals, workspaceId, parsed.file);
+    const store = parsed.waits ? deps.waitingFiles?.originals : deps.originals;
+    const originalId = await keepOriginal(c, store, workspaceId, parsed.file);
     if (originalId instanceof Response) return originalId;
 
     const input: CreateDocumentInput = {

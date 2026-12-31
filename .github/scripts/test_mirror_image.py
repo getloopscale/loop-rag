@@ -47,10 +47,13 @@ class TargetTagTest(unittest.TestCase):
 
     def test_a_release_tag_gets_its_version(self):
         self.assertEqual(mi.target_tag("refs/tags/v3.3.2", "abc1234def5678"), "3.3.2")
+        self.assertEqual(mi.target_tag("refs/tags/v0.0.0-rc.110", "abc1234def5678"), "0.0.0-rc.110")
 
     def test_any_other_ref_is_refused(self):
         with self.assertRaises(mi.MirrorError):
             mi.target_tag("refs/heads/workspace", "abc1234def5678")
+        with self.assertRaises(mi.MirrorError):
+            mi.target_tag("refs/tags/v1.2.3/other", "abc1234def5678")
 
 
 class MirrorTest(unittest.TestCase):

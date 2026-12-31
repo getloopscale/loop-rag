@@ -3,7 +3,7 @@
  * what the user of the connection has in My Drive and what was shared with them. The calls are behind
  * `DriveClient`.
  */
-import type { Connector, DiscoverResult, ItemReaders, SourceContent, SourceRef } from 'looprag-core/connectors';
+import type { Connector, DiscoverResult, ItemReaders, SourceContent, SourceOrigin, SourceRef } from 'looprag-core/connectors';
 
 import { FileParseError } from '../ingest/file-to-text.js';
 
@@ -17,6 +17,7 @@ export interface DriveFile {
   readonly name: string;
   readonly mimeType: string;
   readonly modifiedTime?: string;
+  readonly origin?: SourceOrigin;
   /** In bytes. A file of Google itself has none. */
   readonly size?: number;
   readonly trashed?: boolean;
@@ -114,12 +115,13 @@ const gone = (externalId: string): SourceRef => ({ externalId, name: '', mimeTyp
 function toSource(file: DriveFile): SourceRef[] {
   if (file.trashed === true) return [gone(file.id)];
   if (readableAs(file) === undefined) return [];
-  const { id: externalId, name, mimeType, modifiedTime, size = 0 } = file;
+  const { id: externalId, name, mimeType, modifiedTime, origin, size = 0 } = file;
   return [
     {
       externalId,
       name,
       mimeType,
+      ...(origin === undefined ? {} : { origin }),
       // A new name does not always change the time.
       ...(modifiedTime === undefined ? {} : { modifiedTime, version: `${modifiedTime}:${name}` }),
       ...(size > MAX_BYTES ? { error: new DriveFileTooLargeError(`${size} bytes, over the limit of ${MAX_BYTES}`) } : {}),

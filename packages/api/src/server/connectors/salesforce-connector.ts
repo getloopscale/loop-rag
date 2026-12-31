@@ -78,14 +78,18 @@ async function* fromArray<T>(items: readonly T[]): AsyncIterable<T> {
   for (const item of items) yield item;
 }
 
-export function createSalesforceConnector(client: SalesforceClient): Connector {
+export function createSalesforceConnector(
+  client: SalesforceClient,
+  { instanceUrl, object }: Pick<SalesforceConnectorConfig, 'instanceUrl' | 'object'>,
+): Connector {
   return {
     providerId: 'salesforce',
 
     async discover(cursor?: string): Promise<DiscoverResult> {
       const { records, maxModstamp } = await client.queryIds(cursor ?? '');
       const sources: SourceRef[] = records.map(({ id, modstamp }) => ({
-        externalId: id, name: id, mimeType: 'text/plain', version: modstamp, removed: false,
+        externalId: id, name: id, mimeType: 'text/plain', version: modstamp, modifiedTime: modstamp,
+        origin: { url: `${instanceUrl.replace(/\/$/u, '')}/${id}`, path: object }, removed: false,
       }));
       // Advance the cursor to the newest SystemModstamp seen (empty run keeps the prior cursor).
       return { sources: fromArray(sources), nextCursor: maxModstamp !== '' ? maxModstamp : (cursor ?? ''), isComplete: () => (cursor ?? '') === '' };

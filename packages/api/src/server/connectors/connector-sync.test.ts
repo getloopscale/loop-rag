@@ -43,6 +43,7 @@ import { queueDatabase } from '../../../tests/support/queue-database.js';
 
 const WS = 'ws_a';
 const COL = 'col_1';
+const SF_ORG = { instanceUrl: 'https://acme.my.salesforce.com', object: 'Case' };
 const vault = createCredentialVault(randomBytes(32));
 
 function fakeTokenService(): OAuthTokenService {
@@ -866,6 +867,8 @@ describe('connector-sync (M12 T4.2)', () => {
       listChannels: vi.fn(async () => ({ channels: [{ id: 'C1', name: 'general', isMember: true }], nextCursor: '' })),
       getHistory: vi.fn(async () => ({ messages: [{ ts: 'T1', threadTs: 'T1', text: 'decision <@U1>', replyCount: 1 }] as SlackMessage[], nextCursor: '' })),
       getReplies: vi.fn(async () => ({ messages: [{ ts: 'T1', threadTs: 'T1', text: 'decision <@U1>' }, { ts: 'R1', threadTs: 'T1', text: 'agreed' }] as SlackMessage[], nextCursor: '' })),
+      workspaceUrl: vi.fn(async () => undefined),
+      userName: vi.fn(async () => undefined),
     };
     // A NO-REFRESH token service (far-future expiry → returns the token, never refreshes).
     const resolveSpy = vi.fn(async (c: OAuthCredential): Promise<{ accessToken: string }> => ({ accessToken: c.accessToken }));
@@ -1145,7 +1148,7 @@ describe('connector-sync — Salesforce (v4 M3 T2.3)', () => {
       documentsRepo,
       vault,
       tokenService: (pid) => (pid === 'salesforce' ? undefined : fakeTokenService()),
-      connectorFactory: () => createSalesforceConnector(sf),
+      connectorFactory: () => createSalesforceConnector(sf, SF_ORG),
     };
     return { d, connectionsRepo, documentsRepo };
   }
@@ -1170,7 +1173,7 @@ describe('connector-sync — Salesforce (v4 M3 T2.3)', () => {
     expect((await documentsRepo.checkExternalId(WS, COL, '001x'))?.version).toBe(1);
 
     const sf2 = fakeSalesforce({ queryIds: vi.fn(async () => ({ records: [{ id: '001x', modstamp: 'm2' }], maxModstamp: 'm2' })), getRecordText: vi.fn(async () => 'v2 CHANGED') });
-    const res = await syncConnection({ ...d, connectorFactory: () => createSalesforceConnector(sf2) }, WS, id);
+    const res = await syncConnection({ ...d, connectorFactory: () => createSalesforceConnector(sf2, SF_ORG) }, WS, id);
     expect(res.bumped).toBe(1);
     expect((await documentsRepo.checkExternalId(WS, COL, '001x'))?.version).toBe(2);
   });

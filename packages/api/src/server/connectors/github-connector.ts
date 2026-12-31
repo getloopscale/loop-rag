@@ -92,7 +92,7 @@ export function createGithubConnector(client: GithubClient, repos: readonly stri
         for (const { path, sha } of await client.listPaths(repo)) {
           const mimeType = mimeFromName(path);
           if (mimeType === undefined) continue; // unsupported type — skip
-          sources.push({ externalId: `${repo}:${path}`, name: basename(path), mimeType, ...(sha === '' ? {} : { version: sha }), removed: false });
+          sources.push({ externalId: `${repo}:${path}`, name: basename(path), mimeType, ...(sha === '' ? {} : { version: sha }), origin: { url: `https://github.com/${repo}/blob/HEAD/${path.split('/').map(encodeURIComponent).join('/')}`, path: `${repo}/${path}` }, removed: false });
         }
       }
       // Full sweep — no delta cursor; the sha-dedup makes unchanged files cheap no-ops (S3 model).

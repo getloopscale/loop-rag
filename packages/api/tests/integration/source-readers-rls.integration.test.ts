@@ -76,6 +76,8 @@ describeIntegration('a connection that keeps the readers of the source', () => {
   afterAll(() => db?.drop());
 
   beforeEach(async () => {
+    // A search records its use without waiting for it, and the cleaning of the next test met that write.
+    vi.stubEnv('LOOPRAG_ANALYTICS', 'off');
     await db.owner.query('TRUNCATE workspaces CASCADE');
     await db.owner.query('INSERT INTO workspaces (id, name) VALUES ($1, $1)', [WS]);
     await db.owner.query('INSERT INTO collections (id, name, workspace_id) VALUES ($1, $1, $2)', [COL, WS]);

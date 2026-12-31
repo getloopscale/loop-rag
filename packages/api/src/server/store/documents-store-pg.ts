@@ -342,6 +342,7 @@ export function createPostgresDocumentsRepository(
         ingest_job_id: jobIdOf(metadata),
         version: input.bump_version === true ? existing.version + 1 : existing.version,
         ...(input.owner_id === undefined ? {} : { owner_id: input.owner_id }),
+        ...(input.size_bytes === undefined ? {} : { size_bytes: input.size_bytes }),
         ...nextVerification(existing.verification, input.verification, input.reason === undefined && changesText(existing, metadata)),
         updated_at: changesDocument(input) ? new Date() : sql`${documents.updated_at}`,
       })
@@ -668,6 +669,22 @@ export function createPostgresDocumentsRepository(
           eq(documents.collection_id, collection_id),
           eq(documents.external_id, external_id),
         ),
+      );
+    },
+
+    async describe(workspaceId, collectionId, externalId, { set, remove }): Promise<void> {
+      // One statement, because a sync asks this for each item that did not change. An answer with a filter
+      // can depend on these fields, so the cached ones go when a field changes.
+      await pool.query(
+        `WITH changed AS (
+           UPDATE documents SET metadata = (metadata - $4::text[]) || $5::jsonb
+            WHERE workspace_id = $1 AND collection_id = $2 AND external_id = $3
+              AND metadata IS DISTINCT FROM (metadata - $4::text[]) || $5::jsonb
+           RETURNING collection_id
+         )
+         UPDATE collections SET cache_epoch = cache_epoch + 1
+          WHERE workspace_id = $1 AND id IN (SELECT collection_id FROM changed)`,
+        [workspaceId, collectionId, externalId, [...remove], JSON.stringify(set)],
       );
     },
 

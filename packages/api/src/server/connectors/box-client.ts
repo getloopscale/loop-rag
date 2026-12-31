@@ -7,6 +7,8 @@
  * the walk + download are unit-tested without a live Box (Dropbox precedent). A non-2xx
  * maps to a typed `BoxApiError` (Rule 8).
  */
+import type { SourceOrigin } from 'looprag-core/connectors';
+
 import { BoxApiError, type BoxClient, type BoxFile } from './box-connector.js';
 
 const API_BASE = 'https://api.box.com/2.0';
@@ -17,6 +19,10 @@ interface FolderItem {
   readonly id?: string;
   readonly name?: string;
   readonly sha1?: string;
+  readonly created_at?: string;
+  readonly modified_at?: string;
+  readonly created_by?: { readonly name?: string };
+  readonly path_collection?: { readonly entries?: readonly { readonly name?: string }[] };
 }
 interface FolderItemsPage {
   readonly entries?: readonly FolderItem[];
@@ -30,13 +36,21 @@ export interface BoxClientDeps {
   readonly pageLimit?: number;
 }
 
+const originOf = (file: FolderItem, id: string): SourceOrigin => ({
+  url: `https://app.box.com/file/${id}`,
+  path: file.path_collection?.entries?.map(({ name }) => name).join('/'),
+  author: file.created_by?.name,
+  createdAt: file.created_at,
+  modifiedAt: file.modified_at,
+});
+
 export function createBoxClient(deps: BoxClientDeps): BoxClient {
   const doFetch = deps.fetchImpl ?? fetch;
   const pageLimit = deps.pageLimit ?? DEFAULT_PAGE_LIMIT;
   const authHeader = { Authorization: `Bearer ${deps.accessToken}` };
 
   async function itemsPage(folderId: string, offset: number): Promise<FolderItemsPage> {
-    const url = `${API_BASE}/folders/${folderId}/items?fields=id,name,type,sha1&limit=${pageLimit}&offset=${offset}`;
+    const url = `${API_BASE}/folders/${folderId}/items?fields=id,name,type,sha1,created_at,modified_at,created_by,path_collection&limit=${pageLimit}&offset=${offset}`;
     const res = await doFetch(url, { headers: authHeader });
     if (!res.ok) throw new BoxApiError(`box folder ${folderId} items failed: ${res.status}`, res.status);
     return (await res.json()) as FolderItemsPage;
@@ -61,7 +75,7 @@ export function createBoxClient(deps: BoxClientDeps): BoxClient {
           const { entries } = page;
           if (entries === undefined) throw new BoxApiError(`box folder ${folderId} came without its items`, 0);
           for (const e of entries) {
-            if (e.type === 'file' && e.id != null && e.name != null) files.push({ id: e.id, name: e.name, ...(e.sha1 == null ? {} : { sha1: e.sha1 }) });
+            if (e.type === 'file' && e.id != null && e.name != null) files.push({ id: e.id, name: e.name, ...(e.sha1 == null ? {} : { sha1: e.sha1 }), origin: originOf(e, e.id) });
             else if (e.type === 'folder' && e.id != null) queue.push(e.id);
           }
           offset += entries.length;

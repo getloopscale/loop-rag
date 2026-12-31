@@ -101,6 +101,9 @@ on:
         description: How many questions get the noise sensitivity, the costly metric
         type: string
         default: '0'
+      benchmark_settings:
+        description: Settings of LoopRag to try, as in "LOOPRAG_TRIALS=closest LOOPRAG_ANSWER_MODEL=gpt-6.1-sol"
+        type: string
       benchmark_answers_run:
         description: Judge the answers of this earlier run again, and do not ask the system
         type: string
@@ -175,6 +178,7 @@ jobs:
           benchmark/ocr/run.sh "$HALF" "$RUNNER_TEMP/ocr" "${engines[@]}"
           cat "$RUNNER_TEMP/ocr"/*.md >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the numbers of each page
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ocr-${{ inputs.ocr_half }}
@@ -218,6 +222,7 @@ jobs:
           HALF: ${{ inputs.benchmark_half }}
           DOLLARS: ${{ inputs.benchmark_dollars }}
           SIZE: ${{ inputs.benchmark_size }}
+          SETTINGS: ${{ inputs.benchmark_settings }}
           JUDGE: ${{ inputs.benchmark_judge && 'yes' || 'no' }}
           NOISE_QUESTIONS: ${{ inputs.benchmark_noise_questions }}
           AGREEMENT: ${{ inputs.benchmark_agreement && 'yes' || 'no' }}

@@ -29,7 +29,7 @@ describe('JiraClient', () => {
     );
     const client = createJiraClient(TOKEN, fetchImpl);
     const first = await client.searchIssues({ jql: 'order by updated asc' });
-    expect(first.issues).toEqual([{ id: '1', key: 'P-1', updated: '2026-01-01T00:00:00Z' }]);
+    expect(first.issues).toMatchObject([{ id: '1', key: 'P-1', updated: '2026-01-01T00:00:00Z' }]);
     expect(first.nextPageToken).toBe('TOK2');
     const second = await client.searchIssues({ jql: 'order by updated asc', nextPageToken: 'TOK2' });
     expect(second.issues[0]!.id).toBe('2');

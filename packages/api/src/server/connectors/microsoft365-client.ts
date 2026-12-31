@@ -26,6 +26,9 @@ export interface GraphDriveItem {
   readonly deleted?: Record<string, unknown>;
   readonly size?: number;
   readonly lastModifiedDateTime?: string;
+  readonly createdDateTime?: string;
+  readonly webUrl?: string;
+  readonly createdBy?: { readonly user?: { readonly displayName?: string } };
 }
 
 /** A drive to enumerate (OneDrive or a SharePoint document library). */

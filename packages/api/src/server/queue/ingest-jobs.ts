@@ -13,10 +13,20 @@ import type PgBoss from 'pg-boss';
 
 import type { TransactionSql } from '../store/documents-store.js';
 
-import { INGEST_SEND_OPTIONS, JOB_NAMES } from './queue.js';
+import { INGEST_SEND_OPTIONS, JOB_NAMES, SCAN_EXPIRES_IN_SECONDS } from './queue.js';
 
-/** `edit`: a person waits for it. `import`: one of many files. */
-export type IngestLane = 'edit' | 'import';
+/** `edit`: a person waits for it. `import`: one of many files. `scan`: its file needs OCR first. */
+export type IngestLane = 'edit' | 'import' | 'scan';
+
+/** Set by the server on a document whose file the worker still has to read. */
+export const WAITING_FILE = 'waiting_file';
+
+/** A file that needs OCR goes to the queue of the scans, whoever sent it. */
+export const laneFor = (metadata: Readonly<Record<string, unknown>>, lane: IngestLane): IngestLane =>
+  metadata[WAITING_FILE] === true ? 'scan' : lane === 'scan' ? 'import' : lane;
+
+export const queueNameOf = (lane: IngestLane): string =>
+  lane === 'scan' ? JOB_NAMES.INGEST_SCAN : JOB_NAMES.INGEST_DOCUMENT;
 
 export interface IngestJobData {
   readonly doc_id: string;
@@ -88,8 +98,9 @@ export async function sendIngestJob(
     ...(recovery === undefined ? {} : { recovery }),
     ...(retry === undefined ? {} : { retry }),
   };
-  const jobId = await queue.send(JOB_NAMES.INGEST_DOCUMENT, data, {
+  const jobId = await queue.send(queueNameOf(lane), data, {
     ...INGEST_SEND_OPTIONS,
+    ...(lane === 'scan' ? { expireInSeconds: SCAN_EXPIRES_IN_SECONDS } : {}),
     priority: priorityOf(lane, turn ?? 0),
     ...(db === undefined ? {} : { db: db }),
     ...(startAfterSeconds === undefined ? {} : { startAfter: startAfterSeconds }),

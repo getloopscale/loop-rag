@@ -95,3 +95,21 @@ export function isForeignKeyViolation(err: unknown, constraintName: string): boo
   if (pg === undefined) return false;
   return pg.code === '23503' && pg.constraint === constraintName;
 }
+
+/** What `pg` says when the connection breaks under a query. These errors have no code. */
+const BROKEN_CONNECTION = /^(Connection terminated|Client has encountered a connection error|Client was closed|timeout exceeded when trying to connect)/;
+/** What the system says when nobody answers. Another service can fail with it too, so it needs a query around it. */
+const UNREACHABLE = /^(ECONNREFUSED|ECONNRESET|EPIPE|ETIMEDOUT|EHOSTUNREACH)$/;
+
+/** The connection to the database broke, or could not be made, and the server could not say why (#555). */
+export function isConnectionLost(err: unknown): boolean {
+  let isQuery = false;
+  let cursor = err;
+  for (let depth = 0; cursor instanceof Error && depth < MAX_CAUSE_CHAIN_DEPTH; depth += 1) {
+    if ('query' in cursor) isQuery = true;
+    if (BROKEN_CONNECTION.test(cursor.message)) return true;
+    if (isQuery && hasCode(cursor) && UNREACHABLE.test(String(cursor.code))) return true;
+    cursor = cursor.cause;
+  }
+  return false;
+}

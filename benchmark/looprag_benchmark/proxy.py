@@ -21,6 +21,8 @@ from .stages import choice_in
 UPSTREAM = "https://api.openai.com/v1"
 ANSWER_MODEL = "gpt-6-luna"
 EMBEDDING_MODEL = "text-embedding-3-small"
+#: The settings of run.sh that give LoopRag another model in a step. Such a run is not a comparison of systems.
+MODEL_SETTINGS = ("LOOPRAG_CHOICE_MODEL", "LOOPRAG_ANSWER_MODEL")
 #: The evaluation itself may name its models. Every other caller gets the two above.
 JUDGE_CALLER = "judge"
 #: Dollars per million tokens: input, cached input, output. developers.openai.com/api/docs/pricing, 2026-12-28.
@@ -28,6 +30,8 @@ PRICES = {
     "gpt-6-luna": (0.10, 0.01, 0.50),
     "gpt-5.6-luna": (0.20, 0.02, 1.20),
     "gpt-6.1-terra": (1.00, 0.05, 5.00),
+    # Read on 2026-12-30. The price of cached input was not, so it counts as new.
+    "gpt-6.1-sol": (2.00, 2.00, 10.00),
     # The judge that EnterpriseRAG-Bench was published with. Prompts over 272,000 tokens cost more, and none is.
     "gpt-5.4": (2.50, 0.25, 15.00),
     "text-embedding-3-small": (0.02, 0.02, 0.0),
@@ -87,8 +91,11 @@ class Ledger:
 
 def prepare(system: str, path: str, body: dict) -> dict:
     """The body to send: the model of the comparison, and the usage asked for."""
-    if system != JUDGE_CALLER:
-        body["model"] = EMBEDDING_MODEL if path == "embeddings" else ANSWER_MODEL
+    named = system == "looprag" and body.get("model") in [os.environ.get(name) for name in MODEL_SETTINGS]
+    if path == "embeddings" and system != JUDGE_CALLER:
+        body["model"] = EMBEDDING_MODEL
+    elif system != JUDGE_CALLER and not named:
+        body["model"] = ANSWER_MODEL
     if body["model"] not in PRICES:
         raise ValueError(f"no price for the model {body['model']}")
     if system != JUDGE_CALLER:

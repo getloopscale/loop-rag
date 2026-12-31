@@ -1,5 +1,5 @@
 /** The runs of a connection against PostgreSQL: what it reads, repeats, removes and shows (#378, #379). */
-import type { Connector, SourceRef } from 'looprag-core/connectors';
+import type { Connector, SourceOrigin, SourceRef } from 'looprag-core/connectors';
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
 import { syncConnection, type ConnectorSyncDeps } from '../../src/server/connectors/connector-sync.js';
@@ -9,7 +9,7 @@ import { createPostgresConnectionsRepository } from '../../src/server/store/conn
 import { createPostgresDocumentsRepository } from '../../src/server/store/documents-store-pg.js';
 
 import { closePool, getPool, truncateAll } from './_helpers/db.js';
-import { createWorkspaceClient, seedWorkspaceCollection } from './_helpers/documents.js';
+import { createRecordingQueue, createWorkspaceClient, seedWorkspaceCollection } from './_helpers/documents.js';
 import { describeIntegration } from './_helpers/env.js';
 
 const WORKSPACE = 'ws_sync';
@@ -23,14 +23,14 @@ class SourceError extends Error {
 
 /** A source in memory. `broken` has the status that each item answers with. */
 function fakeSource(items: Record<string, string>) {
-  const state = { items: { ...items }, hidden: new Set<string>(), broken: new Map<string, number>(), listing: 0, isComplete: true, fetched: [] as string[] };
+  const state = { items: { ...items }, hidden: new Set<string>(), broken: new Map<string, number>(), listing: 0, isComplete: true, fetched: [] as string[], origin: {} as SourceOrigin };
   const connector: Connector = {
     providerId: 'zendesk',
     discover: async () => {
       if (state.listing !== 0) throw new SourceError(state.listing);
       const refs = Object.entries(state.items)
         .filter(([id]) => !state.hidden.has(id))
-        .map(([id, text]): SourceRef => ({ externalId: id, name: `Article ${id}`, mimeType: 'text/plain', version: text }));
+        .map(([id, text]): SourceRef => ({ externalId: id, name: `Article ${id}`, mimeType: 'text/plain', version: text, origin: state.origin }));
       return { sources: (async function* () { yield* refs; })(), nextCursor: '', isComplete: () => state.isComplete };
     },
     fetch: async ({ externalId }) => {
@@ -53,7 +53,7 @@ describeIntegration('the runs of a connection', () => {
   });
   afterAll(closePool);
 
-  async function connect(connector: Connector) {
+  async function connect(connector: Connector, more: Partial<ConnectorSyncDeps> = {}) {
     const pool = await getPool();
     const connectionsRepo = createPostgresConnectionsRepository(pool);
     const deps: ConnectorSyncDeps = {
@@ -63,13 +63,14 @@ describeIntegration('the runs of a connection', () => {
       vault: undefined,
       tokenService: () => undefined,
       connectorFactory: () => connector,
+      ...more,
     };
     const { id } = await connectionsRepo.create(WORKSPACE, {
       collection_id: COLLECTION, provider_id: 'zendesk', encrypted_credentials: '{}', credentials_iv: '', credentials_tag: '',
     });
     const documents = async (): Promise<string[]> =>
       (await pool.query<{ external_id: string }>('SELECT external_id FROM documents ORDER BY external_id')).rows.map((row) => row.external_id);
-    return { pool, connectionsRepo, id, documents, sync: (onlyFailed = false) => syncConnection(deps, WORKSPACE, id, { onlyFailed }) };
+    return { pool, connectionsRepo, id, documents, sync: (onlyFailed = false, now: Partial<ConnectorSyncDeps> = {}) => syncConnection({ ...deps, ...now }, WORKSPACE, id, { onlyFailed }) };
   }
 
   it('brings 40 of 42, says which 2 failed and why, and reads only those 2 again', async () => {
@@ -117,6 +118,51 @@ describeIntegration('the runs of a connection', () => {
     state.items['a03'] = 'a new text';
     expect(await sync()).toMatchObject({ ingested: 1, bumped: 1 });
     expect(state.fetched).toEqual(['a03']);
+  });
+
+  it('gives a document from before the fields of its source without reading or indexing it again', async () => {
+    const { state, connector } = fakeSource(articles(2));
+    const { queue, sent } = createRecordingQueue();
+    const { pool, sync } = await connect(connector, { queue });
+    await sync();
+    // Fields that somebody added by hand, and one that only the text of the item tells.
+    await pool.query(`UPDATE documents SET metadata = metadata || '{"team":"ops","source_author":"Ana"}'`);
+    sent.length = 0;
+    state.fetched = [];
+
+    state.origin = { url: 'https://acme.example/a', path: 'Guides', createdAt: '2026-12-29T14:00:00Z', state: 'draft' };
+    const epoch = async (): Promise<number> =>
+      (await pool.query<{ cache_epoch: number }>('SELECT cache_epoch FROM collections WHERE id = $1', [COLLECTION])).rows[0]!.cache_epoch;
+    const before = await epoch();
+    expect(await sync()).toMatchObject({ ingested: 0, bumped: 0 });
+    const { rows } = await pool.query<{ metadata: object; version: number }>('SELECT metadata, version FROM documents');
+    expect(rows).toHaveLength(2);
+    for (const { metadata, version } of rows) {
+      expect(metadata).toMatchObject({
+        team: 'ops', connector: 'zendesk', source_author: 'Ana', source_url: 'https://acme.example/a', source_path: 'Guides',
+        source_created_at: '2026-12-29T14:00:00.000Z', source_state: 'draft',
+      });
+      expect(version).toBe(1);
+    }
+    expect([sent, state.fetched]).toEqual([[], []]);
+    // The cached answers of the collection go once, and not again when nothing changed.
+    const after = await epoch();
+    expect(after).toBeGreaterThan(before);
+    await sync();
+    expect(await epoch()).toBe(after);
+  });
+
+  it('removes the names of the authors when the installation stops keeping them', async () => {
+    const { state, connector } = fakeSource(articles(1));
+    state.origin = { author: 'Ana', path: 'Guides' };
+    const named = await connect(connector);
+    await named.sync();
+    const metadata = async (): Promise<object> => (await named.pool.query<{ metadata: object }>('SELECT metadata FROM documents')).rows[0]!.metadata;
+    expect(await metadata()).toMatchObject({ source_author: 'Ana', source_path: 'Guides' });
+
+    await named.sync(false, { authors: false });
+    expect(await metadata()).not.toHaveProperty('source_author');
+    expect(await metadata()).toMatchObject({ source_path: 'Guides' });
   });
 
   it('removes what is gone from the source', async () => {

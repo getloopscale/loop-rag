@@ -130,6 +130,13 @@ describeIntegration('the words of a workspace', () => {
     }
   });
 
+  it('follows a document that the service renames', async () => {
+    await withWorkspaceScope('ws-a', () =>
+      requests.query("UPDATE documents SET name = 'zebra.txt' WHERE id = $1", [documentOf('ws-a')]));
+    expect(await search('ws-a', 'giraffe zebra')).toEqual([giraffeOf('ws-a')]);
+    expect(await search('ws-b', 'giraffe zebra')).toEqual([]);
+  });
+
   it('cannot be called by a role that is not of the service', async () => {
     const { rows } = await superuser.query<{ allowed: boolean }>(
       `SELECT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(p.proacl) a

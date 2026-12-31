@@ -54,6 +54,7 @@ function stubDocsRepo(knownDocIds: readonly string[]): DocumentsRepository {
     deleteAtomic: notImpl as DocumentsRepository['deleteAtomic'],
     hasLiveJob: notImpl as DocumentsRepository['hasLiveJob'],
     checkExternalId: notImpl as DocumentsRepository['checkExternalId'],
+    describe: notImpl as DocumentsRepository['describe'],
     updateWithVersionBump: notImpl as DocumentsRepository['updateWithVersionBump'],
   };
 }

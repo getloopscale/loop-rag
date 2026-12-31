@@ -27,6 +27,7 @@ import { isRestrictedDocumentKey, NOBODY, restrictedDocumentKey, type DocumentRe
 import type { DocumentsRepository } from '../store/documents-store.js';
 
 import { credentialBinding, type CredentialVault } from './credential-vault.js';
+import { ORIGIN_KEYS, originMetadata, type OriginMetadata } from './source-origin.js';
 import {
   OAuthRevokedError,
   type OAuthCredential,
@@ -79,6 +80,8 @@ export interface ConnectorSyncDeps {
    * microsoft-365 / s3.
    */
   readonly connectorFactory: (providerId: string, credentialMaterial: string) => Connector;
+  /** Whether to save who wrote each item (default yes). */
+  readonly authors?: boolean;
 }
 
 export interface SyncOptions {
@@ -254,6 +257,7 @@ interface Run {
 
 function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly lost: boolean }): Run {
   const { items } = deps;
+  const authors = deps.authors !== false;
   const start = new Date();
   const totals = { ingested: 0, deleted: 0, bumped: 0, failed: 0 };
   let failuresInARow = 0;
@@ -292,6 +296,15 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
       },
       'connector.sync.item_failed',
     );
+  }
+
+  const describe = (externalId: string, set: OriginMetadata, remove: readonly string[]): Promise<void> =>
+    deps.documentsRepo.describe(conn.workspace_id, conn.collection_id, externalId, { set, remove });
+
+  /** The listing says where an item is even when its text did not change. What only the text tells stays. */
+  async function describeUnchanged(item: SourceRef): Promise<void> {
+    if (isOfAnother(item.externalId)) return;
+    await describe(documentKey(item.externalId), originMetadata(item, undefined, authors), authors ? [] : ['source_author']);
   }
 
   async function bring(connector: Connector, item: SourceRef): Promise<void> {
@@ -340,6 +353,7 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
           metadata: {
             raw_content: content.text,
             connector: conn.provider_id,
+            ...originMetadata(item, content, authors),
             ingest_mode: 'fast',
             ...(content.ocr_gap === true ? { ocr_gap: true } : {}),
             ...(content.page_starts === undefined ? {} : { page_starts: content.page_starts }),
@@ -354,6 +368,9 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
     if (outcome.kind === 'collection_not_found') throw new Error(`collection ${conn.collection_id} does not exist`);
     if (outcome.kind === 'deleting_conflict') {
       return keepFailure(item, { step: 'save', code: 'internal_error', message: 'The document was being removed. The next run tries again.' }, outcome.kind);
+    }
+    if (outcome.kind === 'cached' && outcome.document.external_id === externalId) {
+      await describe(externalId, originMetadata(item, content, authors), ORIGIN_KEYS);
     }
     if (outcome.kind === 'version_bumped') totals.bumped += 1;
     if (outcome.kind !== 'cached') totals.ingested += 1;
@@ -439,6 +456,7 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
       for await (const item of sources) {
         if (item.removed === true) await remove(item.externalId);
         else if (item.error !== undefined || !(await items.isUnchanged(conn.id, item, start))) await bring(connector, item);
+        else await describeUnchanged(item);
       }
       const wasComplete = isComplete?.() === true;
       if (wasComplete) await removeMissing(connector);

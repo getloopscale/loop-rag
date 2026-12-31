@@ -1,4 +1,4 @@
-/** The words of a passage follow its text, and are a plain column, which a dump has (#456). */
+/** The words of a passage follow its text, its section and the name of its document, and are a plain column, which a dump has (#456). */
 import { beforeEach, afterAll, expect, it } from 'vitest';
 
 import { getPool, setupCleanDb } from '../_helpers/db.js';
@@ -7,7 +7,7 @@ import { describeIntegration } from '../_helpers/env.js';
 describeIntegration('the search vector of a passage', () => {
   setupCleanDb({ beforeEach, afterAll });
 
-  it('is written with the text, and nothing else can write it', async () => {
+  it('is written with what it comes from, and nothing else can write it', async () => {
     const pool = await getPool();
     await pool.query(`INSERT INTO workspaces (id, name) VALUES ('ws', 'ws') ON CONFLICT DO NOTHING`);
     await pool.query(`INSERT INTO collections (id, workspace_id, name) VALUES ('col', 'ws', 'c')`);
@@ -21,7 +21,7 @@ describeIntegration('the search vector of a passage', () => {
       (
         await pool.query(
           `SELECT text_search @@ to_tsquery('english', 'giraffe') AS giraffe,
-                  text_search = looprag_search_vector(text) AS follows FROM chunks`,
+                  text_search = looprag_passage_vector(text, d.name, section_title) AS follows FROM chunks JOIN documents d ON d.id = document_id`,
         )
       ).rows[0];
 

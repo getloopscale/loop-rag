@@ -68,7 +68,8 @@ export type {
   QueryOptions,
   AnswerOptions,
 } from './types.js';
-export { PipelineError } from './types.js';
+export { EVIDENCE_TRIALS, PipelineError } from './types.js';
+export type { EvidenceTrial } from './types.js';
 export { ANSWER_PROMPT_ID } from './_internal/prompt.js';
 export { embeddedText } from './_internal/outline.js';
 

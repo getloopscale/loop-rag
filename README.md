@@ -67,6 +67,7 @@ curl -X POST http://localhost:8787/v1/answers \
 | **Node** | ≥ 22 (the API package; the `core` library alone runs on ≥ 20) |
 | **Postgres** | any instance with the `vector` extension — RDS, Supabase, Neon, or the bundled container |
 | **LLM key** | `OPENAI_API_KEY` for embeddings + generation (Anthropic and Cohere are optional alternatives) |
+| **Models of an answer** | `LOOPRAG_CHOICE_MODEL` chooses the passages and `LOOPRAG_ANSWER_MODEL` writes the answer. Both are the default model of the provider when absent. |
 | **pnpm** | 10.34.4 (pinned via `packageManager`) |
 | **Optional** | `ffmpeg` on `PATH` for the frames of a video (the image does not have it, and `audio_only` does not need it) · a `docling-serve` instance for high-fidelity OCR |
 
@@ -196,7 +197,7 @@ with zero external calls** in unit tests.
 
 | Stage | Implementations |
 |---|---|
-| **Loaders** | Text · Markdown (`remark`) · HTML (`rehype`) · PDF (`unpdf`) · Office `docx/pptx/xlsx` (`officeparser`) · CSV (`papaparse`) · Images (`tesseract.js` OCR) · Audio (Whisper) · Video (`ffmpeg` frames + Whisper) · Docling (opt-in, high fidelity) |
+| **Loaders** | Text · Markdown (`remark`) · HTML (`rehype`) · PDF (`unpdf`) · Office `docx/pptx/xlsx` (`officeparser`) · CSV (`papaparse`) · Images (OCR with PP-OCRv6, or `tesseract.js`) · Audio (Whisper) · Video (`ffmpeg` frames + Whisper) · Docling (opt-in, high fidelity) |
 | **Chunkers** | Recursive-character · Heading-aware · tiktoken token counting |
 | **Embedders** | OpenAI (`text-embedding-3-small` / `-large`) · Cohere · caching wrapper · deterministic stub |
 | **Retrievers** | Vector (pgvector HNSW) · Keyword (Postgres FTS) · Hybrid (RRF) + metadata filters (`$eq $ne $gt $gte $lt $lte $in $nin $and $or $not`, NULL-safe) |
@@ -218,7 +219,7 @@ A document is not always text. LoopRag turns each format into searchable chunks 
 | `.pdf` | Text layer plus reconstructed **tables** (guarded by a false-positive oracle); in `hi_res`, embedded images are OCR'd too | `text`, `table`, `image` |
 | `.docx` `.pptx` `.xlsx` | Text, with footnotes, headers, footers, comments and the notes of the speaker. **Hidden sheets and slides are indexed**, marked as hidden. A row of a sheet has the name of each column (`Product: Pen \| Price: 1.5`), and its passages have the name of the sheet. In `hi_res`, **tables** are passages of their own, with the raw matrix in metadata, and those of Word and PowerPoint are markdown grids; up to 50 embedded pictures are read with OCR, where they are in the document | `text`, `table`, `image` |
 | `.csv` | Rows rendered readable | `text` |
-| `.png` `.jpg` | OCR'd text (`tesseract.js`) | `image` |
+| `.png` `.jpg` | OCR'd text (PP-OCRv6, or `tesseract.js`) | `image` |
 | audio | Transcript | `audio` |
 | `.mp4` `.webm` `.ogg` `.mov` | Audio transcript **and** sampled key-frames OCR'd — pick tracks with `video_mode` (`audio_only` / `video_only` / `audio_video`) | `video` |
 
@@ -233,12 +234,29 @@ A page with next to no text and a picture over most of it is a scan, and the ser
 OCR, in English, Portuguese and Spanish, also when the other pages have text. A PDF with next to no
 text at all has every picture read.
 
+The PP-OCRv6 models come with the image and read photos, pages on their side and columns, with no
+network. A page on its side is turned before it is read. The log has the engine and the confidence of each
+picture. What the models are not sure of is left out, because most of it would be words that the page does
+not have. They were measured in English, Spanish and Portuguese, and also know the letters of the other
+languages of Western Europe, Chinese and Japanese. They do not read Cyrillic, Arabic or Hebrew.
+
 When a scanned page gives no text, or comes after the first 50 pictures, the document gets
 `metadata.ocr_gap = true`: a part of it could not be read. Only the server sets it, and the log
 has a line that starts with `[ingest] ocr_gap detected`.
 
 "Next to no text" is fewer than 300 characters in the page. For the whole PDF it is the average, and
 `LOOPRAG_OCR_GAP_CHARS_PER_PAGE` changes it.
+
+The worker reads these files, and so do the pictures and every PDF or Office file sent with
+`ingest_mode=hi_res`. The upload answers at once with the status `pending`, and the document is `ready`
+when its text is there. When no text is found, it is `failed`, with the reason in `failure`.
+
+| Variable | Value |
+| --- | --- |
+| `LOOPRAG_CONNECTOR_AUTHORS` | `off` does not keep who wrote each item of a connector. The next run removes the names of what it lists. On when absent. |
+| `LOOPRAG_OCR_ENGINES` | How many pictures a process reads at the same time. 1 when absent. Each one takes a processor and up to about 450 MB while it reads a large page. |
+| `LOOPRAG_OCR_MODELS` | The folder with the PP-OCRv6 models. The image sets it. When it is empty, Tesseract reads the pictures. Outside the image, `scripts/download-ocr-models.sh <folder>` downloads them. |
+| `LOOPRAG_OCR_PICTURE_SECONDS` | How long one picture may take. 120 when absent. A page that takes longer is left out, and the document gets `ocr_gap`. |
 
 For long or difficult scans, run an external
 [`docling-serve`](https://github.com/docling-project/docling-serve) and set `LOOPRAG_DOCLING_URL`. It then
@@ -251,7 +269,7 @@ reads the scans, and every PDF sent with `ingest_mode=hi_res`. When it fails, th
 
 ### Keeping the uploaded files
 
-LoopRag stores the text of a file and drops the file. To keep it too, give the server and the worker a bucket that speaks the S3 protocol:
+LoopRag stores the text of a file and drops the file. One that needs OCR waits in the database until the worker has read it. To keep the files, give the server and the worker a bucket that speaks the S3 protocol:
 
 | Variable | Value |
 | --- | --- |
@@ -549,6 +567,22 @@ Connect an external source once, then sync it incrementally. Twelve providers sh
 `notion` · `github` · `s3` · `slack` · `web` (crawler)
 
 A scanned PDF that a connector brings is read with OCR, as in a direct upload.
+
+A document of a connector has these fields in its `metadata`, each one when the source tells it. The names
+are the same for every source, and times are in UTC:
+
+| Field | What it has |
+|---|---|
+| `connector` | The source, such as `slack` |
+| `source_url` | The address where a person opens the item |
+| `source_path` | The folder, channel, space, project or repository |
+| `source_author` | Who wrote it |
+| `source_created_at`, `source_modified_at` | When, such as `2026-12-29T14:00:00.000Z` |
+| `source_state` | The state in the source, such as `Done` or `draft` |
+
+A search can filter by them: `{"connector": "slack", "source_modified_at": {"$gte": "2026-12-01"}}`. The
+name of an author is personal data. It goes away with the document, and `LOOPRAG_CONNECTOR_AUTHORS=off`
+does not keep it. Slack needs the scope `users:read` to tell the names.
 
 Everybody in the workspace finds what a connection brings. A Google Drive connection can keep the readers
 of Drive instead, with `"readable_by": "source"` when you connect it:

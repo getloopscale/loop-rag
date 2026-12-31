@@ -15,6 +15,7 @@
 # `enterprise` is EnterpriseRAG-Bench (enterprise.py): DOCUMENTS is how many of its documents to index,
 # 0 for all, and its own script judges, with JUDGE_MODEL and, with CORRECTION=yes, its own correction
 # of the reference documents. The leaderboard has scores of all the documents, with gpt-5.4 and CORRECTION.
+# SETTINGS changes LoopRag for this run, as in "LOOPRAG_TRIALS=closest LOOPRAG_ANSWER_MODEL=gpt-6.1-sol".
 set -euo pipefail
 cd "$(dirname "$0")"
 system=$1 half=$2 dollars=$3 output=$4
@@ -23,6 +24,14 @@ mkdir -p "$output"
 output=$(cd "$output" && pwd)
 key=${OPENAI_API_KEY:?the proxy needs the key of the provider}
 unset OPENAI_API_KEY
+
+for setting in ${SETTINGS:-}; do
+  case "$setting" in
+    LOOPRAG_TRIALS=* | LOOPRAG_CHOICE_MODEL=* | LOOPRAG_ANSWER_MODEL=*) export "${setting?}" ;;
+    *) echo "a run cannot change this setting: $setting" >&2; exit 2 ;;
+  esac
+done
+echo "${SETTINGS:-none}" >"$output/settings.md"
 
 measuring=(uv run --no-sync python)
 stack() { :; }
@@ -120,6 +129,8 @@ if [ "${JUDGE:-}" = yes ]; then
 fi
 {
   echo "### $system, $half"
+  echo
+  echo "Settings of the run: $(cat "$output/settings.md")"
   echo
   if [[ "$half" = wixqa* || "$half" = vidore* ]]; then
     cat "$output/set.json"

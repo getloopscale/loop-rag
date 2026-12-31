@@ -273,6 +273,7 @@ export function bearerAuth(
       return c.json(
         { error: 'service_unavailable', message: 'Authentication backend unavailable' },
         503,
+        { 'Retry-After': '1' },
       );
     }
     if (principal === null) {

@@ -55,6 +55,7 @@ function makeRepos() {
     deleteAtomic: vi.fn<DocumentsRepository['deleteAtomic']>(),
     hasLiveJob: vi.fn<DocumentsRepository['hasLiveJob']>(),
     checkExternalId: vi.fn<DocumentsRepository['checkExternalId']>(),
+    describe: vi.fn<DocumentsRepository['describe']>(),
     updateWithVersionBump: vi.fn<DocumentsRepository['updateWithVersionBump']>(),
   };
   const checkpointsRepo: CheckpointsRepository = {
@@ -95,7 +96,8 @@ describe('setupWorker', () => {
     });
 
     expect(start).toHaveBeenCalledOnce();
-    expect(work).toHaveBeenCalledOnce();
+    // The scans have a loop of their own, so that they hold nobody back (#540).
+    expect(work.mock.calls.map(([name]) => name)).toEqual(['ingest_document', 'ingest_scan']);
     const [jobName, opts, registered] = work.mock.calls[0]!;
     expect(jobName).toBe('ingest_document');
     expect(opts).toEqual({ batchSize: 1, pollingIntervalSeconds: 0.5 }); // default sequential batchSize

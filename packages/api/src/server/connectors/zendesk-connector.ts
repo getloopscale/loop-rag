@@ -8,7 +8,7 @@
  * `fetch` gets one article and composes its title + HTML body → text (via `fileToText`). The
  * `article:{id}` is the stable `external_id`.
  */
-import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag-core/connectors';
+import type { Connector, DiscoverResult, SourceContent, SourceOrigin, SourceRef } from 'looprag-core/connectors';
 
 import { fileToText, FileParseError } from '../ingest/file-to-text.js';
 
@@ -25,6 +25,7 @@ export interface ZendeskArticleRef {
   readonly title: string;
   /** Empty when Zendesk does not tell. */
   readonly updatedAt: string;
+  readonly origin?: SourceOrigin;
 }
 
 /** Narrow port over the Zendesk REST API (the DIP boundary; raw-fetch impl in `zendesk-client.ts`). */
@@ -86,11 +87,12 @@ export function createZendeskConnector(client: ZendeskClient): Connector {
 
     async discover(): Promise<DiscoverResult> {
       const articles = await client.listArticles();
-      const sources: SourceRef[] = articles.map(({ id, title, updatedAt }) => ({
+      const sources: SourceRef[] = articles.map(({ id, title, updatedAt, origin }) => ({
         externalId: `${ID_PREFIX}${id}`,
         name: title,
         mimeType: 'text/html',
         ...(updatedAt === '' ? {} : { version: updatedAt }),
+        ...(origin === undefined ? {} : { origin }),
         removed: false,
       }));
       return { sources: fromArray(sources), nextCursor: '', isComplete: () => true };

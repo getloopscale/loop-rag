@@ -50,31 +50,62 @@ function columnOf(cell: OfficeNodeLike): number | undefined {
 }
 
 /** A format like `0.0%`, and not one that only quotes the sign, like `0" % of the total"`. */
-const isPercentage = (format: unknown): boolean =>
-  typeof format === 'string' && format.replace(/"[^"]*"|\\.|\[[^\]]*\]/gu, '').includes('%');
+const isPercentage = (format: string): boolean =>
+  format.replace(/"[^"]*"|\\.|\[[^\]]*\]/gu, '').includes('%');
+
+/** The parts of a format: a quoted text, an escaped character, a currency, another bracket, a space as wide as a character, a fill, digits, or one character. */
+const FORMAT_PARTS = /"([^"]*)"|\\(.)|\[\$([^\]-]*)[^\]]*\]|\[[^\]]*\]|_.|\*.|(General|[0#?][0#?.,]*)|(.)/gu;
+const SAYS_SOMETHING = /[\p{L}\p{Sc}°%]/u;
+
+/** What the format writes before and after the number, such as `R$` or `kg`. */
+function unitsOf(format: string): readonly [before: string, after: string] {
+  const sides: [string, string] = ['', ''];
+  let hasDigits = false;
+  for (const [, quoted, escaped, currency, digits, other = ''] of format.matchAll(FORMAT_PARTS)) {
+    if (other === ';') break; // What follows is for negative numbers.
+    if (digits !== undefined) {
+      // A comma at the end divides the number by a thousand, so its unit is not the one of the stored number.
+      if (digits.endsWith(',')) return ['', ''];
+      hasDigits = true;
+      continue;
+    }
+    sides[hasDigits ? 1 : 0] += quoted ?? escaped ?? currency ?? (/[\p{Sc} ]/u.test(other) ? other : '');
+  }
+  const [before, after] = sides.map((side) => (SAYS_SOMETHING.test(side) ? side.trim() : '')) as [string, string];
+  return [before, after];
+}
+
+const isNumber = (cell: OfficeNodeLike): boolean => (cell.metadata as { valueType?: unknown } | undefined)?.valueType === 'number';
 
 /**
- * What a cell says. The parser already writes a date as a date. A percentage is stored as a fraction,
- * and it keeps all its digits here, also those that the format of the cell hides.
+ * What a cell says. The parser already writes a date as a date.
+ * A number keeps all its digits, also those that the format of the cell hides: a percentage is stored as
+ * a fraction, and a unit goes next to the number.
  */
 function cellText(cell: OfficeNodeLike): string {
   const text = textOf(cell);
-  const { valueType, numberFormat } = (cell.metadata ?? {}) as { valueType?: unknown; numberFormat?: unknown };
-  if (valueType !== 'number' || !isPercentage(numberFormat) || !Number.isFinite(Number(text))) return text;
-  return `${Number((Number(text) * 100).toPrecision(15))}%`;
+  const { numberFormat } = (cell.metadata ?? {}) as { numberFormat?: unknown };
+  if (!isNumber(cell) || typeof numberFormat !== 'string' || text === '' || !Number.isFinite(Number(text))) return text;
+  if (isPercentage(numberFormat)) return `${Number((Number(text) * 100).toPrecision(15))}%`;
+  const [before, after] = unitsOf(numberFormat);
+  return [before, text, after].filter((part) => part !== '').join(' ');
 }
 
-/** The rows of a `table` or `sheet` node, each value with the column it is in. */
-export function placedRows(node: OfficeNodeLike): PlacedCell[][] {
-  return (node.children ?? [])
+/** The rows of a `table` or `sheet` node that have a value, each value with its column and its cell. */
+const filledRows = (node: OfficeNodeLike): { column: number; value: string; cell: OfficeNodeLike }[][] =>
+  (node.children ?? [])
     .filter((row) => row.type === 'row')
     .map((row) =>
       (row.children ?? [])
         .filter((cell) => cell.type === 'cell')
-        .map((cell, order): PlacedCell => [columnOf(cell) ?? order, cellText(cell)])
-        .filter(([, value]) => value !== ''),
-    );
-}
+        .map((cell, order) => ({ column: columnOf(cell) ?? order, value: cellText(cell), cell }))
+        .filter(({ value }) => value !== ''),
+    )
+    .filter((row) => row.length > 0);
+
+/** The rows of a `table` or `sheet` node that have a value, each value with the column it is in. */
+export const placedRows = (node: OfficeNodeLike): PlacedCell[][] =>
+  filledRows(node).map((row) => row.map(({ column, value }): PlacedCell => [column, value]));
 
 /** The start of a table as a grid, with an empty string in each empty cell. `null` when it has no text. */
 export function gridOf(rows: readonly (readonly PlacedCell[])[]): TableGrid | null {
@@ -99,12 +130,13 @@ export function withGaps(row: readonly PlacedCell[]): PlacedCell[] {
 
 /**
  * Where the names of the columns of a sheet are: the first row with three values that are not all
- * numbers. A title above them has one value. With two columns the first row can also be the first
- * line of a form (`Name | Ana`), so there are no names. -1 when nothing tells.
+ * numbers, with a unit or not. A title above them has one value. With two columns the first row can also
+ * be the first line of a form (`Name | Ana`), so there are no names. -1 when nothing tells.
  */
-export function rowOfNames(rows: readonly (readonly PlacedCell[])[]): number {
-  return rows.slice(0, 20).findIndex((row) => row.length >= 3 && row.some(([, value]) => /\p{L}/u.test(value)));
-}
+export const rowOfNames = (sheet: OfficeNodeLike): number =>
+  filledRows(sheet)
+    .slice(0, 20)
+    .findIndex((row) => row.length >= 3 && row.some(({ value, cell }) => !isNumber(cell) && /\p{L}/u.test(value)));
 
 /** True when a grid is a real table per D3: ≥ 2 columns AND ≥ 1 body row (≥ 2 rows total). */
 export function isEmittableTable(grid: TableGrid): boolean {

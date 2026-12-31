@@ -3,6 +3,7 @@ import { ChunkerError } from 'looprag-core/chunkers';
 import { EmbedderError } from 'looprag-core/embedders';
 import { LoaderError } from 'looprag-core/loaders';
 
+import { FileParseError } from './file-to-text.js';
 import { isPassingFailure } from '../queue/ingest-recovery.js';
 
 /** The document has nothing to index. */
@@ -22,7 +23,7 @@ export function toDocumentFailure(error: unknown): DocumentFailure {
   if (error instanceof EmbedderError) {
     return { code: 'embedding_failed', message: 'The embedding model refused the text of the document.' };
   }
-  if (error instanceof LoaderError || error instanceof ChunkerError) {
+  if (error instanceof LoaderError || error instanceof ChunkerError || error instanceof FileParseError) {
     return { code: 'unreadable', message: 'The text of the document could not be read.' };
   }
   return { code: 'internal_error', message: 'The document could not be indexed. The log of the worker has the reason.' };

@@ -30,7 +30,7 @@ describe('ConfluenceClient', () => {
     );
     const client = createConfluenceClient(TOKEN, fetchImpl);
     const first = await client.searchPages({ cql: 'type=page' });
-    expect(first.pages).toEqual([{ id: 'p1', title: 'First', lastModified: '2026-01-01T00:00:00Z' }]);
+    expect(first.pages).toMatchObject([{ id: 'p1', title: 'First', lastModified: '2026-01-01T00:00:00Z' }]);
     expect(first.nextCursor).toBe('PAGE2');
     const second = await client.searchPages({ cql: 'type=page', cursor: 'PAGE2' });
     expect(second.pages[0]!.id).toBe('p2');

@@ -183,7 +183,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       deleteAtomic: vi.fn(),
       hasLiveJob: vi.fn(),
       checkExternalId: vi.fn(),
-      updateWithVersionBump: vi.fn(),
+      describe: vi.fn(), updateWithVersionBump: vi.fn(),
     }));
     const createCheckpointsRepo = vi.fn(() => ({
       writeCheckpoint: vi.fn(),
@@ -260,7 +260,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       deleteAtomic: vi.fn(),
       hasLiveJob: vi.fn(),
       checkExternalId: vi.fn(),
-      updateWithVersionBump: vi.fn(),
+      describe: vi.fn(), updateWithVersionBump: vi.fn(),
     }));
     const createCheckpointsRepo = vi.fn(() => ({
       writeCheckpoint: vi.fn(),
@@ -289,7 +289,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     // consumer, which always wires (the `web` provider needs neither a vault nor OAuth env), the webhook
     // delivery consumer (#243) and the one that writes the links to a renamed page (#356).
     await vi.waitFor(() => expect(queue.start).toHaveBeenCalledOnce()); // idem #187
-    expect(queue.work).toHaveBeenCalledTimes(10);
+    expect(queue.work).toHaveBeenCalledTimes(11);
     expect(createDocsRepo).toHaveBeenCalledWith(pool);
     expect(createCheckpointsRepo).toHaveBeenCalledWith(pool);
     expect(logFns.info).toHaveBeenCalledWith(
@@ -483,7 +483,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
         deleteAtomic: vi.fn(),
         hasLiveJob: vi.fn(),
         checkExternalId: vi.fn(),
-        updateWithVersionBump: vi.fn(),
+        describe: vi.fn(), updateWithVersionBump: vi.fn(),
       })),
       createPostgresCheckpointsRepository: vi.fn(() => ({
         writeCheckpoint: vi.fn(),
