@@ -24,7 +24,7 @@ import type { GenerateOptions, Message } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
-import { addUsage, closest, firstSearch, gatherEvidence, type Usage } from './_internal/evidence.js';
+import { addUsage, closest, firstSearch, gatherEvidence, type Usage, withModel } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
 import { isRefusal, refusalFor } from './_internal/refusal.js';
 import { standaloneQuestion } from './_internal/standalone-question.js';
@@ -69,6 +69,8 @@ export async function answerImpl(
     // into the global breaker D2 explicitly rejected.
     if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;
 
+    const writeOpts = withModel(generateOpts, deps.models?.write);
+
     const { question, searched, usage: rewriting } = await standaloneQuestion(deps, asked, opts, generateOpts);
     const about = searched === undefined ? {} : { searched_question: searched };
     const found = await correctiveRetrieve(deps, question, firstSearch(opts));
@@ -87,16 +89,17 @@ export async function answerImpl(
         updated_at: createdAt,
       } satisfies Partial<Answer>);
     }
-    const { attempts, usage: spent } = await gatherEvidence(deps, question, found, opts, generateOpts);
+    const layout = { showGaps: deps.trials?.has('ordered') === true };
+    const { attempts, usage: spent } = await gatherEvidence(deps, question, found, opts, withModel(generateOpts, deps.models?.choose));
     let chunks = attempts[0]!;
-    let { messages, shortIdMap } = buildMessages(question, chunks);
-    let llmResult = await deps.llmProvider.generate(messages, generateOpts);
+    let { messages, shortIdMap } = buildMessages(question, chunks, layout);
+    let llmResult = await deps.llmProvider.generate(messages, writeOpts);
     // M5: token ledger — every call that chose passages or wrote this answer.
     let usage = addUsage(addUsage(rewriting, spent), llmResult.usage);
     if (isRefusal(llmResult.text) && attempts[1] !== undefined) {
       chunks = attempts[1];
-      ({ messages, shortIdMap } = buildMessages(question, chunks));
-      llmResult = await deps.llmProvider.generate(messages, generateOpts);
+      ({ messages, shortIdMap } = buildMessages(question, chunks, layout));
+      llmResult = await deps.llmProvider.generate(messages, writeOpts);
       usage = addUsage(usage, llmResult.usage);
     }
     // EC-4 absorbed: when LLM emits no markers, citations is []; no throw.
@@ -126,7 +129,7 @@ export async function answerImpl(
             ...messages,
             { role: 'system', content: REGEN_CORRECTIVE_INSTRUCTION },
           ];
-          const regen = await deps.llmProvider.generate(regenMessages, generateOpts);
+          const regen = await deps.llmProvider.generate(regenMessages, writeOpts);
           finalText = regen.text;
           usage = addUsage(usage, regen.usage);
           citations = extractCitations(finalText, shortIdMap); // EC-3: re-extract

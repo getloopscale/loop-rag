@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from looprag_benchmark.proxy import Ledger, code_of, serve
+from looprag_benchmark.proxy import ANSWER_MODEL, Ledger, code_of, prepare, serve
 
 USAGE = {"prompt_tokens": 1_000_000, "completion_tokens": 1_000_000}
 
@@ -63,6 +63,17 @@ def test_every_system_gets_the_same_model_and_never_the_key(proxy):
     assert (path, authorization) == ("/chat/completions", "Bearer real-key")
     assert body == {"model": "gpt-6-luna", "max_completion_tokens": 4096, "messages": []}
     assert ledger.systems["dify"]["dollars"] == pytest.approx(0.60)
+
+
+def test_only_looprag_gets_a_model_that_the_run_names(monkeypatch):
+    chat = "chat/completions"
+    monkeypatch.setenv("LOOPRAG_ANSWER_MODEL", "gpt-6.1-sol")
+    assert prepare("looprag", chat, {"model": "gpt-6.1-sol"})["model"] == "gpt-6.1-sol"
+    assert prepare("looprag", chat, {"model": "gpt-5.4"})["model"] == ANSWER_MODEL
+    assert prepare("onyx", chat, {"model": "gpt-6.1-sol"})["model"] == ANSWER_MODEL
+    monkeypatch.setenv("LOOPRAG_CHOICE_MODEL", "a-model-without-a-price")
+    with pytest.raises(ValueError, match="no price"):
+        prepare("looprag", chat, {"model": "a-model-without-a-price"})
 
 
 def test_a_stream_is_counted_too(proxy):

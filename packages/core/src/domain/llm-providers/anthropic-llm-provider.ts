@@ -50,7 +50,7 @@ export interface AnthropicLlmProviderOptions {
   breakers?: BreakerRegistry;
 }
 
-const MODEL_DEFAULT = 'claude-haiku-5-5';
+export const ANTHROPIC_DEFAULT_MODEL = 'claude-haiku-5-5';
 /** Models up to Claude 4.6. Later ones answer 400 to a `temperature` that is not the default. */
 const TAKES_TEMPERATURE = /^claude-(3|(opus|sonnet|haiku)-4(-[0-6])?(-\d{8})?$)/;
 /** Anthropic requires `max_tokens`; default when the caller omits it. */
@@ -158,7 +158,7 @@ export function createAnthropicLlmProvider(opts: AnthropicLlmProviderOptions): L
     return client;
   };
 
-  const defaultModel = opts.model ?? MODEL_DEFAULT;
+  const defaultModel = opts.model ?? ANTHROPIC_DEFAULT_MODEL;
 
   return {
     async generate(messages: Message[], callOpts?: GenerateOptions): Promise<LlmResponse> {

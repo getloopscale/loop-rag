@@ -64,8 +64,9 @@ export interface BuildMessagesResult {
 export function buildMessages(
   question: string,
   chunks: ScoredChunk[],
+  { showGaps = false } = {},
 ): BuildMessagesResult {
-  const formatted = formatChunksForPrompt(chunks);
+  const formatted = formatChunksForPrompt(chunks, { showGaps });
   const userContent = `Context:\n${formatted.text}\n\nQuestion: ${question}`;
   return {
     messages: [

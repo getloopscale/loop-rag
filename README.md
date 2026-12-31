@@ -67,6 +67,7 @@ curl -X POST http://localhost:8787/v1/answers \
 | **Node** | ≥ 22 (the API package; the `core` library alone runs on ≥ 20) |
 | **Postgres** | any instance with the `vector` extension — RDS, Supabase, Neon, or the bundled container |
 | **LLM key** | `OPENAI_API_KEY` for embeddings + generation (Anthropic and Cohere are optional alternatives) |
+| **Models of an answer** | `LOOPRAG_CHOICE_MODEL` chooses the passages and `LOOPRAG_ANSWER_MODEL` writes the answer. Both are the default model of the provider when absent. |
 | **pnpm** | 10.34.4 (pinned via `packageManager`) |
 | **Optional** | `ffmpeg` on `PATH` for the frames of a video (the image does not have it, and `audio_only` does not need it) · a `docling-serve` instance for high-fidelity OCR |
 

@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `LOOPRAG_CHOICE_MODEL` and `LOOPRAG_ANSWER_MODEL` set the model that chooses the passages of an answer and the model that writes it. Without them, both are the default model of the provider, as before. The cache of answers keeps those of each model apart, so the answers in it are written again once after the update. (#543)
 - `LOOPRAG_OCR_ENGINES` sets how many pictures a process reads at the same time, 1 by default. Each upload started an engine of its own, so many uploads at once could use all the memory. `LOOPRAG_OCR_PICTURE_SECONDS` sets how long one picture may take, 60 by default. A page that takes longer is left out and the document gets `ocr_gap`. (#540)
 
 ### Fixed

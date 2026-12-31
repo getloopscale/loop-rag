@@ -101,6 +101,9 @@ on:
         description: How many questions get the noise sensitivity, the costly metric
         type: string
         default: '0'
+      benchmark_settings:
+        description: Settings of LoopRag to try, as in "LOOPRAG_TRIALS=closest LOOPRAG_ANSWER_MODEL=gpt-6.1-sol"
+        type: string
       benchmark_answers_run:
         description: Judge the answers of this earlier run again, and do not ask the system
         type: string
@@ -218,6 +221,7 @@ jobs:
           HALF: ${{ inputs.benchmark_half }}
           DOLLARS: ${{ inputs.benchmark_dollars }}
           SIZE: ${{ inputs.benchmark_size }}
+          SETTINGS: ${{ inputs.benchmark_settings }}
           JUDGE: ${{ inputs.benchmark_judge && 'yes' || 'no' }}
           NOISE_QUESTIONS: ${{ inputs.benchmark_noise_questions }}
           AGREEMENT: ${{ inputs.benchmark_agreement && 'yes' || 'no' }}

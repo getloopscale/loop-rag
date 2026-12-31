@@ -17,11 +17,14 @@
  * no side-effects. Callers add observability at their own layer.
  */
 import {
+  ANTHROPIC_DEFAULT_MODEL,
   createAnthropicLlmProvider,
   createOpenAILlmProvider,
   createStubLlmProvider,
+  OPENAI_DEFAULT_MODEL,
 } from 'looprag-core/llm-providers';
 import type { LlmProvider } from 'looprag-core/llm-providers';
+import { EVIDENCE_TRIALS, type EvidenceTrial } from 'looprag-core/pipeline';
 import type { BreakerRegistry } from 'looprag-core/resilience';
 
 export interface SelectLlmProviderOptions {
@@ -44,6 +47,28 @@ export interface SelectLlmProviderOptions {
 /** Whether the environment selects Anthropic. Without its key the selection falls to OpenAI. */
 function selectsAnthropic(env: NodeJS.ProcessEnv): boolean {
   return (env['LOOPRAG_LLM_PROVIDER'] ?? '').toLowerCase() === 'anthropic' && (env['ANTHROPIC_API_KEY'] ?? '').length > 0;
+}
+
+export interface AnswerModels {
+  /** The model that chooses the passages. */
+  readonly choose: string;
+  /** The model that writes the answer. */
+  readonly write: string;
+}
+
+/** The models of the two steps of an answer, of the provider that the environment selects (#543). */
+export function selectAnswerModels(env: NodeJS.ProcessEnv = process.env): AnswerModels {
+  const byDefault = selectsAnthropic(env) ? ANTHROPIC_DEFAULT_MODEL : OPENAI_DEFAULT_MODEL;
+  // `||`: a chart renders an unset value as an empty string.
+  return { choose: env['LOOPRAG_CHOICE_MODEL'] || byDefault, write: env['LOOPRAG_ANSWER_MODEL'] || byDefault };
+}
+
+/** The changes of the evidence that a measurement turns on. An installation has none. */
+export function selectTrials(env: NodeJS.ProcessEnv = process.env): ReadonlySet<EvidenceTrial> {
+  const named = (env['LOOPRAG_TRIALS'] ?? '').split(',').map((name) => name.trim()).filter((name) => name !== '');
+  const unknown = named.filter((name) => !(EVIDENCE_TRIALS as readonly string[]).includes(name));
+  if (unknown.length > 0) throw new Error(`LOOPRAG_TRIALS has unknown names: ${unknown.join(', ')}. Known: ${EVIDENCE_TRIALS.join(', ')}`);
+  return new Set(EVIDENCE_TRIALS.filter((name) => named.includes(name)));
 }
 
 export function selectLlmProvider(opts: SelectLlmProviderOptions = {}): LlmProvider {

@@ -12,7 +12,7 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { GenerateOptions, LlmResponse } from '../../llm-providers/types.js';
 import { neighbourPassages } from '../../retrievers/neighbour-passages.js';
 import { DEFAULT_TOP_K, queryImpl } from '../query.js';
-import type { AnswerOptions, PipelineDeps } from '../types.js';
+import type { AnswerOptions, EvidenceTrial, PipelineDeps } from '../types.js';
 
 import { formatChunksForPrompt } from './citations.js';
 
@@ -63,6 +63,41 @@ SEARCH: a short search for one thing that is still missing, in the language of t
 - Search for each document, place or item apart, and use the names that the passages gave you.
 - For something with a number or a code, write only what it is and that number, such as "invoice 4417".`;
 
+/** Asks for the passages of each part of the question, and not of the question as a whole (#541). */
+export const PARTS_RULE = `- First find the parts of the question: each thing, person, period or condition that it asks about. Then choose for each part. No part stays without a passage when one deals with it.`;
+
+/** How much to add of what was found and not chosen: about 3,000 tokens. */
+export const CLOSEST_CHARACTERS = 12_000;
+
+/**
+ * The closest passage of each document that was found and not chosen. The document that an answer lacks is
+ * most often among the first of them (#541), and a second passage of one document would take its place.
+ */
+function closestOfTheRest(found: readonly ScoredChunk[], given: readonly ScoredChunk[]): ScoredChunk[] {
+  const documents = new Set(given.map((passage) => passage.document_id));
+  let left = CLOSEST_CHARACTERS;
+  const added: ScoredChunk[] = [];
+  for (const passage of found) {
+    if (documents.has(passage.document_id)) continue;
+    left -= passage.text.length;
+    if (left < 0) break;
+    documents.add(passage.document_id);
+    added.push(passage);
+  }
+  return added;
+}
+
+/** The passages of each document together and in its order. The first document stays the first. */
+function inTheOrderOfTheDocument(passages: readonly ScoredChunk[]): ScoredChunk[] {
+  const byDocument = new Map<string, ScoredChunk[]>();
+  for (const passage of passages) {
+    const known = byDocument.get(passage.document_id);
+    if (known === undefined) byDocument.set(passage.document_id, [passage]);
+    else known.push(passage);
+  }
+  return [...byDocument.values()].flatMap((ofOne) => ofOne.sort((a, b) => a.index - b.index));
+}
+
 /** The options of the first search of an answer. */
 export function firstSearch(opts: AnswerOptions): AnswerOptions {
   return { ...opts, top_k: Math.max(opts.top_k ?? 0, FIRST_TOP_K) };
@@ -71,6 +106,11 @@ export function firstSearch(opts: AnswerOptions): AnswerOptions {
 /** What a refusal shows of the first search: as many passages as the caller asked for. */
 export function closest(found: ScoredChunk[], opts: AnswerOptions): ScoredChunk[] {
   return found.slice(0, opts.top_k ?? DEFAULT_TOP_K);
+}
+
+/** The options of the calls of one step. A model that the caller names is the one of every step. */
+export function withModel(options: GenerateOptions, model: string | undefined): GenerateOptions {
+  return options.model !== undefined || model === undefined ? options : { ...options, model };
 }
 
 export type Usage = LlmResponse['usage'];
@@ -129,6 +169,8 @@ export async function gatherEvidence(
 ): Promise<Evidence> {
   const chosen = new Map<string, ScoredChunk>();
   const seen = new Map(first.map((passage) => [passage.id, passage]));
+  const trials = deps.trials ?? new Set<EvidenceTrial>();
+  const system = trials.has('parts') ? EVIDENCE_PROMPT.replace('\n- Choose each', `\n${PARTS_RULE}\n- Choose each`) : EVIDENCE_PROMPT;
   let candidates = first;
   let usage: Usage;
   const search = ({ text, all }: Search): Promise<ScoredChunk[]> => {
@@ -148,7 +190,7 @@ export async function gatherEvidence(
     const { text, shortIdMap } = formatChunksForPrompt(shown);
     const reply = await deps.llmProvider.generate(
       [
-        { role: 'system', content: EVIDENCE_PROMPT },
+        { role: 'system', content: system },
         { role: 'user', content: `Passages:\n${text}\n\n${made}Question: ${question}` },
       ],
       generateOpts,
@@ -167,25 +209,28 @@ export async function gatherEvidence(
 
     made += searches.map(({ text, all }) => `${all ? 'ALL' : 'SEARCH'} already made: ${text}\n`).join('');
     const found = await Promise.all(searches.map(search));
-    candidates = [];
+    const offered = new Map<string, ScoredChunk>();
     for (const passage of found.flat()) {
-      if (seen.has(passage.id)) continue;
-      seen.set(passage.id, passage);
-      candidates.push(passage);
+      if (trials.has('again') ? chosen.has(passage.id) : seen.has(passage.id)) continue;
+      if (!seen.has(passage.id)) seen.set(passage.id, passage);
+      offered.set(passage.id, passage);
     }
+    candidates = [...offered.values()];
     if (candidates.length === 0) break;
   }
   const found = [...seen.values()];
   // The rest of a chosen document costs little, and often has the sentence next to the chosen one.
   const documents = new Set([...chosen.values()].map((passage) => passage.document_id));
   const evidence = found.filter((passage) => documents.has(passage.document_id));
+  const arranged = trials.has('ordered') ? inTheOrderOfTheDocument : (passages: ScoredChunk[]): ScoredChunk[] => passages;
   const withNeighbours = async (passages: ScoredChunk[], around: Iterable<ScoredChunk>): Promise<ScoredChunk[]> => {
     const read = await neighbourPassages(deps.pool, [...around].slice(0, READ_AROUND), opts);
     const known = new Set(passages.map((passage) => passage.id));
-    return [...passages, ...read.filter((passage) => !known.has(passage.id))];
+    return arranged([...passages, ...read.filter((passage) => !known.has(passage.id))]);
   };
   if (evidence.length === 0) return { attempts: [await withNeighbours(found, first)], usage };
-  const attempt = await withNeighbours(evidence, chosen.values());
+  const rest = trials.has('closest') ? closestOfTheRest(found, evidence) : [];
+  const attempt = [...(await withNeighbours(evidence, chosen.values())), ...rest];
   if (evidence.length === found.length) return { attempts: [attempt], usage };
   return { attempts: [attempt, await withNeighbours(found, [...chosen.values(), ...first])], usage };
 }

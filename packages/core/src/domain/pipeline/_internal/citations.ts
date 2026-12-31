@@ -44,10 +44,16 @@ export function shortIdFor(chunkId: string): string {
 /** `[abc1234]`, and also the passages that a model writes together: `[abc1234, def5678]`. */
 const CITATION_PATTERN = /\[([a-z0-9_]{7,8}(?:\s*[,;]\s*[a-z0-9_]{7,8})*)\]/gi;
 
-export function formatChunksForPrompt(chunks: ScoredChunk[]): FormattedChunks {
+/** Between two passages of a document with text between them that is not there. */
+const MISSING_TEXT = '[...]';
+
+export function formatChunksForPrompt(chunks: ScoredChunk[], { showGaps = false } = {}): FormattedChunks {
   const shortIdMap = new Map<string, ScoredChunk>();
   const lines: string[] = [];
+  let before: ScoredChunk | undefined;
   for (const chunk of chunks) {
+    if (showGaps && before?.document_id === chunk.document_id && chunk.index !== before.index + 1) lines.push(MISSING_TEXT);
+    before = chunk;
     const passage = `(${originOf(chunk.document_name, chunk.metadata['headingPath'])})\n${chunk.text}`;
     const shortId = shortIdFor(chunk.id);
     if (shortIdMap.has(shortId)) {

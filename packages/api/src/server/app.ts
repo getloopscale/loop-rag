@@ -84,7 +84,7 @@ import { selectEmbedder } from './providers/embedder-selection.js';
 // v9-M2 T1.2: the router's env-flag and token-cap reads are gone with the router.
 // T3.1 renames the module and deletes parseTokenCap outright.
 import { selectGrader } from './providers/grader-selection.js';
-import { selectLlmProvider } from './providers/llm-provider-selection.js';
+import { selectAnswerModels, selectLlmProvider, selectTrials } from './providers/llm-provider-selection.js';
 import { selectQueryRewriter } from './providers/query-rewriter-selection.js';
 import { selectReranker } from './providers/reranker-selection.js';
 import { createDispatchingRetriever } from './providers/retriever-selection.js';
@@ -505,6 +505,8 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache, breakers: Br
           retriever,
           ...(reranker !== undefined ? { reranker } : {}),
           llmProvider,
+          models: selectAnswerModels(),
+          trials: selectTrials(),
           ...(grader !== undefined ? { grader } : {}),
           ...(rewriter !== undefined ? { rewriter } : {}),
           ...(webSearch !== undefined ? { webSearch } : {}),
@@ -796,11 +798,12 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // M9 semantic cache (ADR D3) — OFF by default. When LOOPRAG_SEMANTIC_CACHE=on,
   // the answers handler embeds the query + reuses a cosine-similar cached answer.
   const semanticCacheEnabled = process.env['LOOPRAG_SEMANTIC_CACHE'] === 'on';
-  // M9 review DC-HIGH-2: answer-cache key tag = LLM provider + answer prompt.
-  // Switching the provider (M7) or changing the text of the prompt changes
+  // M9 review DC-HIGH-2: answer-cache key tag = LLM provider + its models + answer prompt.
+  // Switching the provider (M7) or a model, or changing the text of the prompt, changes
   // the tag → no stale-model answer is served for an unchanged corpus.
   const answerLlmProvider = process.env['LOOPRAG_LLM_PROVIDER'] ?? 'openai';
-  const answerModelTag = `${answerLlmProvider}:${ANSWER_PROMPT_ID}`;
+  const { choose, write } = selectAnswerModels();
+  const answerModelTag = `${answerLlmProvider}:${choose}:${write}:${ANSWER_PROMPT_ID}${[...selectTrials()].map((name) => `:${name}`).join('')}`;
   // v9-M3 T0.2 (ADR D1 + D4) — the absolute request deadline for POST /v1/answers is
   // resolved HERE, at the composition root (`architecture.md § 1`), never inside the
   // handler. Env-overridable so a mis-set ceiling is a config change rather than a
