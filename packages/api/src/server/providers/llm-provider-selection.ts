@@ -24,6 +24,7 @@ import {
   OPENAI_DEFAULT_MODEL,
 } from 'looprag-core/llm-providers';
 import type { LlmProvider } from 'looprag-core/llm-providers';
+import { EVIDENCE_TRIALS, type EvidenceTrial } from 'looprag-core/pipeline';
 import type { BreakerRegistry } from 'looprag-core/resilience';
 
 export interface SelectLlmProviderOptions {
@@ -60,6 +61,14 @@ export function selectAnswerModels(env: NodeJS.ProcessEnv = process.env): Answer
   const byDefault = selectsAnthropic(env) ? ANTHROPIC_DEFAULT_MODEL : OPENAI_DEFAULT_MODEL;
   // `||`: a chart renders an unset value as an empty string.
   return { choose: env['LOOPRAG_CHOICE_MODEL'] || byDefault, write: env['LOOPRAG_ANSWER_MODEL'] || byDefault };
+}
+
+/** The changes of the evidence that a measurement turns on. An installation has none. */
+export function selectTrials(env: NodeJS.ProcessEnv = process.env): ReadonlySet<EvidenceTrial> {
+  const named = (env['LOOPRAG_TRIALS'] ?? '').split(',').map((name) => name.trim()).filter((name) => name !== '');
+  const unknown = named.filter((name) => !(EVIDENCE_TRIALS as readonly string[]).includes(name));
+  if (unknown.length > 0) throw new Error(`LOOPRAG_TRIALS has unknown names: ${unknown.join(', ')}. Known: ${EVIDENCE_TRIALS.join(', ')}`);
+  return new Set(EVIDENCE_TRIALS.filter((name) => named.includes(name)));
 }
 
 export function selectLlmProvider(opts: SelectLlmProviderOptions = {}): LlmProvider {

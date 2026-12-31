@@ -59,7 +59,7 @@ export async function* answerStreamImpl(
 
   for (const attempt of attempts) {
     chunks = attempt;
-    const built = buildMessages(question, attempt);
+    const built = buildMessages(question, attempt, { showGaps: deps.trials?.has('ordered') === true });
     shortIdMap = built.shortIdMap;
     fullText = '';
     for await (const delta of deps.llmProvider.generateStream(built.messages, withModel(generateOpts, deps.models?.write))) {

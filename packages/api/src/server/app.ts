@@ -84,7 +84,7 @@ import { selectEmbedder } from './providers/embedder-selection.js';
 // v9-M2 T1.2: the router's env-flag and token-cap reads are gone with the router.
 // T3.1 renames the module and deletes parseTokenCap outright.
 import { selectGrader } from './providers/grader-selection.js';
-import { selectAnswerModels, selectLlmProvider } from './providers/llm-provider-selection.js';
+import { selectAnswerModels, selectLlmProvider, selectTrials } from './providers/llm-provider-selection.js';
 import { selectQueryRewriter } from './providers/query-rewriter-selection.js';
 import { selectReranker } from './providers/reranker-selection.js';
 import { createDispatchingRetriever } from './providers/retriever-selection.js';
@@ -506,6 +506,7 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache, breakers: Br
           ...(reranker !== undefined ? { reranker } : {}),
           llmProvider,
           models: selectAnswerModels(),
+          trials: selectTrials(),
           ...(grader !== undefined ? { grader } : {}),
           ...(rewriter !== undefined ? { rewriter } : {}),
           ...(webSearch !== undefined ? { webSearch } : {}),
@@ -802,7 +803,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // the tag → no stale-model answer is served for an unchanged corpus.
   const answerLlmProvider = process.env['LOOPRAG_LLM_PROVIDER'] ?? 'openai';
   const { choose, write } = selectAnswerModels();
-  const answerModelTag = `${answerLlmProvider}:${choose}:${write}:${ANSWER_PROMPT_ID}`;
+  const answerModelTag = `${answerLlmProvider}:${choose}:${write}:${ANSWER_PROMPT_ID}${[...selectTrials()].map((name) => `:${name}`).join('')}`;
   // v9-M3 T0.2 (ADR D1 + D4) — the absolute request deadline for POST /v1/answers is
   // resolved HERE, at the composition root (`architecture.md § 1`), never inside the
   // handler. Env-overridable so a mis-set ceiling is a config change rather than a

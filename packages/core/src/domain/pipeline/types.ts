@@ -27,6 +27,9 @@ import type { Reranker } from '../rerankers/types.js';
 import type { Retriever } from '../retrievers/types.js';
 import type { WebSearch } from '../web-search/types.js';
 
+export const EVIDENCE_TRIALS = ['again', 'closest', 'parts', 'ordered'] as const;
+export type EvidenceTrial = (typeof EVIDENCE_TRIALS)[number];
+
 /** Dependencies injected by the consumer. Pool + 4 R1.x impls + LlmProvider.
  *
  * R1.5.x F-arch-11 (ADR D3): `loader: Loader<unknown>` + `chunker:
@@ -47,6 +50,8 @@ export interface PipelineDeps {
   llmProvider: LlmProvider;
   /** The models of the two steps of an answer. Without one, the provider uses its default. */
   models?: { readonly choose?: string; readonly write?: string };
+  /** Changes of the evidence that are being measured. None by default: one that does not pass goes away. */
+  trials?: ReadonlySet<EvidenceTrial>;
   /** M0 self-rag-self-check: optional groundedness grader. When present AND
    * AnswerOptions.self_check is true, answer()/answerStream() grade groundedness
    * and populate Answer.confidence. When absent, self_check is a no-op.

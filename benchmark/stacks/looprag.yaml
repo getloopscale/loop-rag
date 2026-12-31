@@ -15,6 +15,10 @@ services:
       LOOPRAG_RATE_LIMIT_MODEL_RPM: "100000"
       # It keeps an answer for an hour, so the second and the third round would be copies of the first.
       LOOPRAG_CACHE: "off"
+      # What a run changes of the product, from SETTINGS of run.sh.
+      LOOPRAG_TRIALS: ${LOOPRAG_TRIALS:-}
+      LOOPRAG_CHOICE_MODEL: ${LOOPRAG_CHOICE_MODEL:-}
+      LOOPRAG_ANSWER_MODEL: ${LOOPRAG_ANSWER_MODEL:-}
   worker:
     extra_hosts: ["host.docker.internal:host-gateway"]
     environment: *provider

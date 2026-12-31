@@ -89,15 +89,16 @@ export async function answerImpl(
         updated_at: createdAt,
       } satisfies Partial<Answer>);
     }
+    const layout = { showGaps: deps.trials?.has('ordered') === true };
     const { attempts, usage: spent } = await gatherEvidence(deps, question, found, opts, withModel(generateOpts, deps.models?.choose));
     let chunks = attempts[0]!;
-    let { messages, shortIdMap } = buildMessages(question, chunks);
+    let { messages, shortIdMap } = buildMessages(question, chunks, layout);
     let llmResult = await deps.llmProvider.generate(messages, writeOpts);
     // M5: token ledger — every call that chose passages or wrote this answer.
     let usage = addUsage(addUsage(rewriting, spent), llmResult.usage);
     if (isRefusal(llmResult.text) && attempts[1] !== undefined) {
       chunks = attempts[1];
-      ({ messages, shortIdMap } = buildMessages(question, chunks));
+      ({ messages, shortIdMap } = buildMessages(question, chunks, layout));
       llmResult = await deps.llmProvider.generate(messages, writeOpts);
       usage = addUsage(usage, llmResult.usage);
     }
