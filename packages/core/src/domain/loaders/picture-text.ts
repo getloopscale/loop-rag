@@ -100,15 +100,18 @@ function blocksOf(lines: readonly Line[]): Block[] {
   const rows: Block[] = [];
   const cells = groups.filter((group) => !hasProse(group)).flat();
   for (const cell of cells.sort((a, b) => middle(a) - middle(b))) {
-    const at = rows.findIndex(
-      (row) =>
-        Math.abs(middle(row) - middle(cell)) < 0.5 * Math.max(heightOf(row), heightOf(cell)) &&
+    const at = rows.findIndex((row) => {
+      // The row can be tilted, so what counts is the cell beside this one. It does not grow with each cell that it gets.
+      const beside = row.lines.reduce((nearest, other) => (overlap(other, cell) > overlap(nearest, cell) ? other : nearest));
+      return (
+        Math.abs(middle(beside) - middle(cell)) < 0.5 * Math.max(heightOf(beside), heightOf(cell)) &&
         !prose.some(
           (block) =>
             block.top < cell.bottom && block.bottom > cell.top &&
             block.left >= Math.min(row.right, cell.right) - 1 && block.right <= Math.max(row.left, cell.left) + 1,
-        ),
-    );
+        )
+      );
+    });
     const together = at < 0 ? [cell] : [...rows[at]!.lines, cell];
     rows.splice(at < 0 ? rows.length : at, 1, { ...around(together), lines: together.sort((a, b) => a.left - b.left), isProse: false });
   }

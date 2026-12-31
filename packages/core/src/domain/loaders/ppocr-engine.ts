@@ -67,6 +67,28 @@ const MIN_LINE_SIDE = 3;
 const GROW = 1.6;
 const MAX_LINES = 1000;
 
+/** The rectangle of a line has a margin around its letters: this much of its height is letters. */
+const LETTERS = 0.6;
+/** Rows of pixels that show where a line is blank. */
+const INK_ROWS = 16;
+/** A column of pixels is blank when it changes less than this share of what the line changes. */
+const BLANK = 0.25;
+/**
+ * The space between two columns of text is this many times the height of the letters. The spaces of justified text
+ * are as wide, but they are not in the same place in the next rows: two rows share this much of it.
+ */
+const GUTTER = 0.5;
+const GUTTER_SHARED = 0.4;
+/** It is seen in this many rows of text, one under the other. A row that ends before it says nothing, and few of them may follow. */
+const GUTTER_ROWS = 7;
+const SHORT_ROWS = 2;
+/** A page can bend: the space moves to a side by this much of the way down at most. */
+const GUTTER_SLOPE = 0.1;
+/** The next row of a text is not farther than this many times the height of a line. */
+const NEXT_ROW = 2.5;
+/** What is on each side of the cut is this many times wider than high. The number of an item in a list is not a column. */
+const COLUMN_WIDTH = 5;
+
 const LINE_HEIGHT = 48;
 const MIN_LINE_WIDTH = 320;
 /** A longer line is squeezed. It bounds the memory too: a rule across a page can look like a line. */
@@ -319,6 +341,136 @@ export function linesOnMap(map: Float32Array, columns: number, rows: number): Re
   return found;
 }
 
+/** Where a line has no ink, from left to right, in pixels from its left end. A rule from top to bottom has no ink here. */
+function blanksOf(picture: Picture, line: Rectangle): [from: number, to: number][] {
+  const columns = Math.min(MAX_LINE_WIDTH, Math.round((line.width * 2 * INK_ROWS) / line.height));
+  const plane = INK_ROWS * columns;
+  const data = new Float32Array(3 * plane);
+  sample(picture, { ...line, height: line.height * LETTERS }, { data, offset: 0, stride: columns, plane, rows: INK_ROWS, columns });
+  const changes = Array.from({ length: columns }, (_, column) => {
+    let [least, most] = [Infinity, -Infinity];
+    for (let row = 0; row < INK_ROWS; row += 1) {
+      const green = data[plane + row * columns + column]!;
+      [least, most] = [Math.min(least, green), Math.max(most, green)];
+    }
+    return most - least;
+  });
+  const usual = [...changes].sort((a, b) => a - b)[Math.floor(columns * 0.9)]!;
+  const blanks: [number, number][] = [];
+  let from = 0;
+  for (let column = 0; column <= columns; column += 1) {
+    if (column < columns && changes[column]! < BLANK * usual) continue;
+    if (column > from && from > 0 && column < columns) blanks.push([(from * line.width) / columns, (column * line.width) / columns]);
+    from = column + 1;
+  }
+  return blanks;
+}
+
+interface Gap {
+  readonly from: number;
+  readonly to: number;
+  /** The line that the gap is in. A gap between two lines has none. */
+  readonly line?: Rectangle;
+}
+interface Row {
+  readonly down: number;
+  readonly height: number;
+  readonly gaps: Gap[];
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
+ * The detector joins the lines of two columns that are close to each other. The space between them is a blank strip
+ * that goes through many rows of text, which the space between two words does not, so the lines are cut there.
+ */
+export function cutAtGutters(picture: Picture, lines: readonly Rectangle[]): Rectangle[] {
+  const flat = lines.filter((line) => line.width > line.height);
+  const angle = flat.map((line) => line.angle).sort((a, b) => a - b)[Math.floor(flat.length / 2)] ?? 0;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const placed = flat
+    .map((line) => ({ line, left: line.x * cos + line.y * sin - line.width / 2, down: line.y * cos - line.x * sin }))
+    .sort((a, b) => a.down - b.down);
+  const groups: (typeof placed)[] = [];
+  for (const item of placed) {
+    const row = [...groups].reverse().find(
+      ([first, ...others]) =>
+        item.down - first!.down < 0.5 * Math.min(item.line.height, first!.line.height) &&
+        [first!, ...others].every((other) => Math.min(item.left + item.line.width, other.left + other.line.width) - Math.max(item.left, other.left) < item.line.height),
+    );
+    if (row === undefined) groups.push([item]);
+    else row.push(item);
+  }
+  const rows = groups.map((items): Row => {
+    const sorted = [...items].sort((a, b) => a.left - b.left);
+    const height = Math.max(...items.map(({ line }) => line.height));
+    const gaps = sorted.flatMap(({ line, left }, k): Gap[] => {
+      const blanks = blanksOf(picture, line);
+      const wide = GUTTER * LETTERS * line.height;
+      const next = sorted[k + 1];
+      return [
+        ...blanks.filter(([from, to]) => to - from >= wide).map(([from, to]) => ({ from: left + from, to: left + to, line })),
+        ...(next === undefined ? [] : [{ from: left + line.width, to: Math.max(left + line.width, next.left) }]),
+      ];
+    });
+    return { down: items[0]!.down, height, gaps, from: sorted[0]!.left, to: Math.max(...items.map(({ line, left }) => left + line.width)) };
+  });
+
+  /** The gaps of the rows above or below that continue `gap`. */
+  const follow = (start: number, gap: Gap, step: 1 | -1): Gap[] => {
+    const found: Gap[] = [];
+    let [last, { from, to }, short, missed] = [rows[start]!, gap, 0, false];
+    for (let at = start + step; at >= 0 && at < rows.length; at += step) {
+      const row = rows[at]!;
+      const far = Math.abs(row.down - last.down);
+      if (far > NEXT_ROW * last.height) break;
+      if (row.to <= to || row.from >= from) {
+        // The row ends at the gap or before it, or it stands on the other side.
+        if (far > 0.5 * last.height && (short += 1) > SHORT_ROWS) break;
+        continue;
+      }
+      const aside = GUTTER_SLOPE * Math.abs(row.down - rows[start]!.down) + 0.5 * GUTTER * LETTERS * row.height;
+      const same = row.gaps.find(
+        (other) =>
+          Math.min(to, other.to) - Math.max(from, other.from) >= GUTTER_SHARED * LETTERS * row.height &&
+          (other.line === undefined || Math.abs(other.from + other.to - gap.from - gap.to) / 2 <= aside),
+      );
+      if (same === undefined) {
+        // One row can hide the space, such as a fold of the paper does. Two rows are a text that runs over it.
+        if (missed) break;
+        missed = true;
+        continue;
+      }
+      found.push(same);
+      // A page can bend, so the strip follows the gaps inside the lines.
+      [from, to] = same.line === undefined ? [Math.max(from, same.from), Math.min(to, same.to)] : [same.from, same.to];
+      [last, short, missed] = [row, 0, false];
+    }
+    return found;
+  };
+
+  const cuts = new Map<Rectangle, number[]>();
+  rows.forEach((row, at) => {
+    for (const gap of row.gaps) {
+      if (gap.line === undefined || 1 + follow(at, gap, 1).length + follow(at, gap, -1).length < GUTTER_ROWS) continue;
+      const { left } = placed.find(({ line }) => line === gap.line)!;
+      cuts.set(gap.line, [...(cuts.get(gap.line) ?? []), (gap.from + gap.to) / 2 - left]);
+    }
+  });
+  return lines.flatMap((line) => {
+    const ends = [0];
+    for (const cut of cuts.get(line) ?? []) {
+      if (Math.min(cut - ends.at(-1)!, line.width - cut) >= COLUMN_WIDTH * LETTERS * line.height) ends.push(cut);
+    }
+    if (ends.length === 1) return [line];
+    return ends.map((from, k) => {
+      const to = ends[k + 1] ?? line.width;
+      const along = (from + to - line.width) / 2;
+      return { ...line, x: line.x + along * Math.cos(line.angle), y: line.y + along * Math.sin(line.angle), width: to - from };
+    });
+  });
+}
+
 /** The characters that the reader knows are inside its file: a list, one in each line. */
 function charactersOf(model: Buffer): string[] {
   const name = Buffer.from('\u0009character\u0012');
@@ -490,6 +642,7 @@ export async function createEngine(folder: string, { finds, reads, doubts }: Eng
         const low = heights[Math.floor(heights.length / 2)]! < LOW_LINE * shrunk;
         if (low || surenessOf([...known.values()]) < LOST) ({ lines, known } = await search(MAX_SIDE_AGAIN));
       }
+      lines = cutAtGutters(picture, lines);
       const left = lines.filter((line) => !known.has(line));
       (await readLines(picture, left)).forEach((read, k) => known.set(left[k]!, read));
       if (second !== undefined) {
