@@ -75,7 +75,7 @@ describeIntegration('the limits of a workspace', () => {
     const before = (await used())['stored_bytes']!;
     await limit('max_stored_bytes', before + 100);
 
-    const refused = await call('PUT', `/v1/wiki/pages/${created.body.id}`, { name: 'Page', content: 'x'.repeat(500) });
+    const refused = await call('PUT', `/v1/wiki/pages/${created.body.id}`, { name: 'Page', content: 'x'.repeat(500) }, { 'if-match': '*' });
     expect(refused.status, JSON.stringify(refused.body)).toBe(403);
     expect(refused.body).toMatchObject({ limit: 'stored_bytes', max: before + 100, used: before });
     expect((await call('GET', `/v1/wiki/pages/${created.body.id}`)).body.content).toBe('short');

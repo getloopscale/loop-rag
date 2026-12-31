@@ -54,10 +54,10 @@ describeIntegration('a verified document', () => {
 
   it('is unverified by another text, and not by other tags or another name', async () => {
     await verify();
-    await call('PUT', `/v1/wiki/pages/${id}`, { content: '---\ntags: [money]\n---\nTen days.' });
+    await call('PUT', `/v1/wiki/pages/${id}`, { content: '---\ntags: [money]\n---\nTen days.' }, { 'if-match': '*' });
     await call('PATCH', `/v1/documents/${id}`, { name: 'money back.md', metadata: { team: 'support' } });
     expect((await read()).verification.state).toBe('verified');
-    await call('PUT', `/v1/wiki/pages/${id}`, { content: 'Twelve days.' });
+    await call('PUT', `/v1/wiki/pages/${id}`, { content: 'Twelve days.' }, { 'if-match': '*' });
     expect((await read()).verification).toEqual(UNVERIFIED);
   });
 

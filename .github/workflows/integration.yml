@@ -221,6 +221,8 @@ jobs:
       # The only point in the pipeline where the real key is injected. It already exists in the repo
       # secrets (checked with `gh secret list -R getloopscale/loop-rag` on 2026-07-28).
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      # Two short answers a night, for the default model of the second provider.
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1

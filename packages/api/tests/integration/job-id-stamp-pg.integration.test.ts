@@ -51,9 +51,9 @@ describeIntegration('job ownership and concurrent edits', () => {
   it('keeps the newer edit when an older request is still enqueueing its job', async () => {
     let newer: number | undefined;
     jobs.onNextSend(async () => {
-      newer = (await call('PUT', path, { content: 'newest v3' })).status;
+      newer = (await call('PUT', path, { content: 'newest v3' }, { 'if-match': '*' })).status;
     });
-    const older = await call('PUT', path, { content: 'older v2' });
+    const older = await call('PUT', path, { content: 'older v2' }, { 'if-match': '*' });
     expect([older.status, newer]).toEqual([202, 202]);
     expect((await call('GET', path)).body.content).toBe('newest v3');
 
@@ -70,7 +70,7 @@ describeIntegration('job ownership and concurrent edits', () => {
         const doc = await docsRepo.get(workspaceId, docId);
         if (!edited) {
           edited = true;
-          expect((await call('PUT', path, { content: 'v2' })).status).toBe(202);
+          expect((await call('PUT', path, { content: 'v2' }, { 'if-match': '*' })).status).toBe(202);
         }
         return doc;
       },
@@ -87,7 +87,7 @@ describeIntegration('job ownership and concurrent edits', () => {
     jobs.onNextSend(async () => {
       await runJob('job_2');
     });
-    await call('PUT', path, { content: 'v2' });
+    await call('PUT', path, { content: 'v2' }, { 'if-match': '*' });
     const doc = await docsRepo.get(WS, id);
     expect(doc?.status).toBe('ready');
     expect(doc?.metadata['job_id']).toBe('job_2');

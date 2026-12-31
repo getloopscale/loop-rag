@@ -86,7 +86,7 @@ describeIntegration('the trash', () => {
     for (const path of [`/v1/wiki/pages/${page}`, `/v1/wiki/pages/${page}/versions`, `/v1/documents/${page}`, `/v1/chunks/${passageOf(page)}`]) {
       expect((await call('GET', path)).status).toBe(404);
     }
-    expect((await call('PUT', `/v1/wiki/pages/${page}`, { content: 'x' })).status).toBe(404);
+    expect((await call('PUT', `/v1/wiki/pages/${page}`, { content: 'x' }, { 'if-match': '*' })).status).toBe(404);
     expect((await call('DELETE', `/v1/documents/${page}`)).status).toBe(404);
 
     const [item] = await trash();
@@ -101,7 +101,7 @@ describeIntegration('the trash', () => {
 
   it('brings back the versions of a page', async () => {
     const page = await createPage('refunds.md', 'one');
-    await call('PUT', `/v1/wiki/pages/${page}`, { content: 'two' });
+    await call('PUT', `/v1/wiki/pages/${page}`, { content: 'two' }, { 'if-match': '*' });
     await call('DELETE', `/v1/documents/${page}`);
     await call('POST', `/v1/trash/${page}/restore`);
     const { items } = (await call('GET', `/v1/wiki/pages/${page}/versions`)).body;

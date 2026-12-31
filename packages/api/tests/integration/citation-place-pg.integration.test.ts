@@ -55,7 +55,7 @@ describeIntegration('the place of a citation', () => {
     expect(body.citations).not.toHaveLength(0);
     return body.citations as Answer['citations'];
   };
-  const save = (id: string, content: string) => call('PUT', `/v1/wiki/pages/${id}`, { content });
+  const save = (id: string, content: string) => call('PUT', `/v1/wiki/pages/${id}`, { content }, { 'if-match': '*' });
   /** At its second version, which the next save of the same person takes the place of. */
   const page = async (content: string): Promise<string> => {
     const id = (await call('POST', '/v1/wiki/pages', { collection_id: COL, name: 'rules.md', content: 'Draft.' })).body.id as string;
