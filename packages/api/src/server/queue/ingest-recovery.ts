@@ -36,14 +36,15 @@ const JOB_IDS = [uuidOrNull('d.ingest_job_id'), uuidOrNull(`d.metadata->>'job_id
 
 /**
  * Whether a job of the document `d` waits in the queue, or is with a worker that is alive. A worker of
- * a release without the lease has until the job expires.
+ * a release without the lease has until the job expires, once it has marked the document. A document
+ * still `pending` under an active job was lost before its worker could mark it.
  */
 export const HAS_LIVE_JOB_SQL = `(${JOB_IDS.map(
   (jobId) => `EXISTS (
     SELECT 1 FROM pgboss.job j
      WHERE j.name IN (${INGEST_QUEUES}) AND j.id = ${jobId}
        AND (j.state < 'active' OR (j.state = 'active' AND now() <
-             CASE WHEN d.ingest_lease_until IS NULL THEN j.started_on + j.expire_in
+             CASE WHEN d.ingest_lease_until IS NULL AND d.status <> 'pending' THEN j.started_on + j.expire_in
                   ELSE greatest(d.ingest_lease_until, j.started_on + interval '${String(LEASE_SECONDS)} seconds') END)))`,
 ).join(' OR ')})`;
 
