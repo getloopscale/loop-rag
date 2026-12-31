@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.113] - 2026-12-31
+
 ### Changed
 
 - **Breaking:** `PUT /v1/wiki/pages/{id}` needs `If-Match`, with the `ETag` of the page that was read. Without it the answer is `428`, `if_match_required`, and nothing is saved. An edit with no version could replace the text of somebody else and tell nobody. Send `If-Match: *` to replace whatever is there. The LoopScale Console sends the version since 3.0.0. (#340)
