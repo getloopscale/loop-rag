@@ -21,14 +21,25 @@ function pagesOf({ page, last_page: last }: Citation): string {
   return last === undefined ? `, page ${page}` : `, pages ${page}-${last}`;
 }
 
+/** How many of the other places of a text are named. The rest is counted. */
+const PLACES_NAMED = 5;
+
+/** The other documents with the same text, on a line of their own. */
+function otherPlaces(places: Citation['also_in']): string {
+  if (places === undefined || places.length === 0) return '';
+  const named = places.slice(0, PLACES_NAMED).map(({ document_id: id, name }) => `${name} (document ${id})`);
+  const more = places.length - named.length;
+  return `\n    Same text in: ${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
+
 /** One citation: the name of the document and the cited text, or only the ids when the answer has no text. */
 function citationLine(c: Citation, n: number, passages: readonly ScoredChunk[]): string {
   const passage = passages.find((p) => p.id === c.chunk_id);
   if (passage !== undefined) {
-    return `[${n}] ${passage.document_name}${pagesOf(c)} (document ${c.document_id}, chunk ${c.chunk_id})\n    ${excerpt(passage.text)}`;
+    return `[${n}] ${passage.document_name}${pagesOf(c)} (document ${c.document_id}, chunk ${c.chunk_id})\n    ${excerpt(passage.text)}${otherPlaces(c.also_in)}`;
   }
   const src = c.source !== undefined ? ` — ${c.source}` : '';
-  return `[${n}] document ${c.document_id} (chunk ${c.chunk_id})${src}`;
+  return `[${n}] document ${c.document_id} (chunk ${c.chunk_id})${src}${otherPlaces(c.also_in)}`;
 }
 
 /**
@@ -81,7 +92,7 @@ export function formatRetrieval(resp: RetrievalResponse): string {
     const score = typeof r.score === 'number' ? r.score.toFixed(3) : 'n/a';
     lines.push('');
     lines.push(`[${i + 1}] ${r.document_name} (document ${r.document_id}) — score ${score}`);
-    lines.push(`    ${excerpt(r.text)}`);
+    lines.push(`    ${excerpt(r.text)}${otherPlaces(r.also_in)}`);
   });
   return lines.join('\n');
 }

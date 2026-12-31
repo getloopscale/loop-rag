@@ -386,6 +386,13 @@
       "when": 1798671624728,
       "tag": "0054_names_in_the_search",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798718883416,
+      "tag": "0055_equal_texts",
+      "breakpoints": true
     }
   ]
 }

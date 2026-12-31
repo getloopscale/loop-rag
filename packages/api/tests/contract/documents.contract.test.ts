@@ -17,7 +17,7 @@ import { createApp } from '../../src/server/app.js';
 import { resolveIngestMode } from '../../src/server/handlers/documents.js';
 import type { DnsResolver } from '../../src/server/webhooks/url-safety.js';
 import { sha256 } from '../../src/server/shared/sha256-hash.js';
-import { createInMemoryDocumentsRepository } from '../../src/server/store/documents-store.js';
+import { createInMemoryDocumentsRepository, SameFileError } from '../../src/server/store/documents-store.js';
 import { queueDatabase } from '../support/queue-database.js';
 
 describe('resolveIngestMode (ROADMAP-v2 M4, EC-2)', () => {
@@ -126,7 +126,7 @@ describe('DocumentsRepository (in-memory contract)', () => {
     expect(await repo.delete('default', doc.id)).toBe(false);
   });
 
-  it('checkContentHash returns existing doc on match within same collection (D5 idempotency); sentinel "" never matches', async () => {
+  it('checkSameFile finds a file by its text and its name in one collection, and never by an empty hash', async () => {
     const repo = createInMemoryDocumentsRepository();
     const original = await repo.create('default', {
       collection_id: 'col_idem',
@@ -135,22 +135,19 @@ describe('DocumentsRepository (in-memory contract)', () => {
       sha256_hash: 'deadbeef',
     });
 
-    // Same collection, same hash → existing doc returned (T4.2 EC-2 race recovery uses this)
-    const match = await repo.checkContentHash('default', 'col_idem', 'deadbeef');
-    expect(match?.id).toBe(original.id);
+    const file = { collection_id: 'col_idem', sha256_hash: 'deadbeef', name: 'first.txt' };
+    expect((await repo.checkSameFile('default', file))?.id).toBe(original.id);
+    expect(await repo.checkSameFile('default', { ...file, collection_id: 'col_other' })).toBeUndefined();
+    expect(await repo.checkSameFile('default', { ...file, name: 'second.txt' })).toBeUndefined();
 
-    // Different collection, same hash → no match (scoped per collection per D4)
-    const noMatch = await repo.checkContentHash('default', 'col_other', 'deadbeef');
-    expect(noMatch).toBeUndefined();
-
-    // Sentinel '' MUST NOT match — partial unique idx semantics (legacy R1.5 inserts)
+    // A document from before the hash has an empty one.
     await repo.create('default', {
       collection_id: 'col_idem',
       name: 'legacy.txt',
       source_type: 'raw',
       sha256_hash: '',
     });
-    const sentinel = await repo.checkContentHash('default', 'col_idem', '');
+    const sentinel = await repo.checkSameFile('default', { ...file, name: 'legacy.txt', sha256_hash: '' });
     expect(sentinel).toBeUndefined();
   });
 });
@@ -338,35 +335,15 @@ describe('POST /v1/documents/raw (T4.2)', () => {
     expect(body.id).toBe('col_orphan');
   });
 
-  it('EC-2 race: 23505 thrown by repo → re-query + 200 + X-Idempotent:cached-via-race-recovery', async () => {
+  it('gives the document of the other request when both send the same file at once', async () => {
     const queue = makeFakeQueue();
-    // Build a fake repo whose first checkContentHash returns undefined (no race
-    // yet), then create() throws a 23505, then the recovery checkContentHash
-    // returns the "winner" doc.
-    const winnerDoc = {
-      id: 'doc_winner',
-      collection_id: 'col_race',
-      status: 'pending' as const,
-      name: 'race.txt',
-      source_type: 'raw' as const,
-      source_uri: null,
-      sha256_hash: sha256('race content'),
-      idempotency_key: null,
-      metadata: {},
-      created_at: '2026-06-06T00:00:00.000Z',
-      updated_at: '2026-06-06T00:00:00.000Z',
-    };
-    const checkSpy = vi
-      .fn()
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(winnerDoc);
-    const pgError = Object.assign(new Error('duplicate key'), {
-      code: '23505',
-      constraint: 'documents_collection_sha256_unique',
-    });
     const repo = createInMemoryDocumentsRepository();
-    repo.checkContentHash = checkSpy;
-    repo.create = vi.fn().mockRejectedValue(pgError);
+    const winner = await repo.create('default', {
+      collection_id: 'col_race', name: 'race.txt', source_type: 'raw', sha256_hash: sha256('race content'),
+    });
+    // The other request stores it after this one looked for it.
+    repo.checkSameFile = vi.fn().mockResolvedValue(undefined);
+    repo.create = vi.fn().mockRejectedValue(new SameFileError(winner.id));
 
     // Wire the fake repo into the handler via a hand-rolled app — since
     // createApp resolves its own repo internally, we test the handler
@@ -390,7 +367,7 @@ describe('POST /v1/documents/raw (T4.2)', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('X-Idempotent')).toBe('cached-via-race-recovery');
     const body = (await res.json()) as DocumentBody;
-    expect(body.id).toBe('doc_winner');
+    expect(body.id).toBe(winner.id);
   });
 });
 

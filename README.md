@@ -179,7 +179,7 @@ node_modules/.bin/tsx src/migrate.ts --baseline 0028_default_collection_per_work
 - **12 data-source connectors** — Google Drive, Dropbox, Gmail, Box, Zendesk, Salesforce, Microsoft 365, Notion, GitHub, S3, Slack, and a web crawler.
 - **Open Wiki (OKF)** — a deterministic, zero-LLM producer that turns an extracted entity graph into cross-linked knowledge pages, which then feed retrieval back. See [Open Wiki](#open-wiki-okf).
 - **Async ingest that survives failure** — a Postgres-backed worker queue (pg-boss) with a state machine and per-stage checkpoints, so a crashed ingest resumes instead of restarting.
-- **Idempotent by content & key** — re-ingesting the same bytes (SHA-256) or the same `Idempotency-Key` is a no-op, not a duplicate.
+- **Idempotent by file & key**: sending the same text with the same name, the same `external_id` or the same `Idempotency-Key` again is a no-op. The same text under another name is a document of its own, embedded once, and a citation lists the other places in `also_in`.
 - **Caching** — an embedding cache and a semantic answer cache (`LOOPRAG_SEMANTIC_CACHE=on`), both behind a swappable port.
 - **Resilience primitives** — per-workspace circuit breakers and timeouts around every external provider.
 - **Webhooks** — HMAC-signed delivery with exponential backoff, retries, and a dead-letter queue.

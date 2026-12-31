@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { SamePassageSchema } from '../chunk/same-passage.js';
 import { VerificationStateSchema } from '../document/document-verification.js';
 
 export const CitationSchema = z.object({
@@ -10,6 +11,8 @@ export const CitationSchema = z.object({
   verification: VerificationStateSchema.optional(),
   /** The passage, as the model read it. */
   quote: z.string().optional(),
+  /** The other places of the text that the person can read, 100 at most. Absent when there is none. */
+  also_in: z.array(SamePassageSchema).optional(),
   /** The version of the document that has the passage. Absent when that version is no longer stored. */
   version: z.number().int().min(1).optional(),
   /** The page of a PDF where the passage starts. */

@@ -131,9 +131,21 @@ export async function retryIngestLater(
   queue: IngestQueue,
   job: { readonly id: string; readonly data: IngestJobData },
 ): Promise<boolean> {
-  const { doc_id: documentId, workspace_id: workspaceId, lane = 'import', recovery, retry = 0 } = job.data;
+  const { retry = 0 } = job.data;
   const startAfterSeconds = RETRY_DELAYS_SECONDS[retry];
   if (startAfterSeconds === undefined) return false;
+  await sendIngestAgain(pool, queue, job, { startAfterSeconds, retry: retry + 1 });
+  return true;
+}
+
+/** Sends the document of a job again after a while, unless a save or a delete took it from the job. */
+export async function sendIngestAgain(
+  pool: Pick<Pool, 'connect'>,
+  queue: IngestQueue,
+  job: { readonly id: string; readonly data: IngestJobData },
+  { startAfterSeconds, retry }: { readonly startAfterSeconds: number; readonly retry: number | undefined },
+): Promise<void> {
+  const { doc_id: documentId, workspace_id: workspaceId, lane = 'import', recovery } = job.data;
   await inTransaction(pool, async (client) => {
     const { rowCount } = await client.query(
       `SELECT 1 FROM documents WHERE workspace_id = $1 AND id = $2 AND status IN ('pending', 'processing')
@@ -141,16 +153,14 @@ export async function retryIngestLater(
           FOR UPDATE`,
       [workspaceId, documentId, job.id],
     );
-    // A save or a delete got there first, and the document is no longer of this job.
     if (rowCount === 0) return;
     await sendAgain(client, queue, workspaceId, documentId, {
       lane,
       startAfterSeconds,
-      retry: retry + 1,
+      ...(retry === undefined ? {} : { retry }),
       ...(recovery === undefined ? {} : { recovery }),
     });
   });
-  return true;
 }
 
 export interface IngestRecoveryResult {

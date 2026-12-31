@@ -59,15 +59,16 @@ import { registerGraphRoutes } from './handlers/graph.js';
 import { registerHealthzRoute, registerReadyzRoute } from './handlers/healthz.js';
 import { registerMembersRoutes } from './handlers/members.js';
 import { registerOriginalsRoutes } from './handlers/originals.js';
+import { registerQuestionsRoutes } from './handlers/questions.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
 import { registerSearchRoutes } from './handlers/search.js';
 import { registerTrashRoutes } from './handlers/trash.js';
-import { registerQuestionsRoutes } from './handlers/questions.js';
 import { registerUsageRoutes } from './handlers/usage.js';
 import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import { registerWikiBacklinksRoute } from './handlers/wiki-backlinks.js';
 import { registerWikiVersionsRoutes } from './handlers/wiki-versions.js';
+import type { WaitingFiles } from './ingest/waiting-files.js';
 import type { ServiceMetrics } from './metrics/service-metrics.js';
 import { bearerAuth } from './middleware/auth.js';
 import { observability } from './middleware/observability.js';
@@ -75,7 +76,6 @@ import { questionQuota } from './middleware/question-quota.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { requestBodyLimit } from './middleware/request-body-limit.js';
 import { workspaceScope } from './middleware/workspace-scope.js';
-import type { WaitingFiles } from './ingest/waiting-files.js';
 import type { Originals } from './originals/originals.js';
 import { mapPgError } from './persistence/pg-error-http.js';
 import { resolveAnalyticsSink } from './providers/analytics-selection.js';
@@ -99,6 +99,7 @@ import type { AnalyticsSink } from './store/analytics-sink.js';
 import { createPostgresApiKeysRepository } from './store/api-keys-store-pg.js';
 import type { ApiKeysRepository } from './store/api-keys-store.js';
 import { createInMemoryApiKeysRepository } from './store/api-keys-store.js';
+import { createAskedQuestions } from './store/asked-questions.js';
 import { createPostgresChunksRepository } from './store/chunks-store-pg.js';
 import type { ChunksRepository } from './store/chunks-store.js';
 import { createInMemoryChunksRepository } from './store/chunks-store.js';
@@ -106,14 +107,13 @@ import { createCitationReader } from './store/cited-documents.js';
 import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
 import { createInMemoryCollectionsRepository } from './store/collections-store.js';
-import { createAskedQuestions } from './store/asked-questions.js';
 import { createInMemoryConnectionItems, createPostgresConnectionItems } from './store/connection-items.js';
-import { createReaderTag, listItemAccess } from './store/document-readers.js';
 import { createPostgresConnectionsRepository } from './store/connections-store-pg.js';
 import {
   createInMemoryConnectionsRepository,
   type ConnectionsRepository,
 } from './store/connections-store.js';
+import { createReaderTag, listItemAccess } from './store/document-readers.js';
 import { createPostgresDocumentsRepository } from './store/documents-store-pg.js';
 import type { DocumentsRepository } from './store/documents-store.js';
 import { createInMemoryDocumentsRepository } from './store/documents-store.js';
@@ -125,6 +125,7 @@ import { createInMemoryMembersRepository } from './store/members-store.js';
 import type { MembersRepository } from './store/members-store.js';
 import { createPostgresPageVersionsReader, type PageVersionsReader } from './store/page-versions.js';
 import { createPgRateLimitCounts } from './store/rate-limit-counts.js';
+import { joinSamePassages } from './store/same-passage.js';
 import { createPostgresTrashRepository } from './store/trash.js';
 import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
@@ -463,7 +464,7 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache, breakers: Br
   const retriever =
     options.retriever ??
     (options.pool !== undefined
-      ? createDispatchingRetriever({ pool: options.pool, embedder })
+      ? joinSamePassages(createDispatchingRetriever({ pool: options.pool, embedder }), options.pool)
       : undefined);
   // Used by the answer pipeline and by /v1/retrievals. Without one, both refuse `rerank: true`.
   const reranker = selectReranker(

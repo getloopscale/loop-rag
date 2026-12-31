@@ -8,13 +8,13 @@
  * (honest about the sync nature per F-arch-7 absorbed in R4.1.2).
  *
  * @see ADR D4 (idempotency keyed on (collection_id, sha256_hash) — used
- *   by checkContentHash for the D5 race-recovery path in T4.2 handler)
+ *   by checkSameFile for the D5 race-recovery path in T4.2 handler)
  * @see schema collections.id → documents.collection_id FK cascade (R0.2)
  * @see T1.2 (sha256_hash + idempotency_key columns + partial unique idxs)
  */
+import { createId } from '@paralleldrive/cuid2';
 import type { DocumentFailure, DocumentVerification } from 'looprag-contract/document';
 import type { ItemReaders } from 'looprag-core/connectors';
-import { createId } from '@paralleldrive/cuid2';
 
 import { assertTransition } from '../ingest/ingest-state-machine.js';
 import type { DocumentStatus } from '../ingest/ingest-state-machine.js';
@@ -70,6 +70,8 @@ export interface CreateDocumentInput {
   readonly source_type: 'raw' | 'url' | 'wiki';
   readonly source_uri?: string | null;
   readonly sha256_hash: string;
+  /** The hash of the text, when `sha256_hash` is not it. */
+  readonly text_sha256?: string;
   readonly idempotency_key?: string | null;
   /** M11: the caller's stable document id (nullable/optional; drives external_id re-ingest). */
   readonly external_id?: string | null;
@@ -89,6 +91,29 @@ export interface CreateDocumentInput {
   readonly restricted?: ItemReaders & { readonly connection_id: string; readonly external_id: string };
 }
 
+/** What tells a file that is sent again without an `external_id`: its text and its name. */
+export type SameFile = Pick<CreateDocumentInput, 'collection_id' | 'sha256_hash' | 'name'>;
+
+/** Another request stored the same file first. */
+export class SameFileError extends Error {
+  override readonly name = 'SameFileError';
+  constructor(readonly documentId: string) {
+    super(`document ${documentId} is the same file`);
+  }
+}
+
+/** Another document with the same text is being indexed. */
+export class SameTextInProgressError extends Error {
+  override readonly name = 'SameTextInProgressError';
+  constructor(readonly documentId: string) {
+    super(`the text of document ${documentId} is being indexed for another document`);
+  }
+}
+
+/** Whether nothing but its text and its name identifies the file. */
+export const isKnownByText = (input: CreateDocumentInput): boolean =>
+  input.source_type !== 'wiki' && input.sha256_hash !== '' && (input.external_id ?? null) === null;
+
 export interface UpdateDocumentInput {
   readonly name?: string;
   readonly status?: DocumentStatus;
@@ -101,8 +126,16 @@ export interface UpdateDocumentInput {
   readonly caller_metadata?: Record<string, unknown>;
   /** Records the ingest job that owns the row, leaving the rest of `metadata` as it is. */
   readonly job_id?: string;
+  /**
+   * Fails with `SameTextInProgressError` while another document with the same text is being indexed and
+   * none is ready. The worker claims with it, so a text is embedded once (#546). The store in memory has
+   * one process and ignores it.
+   */
+  readonly unless_same_text_in_progress?: boolean;
   /** Set when the write replaces the content: `version` goes up by one. */
   readonly bump_version?: boolean;
+  /** Of the new text. Without it a file with the old text would be taken for this one (#546). */
+  readonly sha256_hash?: string;
   /** Of the text, when the write changes it. */
   readonly size_bytes?: number;
   /** Who wrote the text of a new version. Recorded in the history of a wiki page. */
@@ -286,21 +319,11 @@ export interface DocumentsRepository {
     enqueue?: EnqueueAfterUpdate,
   ): Promise<UpdateIfUnchangedOutcome>;
   delete(workspaceId: string, id: string): Promise<boolean>;
-  /**
-   * D5 idempotency lookup. Returns the existing document when a row in the
-   * SAME workspace+collection already has the given sha256_hash. Sentinel `''`
-   * is EXCLUDED from matching (mirrors the partial unique idx
-   * `documents_collection_sha256_unique WHERE sha256_hash != '' AND source_type <> 'wiki'` —
-   * legacy R1.5 ingest path inserts with default '' do NOT trigger dedupe).
-   */
-  checkContentHash(
-    workspaceId: string,
-    collection_id: string,
-    sha256_hash: string,
-  ): Promise<Document | undefined>;
+  /** The document of a file that was sent before with this name (#546). Never a page of the wiki. */
+  checkSameFile(workspaceId: string, file: SameFile): Promise<Document | undefined>;
   /**
    * F-dom-6 fix: caller-supplied idempotency_key dedupe lookup. Mirrors
-   * `checkContentHash` shape so the handler can offer uniform 200-cached
+   * `checkSameFile` so the handler can offer uniform 200-cached
    * semantics for BOTH dedupe axes (content-hash + idempotency_key).
    */
   checkIdempotencyKey(
@@ -325,7 +348,7 @@ export interface DocumentsRepository {
    * carries the given `external_id` (the caller's stable document identity).
    * Scoped by `(workspaceId, collection_id)` — the update MUST NOT cross
    * tenant/collection boundaries (isolation invariant). Mirrors the
-   * `checkContentHash` shape so the handler offers a uniform re-ingest path.
+   * `checkSameFile` so the handler offers a uniform re-ingest path.
    */
   checkExternalId(
     workspaceId: string,
@@ -388,6 +411,7 @@ function applyUpdate(existing: Document, input: UpdateDocumentInput): Document {
     status: input.status ?? existing.status,
     failure: nextFailure(existing, input),
     source_uri: input.source_uri === undefined ? existing.source_uri : input.source_uri,
+    sha256_hash: input.sha256_hash ?? existing.sha256_hash,
     metadata,
     owner_id: input.owner_id === undefined ? (existing.owner_id ?? null) : input.owner_id,
     verification: toVerification(
@@ -555,7 +579,7 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
       if (owned(workspaceId, id) === undefined) return Promise.resolve(false);
       return Promise.resolve(store.delete(id));
     },
-    checkContentHash(workspaceId, collection_id, sha256_hash) {
+    checkSameFile(workspaceId, { collection_id, sha256_hash, name }) {
       if (sha256_hash === '') return Promise.resolve(undefined);
       return Promise.resolve(
         findByPredicate(
@@ -564,7 +588,8 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
             d.workspace_id === workspaceId &&
             d.collection_id === collection_id &&
             d.source_type !== 'wiki' &&
-            d.sha256_hash === sha256_hash,
+            d.sha256_hash === sha256_hash &&
+            d.name === name,
         ),
       );
     },

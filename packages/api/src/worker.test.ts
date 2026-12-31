@@ -50,7 +50,7 @@ function makeRepos() {
       Promise.resolve({ outcome: 'updated', document: makeDoc() }),
     ),
     delete: vi.fn<DocumentsRepository['delete']>(),
-    checkContentHash: vi.fn<DocumentsRepository['checkContentHash']>(),
+    checkSameFile: vi.fn<DocumentsRepository['checkSameFile']>(),
     checkIdempotencyKey: vi.fn<DocumentsRepository['checkIdempotencyKey']>(),
     deleteAtomic: vi.fn<DocumentsRepository['deleteAtomic']>(),
     hasLiveJob: vi.fn<DocumentsRepository['hasLiveJob']>(),
