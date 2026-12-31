@@ -780,6 +780,24 @@ describe('createIngestJobHandler', () => {
     });
   });
 
+  it('logs why a document failed, with its causes and without the credential of an address', async () => {
+    const { docsRepo, checkpointsRepo } = makeRepos();
+    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'processing', metadata: { job_id: 'jobX' } }));
+    const logger = makeLogger();
+    const cause = new Error('connect to postgres://u:hunter2@h:5432/d failed');
+    const handler = createIngestJobHandler({
+      docsRepo, checkpointsRepo, logger, executeStage: () => Promise.reject(new Error('stage exploded', { cause })),
+    });
+
+    await expect(handler({ id: 'jobX', data: { doc_id: 'doc_logged', workspace_id: 'default' } })).rejects.toThrow();
+
+    expect(logger.error).toHaveBeenCalledWith(
+      { docId: 'doc_logged', workspaceId: 'default', reason: expect.stringMatching(/stage exploded[^]*caused by: Error: connect to/) as unknown },
+      'ingest failed',
+    );
+    expect(JSON.stringify(vi.mocked(logger.error).mock.calls)).not.toContain('hunter2');
+  });
+
   // F-inf-5 absorbed (review MEDIUM): re-entrancy guard pattern in
   // worker.ts:200-220 uses a `let polling = false` flag + try/finally
   // reset. Inspection-verified: only one tick can be in-flight at any

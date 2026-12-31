@@ -8,6 +8,7 @@ import { classifyExternalFailure } from 'looprag-core/resilience';
 import type { Pool, PoolClient } from 'pg';
 import type PgBoss from 'pg-boss';
 
+import { isConnectionLost, pgErrorCode } from '../persistence/pg-errors.js';
 import type { TransactionSql } from '../store/documents-store.js';
 
 import { laneFor, sendIngestJob, WAITING_FILE, type IngestJobData, type SendIngestJobOptions } from './ingest-jobs.js';
@@ -113,13 +114,12 @@ async function inTransaction<T>(pool: Pick<Pool, 'connect'>, work: (client: Pool
 /** Failures of this service that pass by themselves: its limit of calls, its open circuit, its deadline. */
 const PASSING_ERRORS = new Set(['TokenBucketTimeoutError', 'BreakerOpenError', 'IngestStageDeadlineError', 'OriginalStorageError']);
 /** PostgreSQL: the connection broke, the server is starting or stopping, or a transaction has to run again. */
-const PASSING_SQL_STATE = /^(08|40|53|57P0)/;
+const PASSING_SQL_STATE = /^((08|40|53)\w{3}|57P0\w)$/;
 
 export function isPassingFailure(error: unknown): boolean {
   if (classifyExternalFailure(error) === 'retryable') return true;
   if (!(error instanceof Error)) return false;
-  const { code } = error as { code?: unknown };
-  return PASSING_ERRORS.has(error.name) || (typeof code === 'string' && PASSING_SQL_STATE.test(code));
+  return PASSING_ERRORS.has(error.name) || isConnectionLost(error) || PASSING_SQL_STATE.test(pgErrorCode(error) ?? '');
 }
 
 /**

@@ -76,6 +76,7 @@ import { startMaintenance } from './server/queue/maintenance.js';
 import { relinkPages, type WikiRelinkJob } from './server/queue/wiki-relink.js';
 import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
 import { endProcess } from './server/shared/end-process.js';
+import { redactUri } from './server/shared/redact-uri.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
@@ -238,6 +239,17 @@ function createStatusPoll(
     })();
   }, 500);
   return { controller, pollTimer };
+}
+
+/** An error with its causes, as text for the log. */
+function reasonOf(error: unknown): string {
+  const chain: string[] = [];
+  let current = error;
+  while (current instanceof Error && chain.length < 5) {
+    chain.push(current.stack ?? String(current));
+    current = current.cause;
+  }
+  return redactUri(chain.join('\ncaused by: '));
 }
 
 export function createIngestJobHandler(
@@ -406,6 +418,8 @@ export function createIngestJobHandler(
           deps.logger.info({ err: String(err), docId, retry: job.data.retry ?? 0 }, 'ingest failed for now; trying again later');
           return;
         }
+        // Before the write: that one can fail for the same reason, and the document only says to look here.
+        if (owned) deps.logger.error({ docId, workspaceId, reason: reasonOf(err) }, 'ingest failed');
         if (owned) await deps.docsRepo.update(workspaceId, docId, { status: 'failed', failure: toDocumentFailure(err) });
       } catch (transitionErr) {
         deps.logger.error(
