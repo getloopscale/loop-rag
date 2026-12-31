@@ -28,6 +28,7 @@ import {
   embedStage,
   storeStage,
   embeddedText,
+  sectionInCopy,
   isFolderMarker,
   type ChunkedDoc,
   type EmbeddedDoc,
@@ -42,6 +43,7 @@ import { selectEmbedder } from './server/providers/embedder-selection.js';
 import type { DrainLogger } from './server/queue/graceful-drain.js';
 import { createSharedTokenBucket } from './server/shared/shared-token-bucket.js';
 import { createTokenBucket, type TokenBucket } from './server/shared/token-bucket.js';
+import { HAS_SAME_TEXT_SQL } from './server/store/same-text.js';
 import type { ExecuteStageFn, PipelineCtx } from './worker-types.js';
 
 export interface BuildDefaultStageExecutorDeps {
@@ -177,21 +179,31 @@ export function defaultBucket(env: NodeJS.ProcessEnv, pool?: Pick<Pool, 'query'>
     : createSharedTokenBucket({ pool, ratePerMinute, burst });
 }
 
-/** The vectors a document already has for passages with these texts, by what the same model read. */
+/**
+ * The vectors that passages with these texts already have, by what the same model read. They come from the
+ * document and from one that is ready with the same text (#546).
+ */
 async function findStoredVectors(
   pool: Pick<Pool, 'query'>,
-  documentId: string,
+  document: { readonly id: string; readonly name: string },
   { provider, model }: Pick<Embedder, 'provider' | 'model'>,
   texts: readonly string[],
 ): Promise<Map<string, number[]>> {
-  const { rows } = await pool.query<{ text: string; section_title: string | null; vector: string }>(
-    `SELECT DISTINCT ON (c.text, c.section_title) c.text, c.section_title, v.vector::text AS vector
-       FROM chunks c
+  const { rows } = await pool.query<{ text: string; section_title: string | null; vector: string; name: string }>(
+    `SELECT DISTINCT ON (own, c.text, c.section_title) c.document_id = $1 AS own, c.text, c.section_title, v.vector::text AS vector, s.name
+       FROM (SELECT id, name FROM documents WHERE id = $1 UNION ALL
+             (SELECT o.id, o.name FROM documents d JOIN documents o ON ${HAS_SAME_TEXT_SQL}
+               WHERE d.id = $1 AND o.status = 'ready' ORDER BY o.created_at, o.id LIMIT 1)) s
+       JOIN chunks c ON c.document_id = s.id
        JOIN passage_vectors v ON v.workspace_id = c.workspace_id AND v.chunk_id = c.id AND v.provider = $2 AND v.model = $3
-      WHERE c.document_id = $1 AND c.text = ANY ($4::text[])`,
-    [documentId, provider, model, texts],
+      WHERE c.text = ANY ($4::text[])
+      ORDER BY own`,
+    [document.id, provider, model, texts],
   );
-  return new Map(rows.map((row) => [embeddedText(row.text, row.section_title), JSON.parse(row.vector) as number[]]));
+  // The own ones come last, so they stay. A copy keeps the vector that was made with the name of the other one.
+  return new Map(
+    rows.map((row) => [embeddedText(row.text, sectionInCopy(row.section_title, row.name, document.name)), JSON.parse(row.vector) as number[]]),
+  );
 }
 
 /** Where the pages start. The upload wrote it, so a value of another shape only means no pages. */
@@ -357,7 +369,7 @@ export function buildDefaultStageExecutor(
                 embedder,
                 tokenBucket,
                 embedKey,
-                storedVectors: (texts) => findStoredVectors(deps.pool, doc.id, embedder, texts),
+                storedVectors: (texts) => findStoredVectors(deps.pool, doc, embedder, texts),
               },
               ctx.chunked as ChunkedDoc,
               { signal },

@@ -102,6 +102,22 @@ describeIntegration('a document with no live job', () => {
     expect((await recoverStuckDocuments(pool, boss)).requeued).toEqual([]);
   });
 
+  it('goes back to the queue when its worker was lost before it could say that it had the document', async () => {
+    const id = (await create()).body.id as string;
+    expect((await fetchJob())?.data.doc_id).toBe(id);
+    expect((await recoverStuckDocuments(pool, boss)).requeued).toEqual([]);
+    await letTimePass(id);
+    expect((await recoverStuckDocuments(pool, boss)).requeued).toEqual([id]);
+  });
+
+  it('is left to a worker of a release with no lease until its job expires', async () => {
+    const id = (await create()).body.id as string;
+    await fetchJob();
+    await createPostgresDocumentsRepository(pool).update(WS, id, { status: 'processing' });
+    await letTimePass(id);
+    expect((await recoverStuckDocuments(pool, boss)).requeued).toEqual([]);
+  });
+
   it('does not exist when the queue refuses the job of its creation', async () => {
     vi.spyOn(boss, 'send').mockRejectedValueOnce(new Error('queue away'));
     expect((await create()).status).toBe(500);

@@ -45,6 +45,7 @@ import { createWorkspaceProvisioner } from './server/mcp/workspace-provisioner.j
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { ensureQueues, resolveQueue } from './server/queue/queue.js';
 import { DatabaseRoleRefusal, assertRequestRoleContained } from './server/shared/db-role-guard.js';
+import { endProcess } from './server/shared/end-process.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { createJsonLogger } from './server/shared/logger.js';
 import { redactUri, resolvePool } from './server.js';
@@ -182,7 +183,7 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
       const stack = error instanceof Error ? (error.stack ?? '') : '';
       logger.error({ err: redactUri(detail), stack: redactUri(stack) }, 'mcp boot failed');
     }
-    process.exitCode = 1;
+    endProcess(1);
   });
 }
 /* eslint-enable no-console */

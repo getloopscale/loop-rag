@@ -65,6 +65,13 @@ export function originOf(documentName: string, headingPath: unknown): string {
 export const sectionOf = (headingPath: readonly string[] | undefined): string | null =>
   headingPath === undefined || headingPath.length === 0 ? null : headingPath.join(' > ');
 
+/** The section that a passage of the document `from` has in `to`, a document with the same text (#546). */
+export function sectionInCopy(section: string | null, from: string, to: string): string | null {
+  const title = titleOfName(from);
+  const isUnderName = title !== '' && (section === title || section?.startsWith(`${title} > `) === true);
+  return isUnderName ? titleOfName(to) + section.slice(title.length) : section;
+}
+
 /** What the embedder reads for a passage. The stored text of the passage does not change. */
 export const embeddedText = (text: string, section: string | null): string =>
   section === null ? text : `${section}\n\n${text}`;

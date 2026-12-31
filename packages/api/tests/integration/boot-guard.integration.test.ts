@@ -29,7 +29,7 @@ import pg from 'pg';
 import PgBoss from 'pg-boss';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { ensureQueues } from '../../src/server/queue/queue.js';
+import { ensureQueues, JOB_NAMES } from '../../src/server/queue/queue.js';
 import { MISSING_PG_URI_MESSAGE } from '../../src/server/shared/env-guard.js';
 import { describeIntegration, requireDbUrl } from './_helpers/env.js';
 
@@ -37,6 +37,7 @@ import { describeIntegration, requireDbUrl } from './_helpers/env.js';
 // is gated on `import.meta.url === file://${argv[1]}`, which is sensitive to how the
 // entry path is spelled. A mismatch would boot NOTHING and exit 0.
 const SERVER_ENTRY = fileURLToPath(new URL('../../src/server.ts', import.meta.url));
+const WORKER_ENTRY = fileURLToPath(new URL('../../src/worker.ts', import.meta.url));
 
 /** Measured 2026-07-26: a refusing boot takes ~3.5s, all of it module loading. */
 const BOOT_DEADLINE_MS = 30_000;
@@ -79,8 +80,8 @@ interface ServerHandle {
 const children: ChildProcessWithoutNullStreams[] = [];
 
 /** The child env is built EXPLICITLY — spreading process.env is the likeliest false green. */
-function spawnServer(env: Record<string, string>): ServerHandle {
-  const child = spawn(process.execPath, ['--import', 'tsx', SERVER_ENTRY], {
+function spawnServer(env: Record<string, string>, entry = SERVER_ENTRY): ServerHandle {
+  const child = spawn(process.execPath, ['--import', 'tsx', entry], {
     env: { PATH: process.env['PATH'] ?? '', NODE_ENV: 'test', PORT: '0', ...env },
   });
   children.push(child);
@@ -351,5 +352,49 @@ describeIntegration('boot guard — persistent mode (needs a real Postgres)', ()
       status: 503,
       body: { status: 'not_ready', checks: { db: 'ephemeral' } },
     });
+  }, 90_000);
+});
+
+describeIntegration('boot guard, with a queue that the migrations did not create yet', () => {
+  let madeWorkerRole = false;
+  const asOwner = async (work: (owner: pg.Client) => Promise<unknown>): Promise<void> => {
+    const owner = new pg.Client({ connectionString: requireDbUrl() });
+    await owner.connect();
+    await work(owner).finally(() => owner.end());
+  };
+  const withBoss = async (work: (boss: PgBoss) => Promise<void>): Promise<void> => {
+    const boss = new PgBoss({ connectionString: requireDbUrl(), supervise: false, schedule: false });
+    await boss.start();
+    await work(boss);
+    await boss.stop({ graceful: false });
+  };
+
+  beforeAll(async () => {
+    await provisionContainedRole();
+    await asOwner(async (owner) => {
+      madeWorkerRole = (await owner.query("SELECT 1 FROM pg_roles WHERE rolname = 'rag_worker'")).rowCount === 0;
+      if (madeWorkerRole) await owner.query('CREATE ROLE rag_worker NOLOGIN');
+    });
+    await withBoss((boss) => boss.deleteQueue(JOB_NAMES.INGEST_SCAN));
+  }, 120_000);
+
+  afterAll(async () => {
+    await withBoss(ensureQueues);
+    await asOwner(async (owner) => {
+      await dropContainedRole(owner);
+      if (madeWorkerRole) await owner.query('DROP ROLE rag_worker');
+    });
+  });
+
+  // It has connections open by then. A process that stays up without working looks healthy, and nobody starts it again.
+  it.each([
+    ['server', SERVER_ENTRY, `REVOKE rag_worker FROM ${CONTAINED_ROLE}`],
+    ['worker', WORKER_ENTRY, `GRANT rag_worker TO ${CONTAINED_ROLE}`],
+  ])('ends the %s with 1 and says why', async (_name, entry, role) => {
+    await asOwner((owner) => owner.query(role));
+    const started = spawnServer({ LOOPRAG_PG_URI: containedUri() }, entry);
+
+    expect(await started.exit()).toBe(1);
+    expect(started.output()).toContain('permission denied for schema pgboss');
   }, 90_000);
 });

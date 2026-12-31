@@ -8,6 +8,7 @@ import { classifyExternalFailure } from 'looprag-core/resilience';
 import type { Pool, PoolClient } from 'pg';
 import type PgBoss from 'pg-boss';
 
+import { isConnectionLost, pgErrorCode } from '../persistence/pg-errors.js';
 import type { TransactionSql } from '../store/documents-store.js';
 
 import { laneFor, sendIngestJob, WAITING_FILE, type IngestJobData, type SendIngestJobOptions } from './ingest-jobs.js';
@@ -35,14 +36,15 @@ const JOB_IDS = [uuidOrNull('d.ingest_job_id'), uuidOrNull(`d.metadata->>'job_id
 
 /**
  * Whether a job of the document `d` waits in the queue, or is with a worker that is alive. A worker of
- * a release without the lease has until the job expires.
+ * a release without the lease has until the job expires, once it has marked the document. A document
+ * still `pending` under an active job was lost before its worker could mark it.
  */
 export const HAS_LIVE_JOB_SQL = `(${JOB_IDS.map(
   (jobId) => `EXISTS (
     SELECT 1 FROM pgboss.job j
      WHERE j.name IN (${INGEST_QUEUES}) AND j.id = ${jobId}
        AND (j.state < 'active' OR (j.state = 'active' AND now() <
-             CASE WHEN d.ingest_lease_until IS NULL THEN j.started_on + j.expire_in
+             CASE WHEN d.ingest_lease_until IS NULL AND d.status <> 'pending' THEN j.started_on + j.expire_in
                   ELSE greatest(d.ingest_lease_until, j.started_on + interval '${String(LEASE_SECONDS)} seconds') END)))`,
 ).join(' OR ')})`;
 
@@ -113,13 +115,12 @@ async function inTransaction<T>(pool: Pick<Pool, 'connect'>, work: (client: Pool
 /** Failures of this service that pass by themselves: its limit of calls, its open circuit, its deadline. */
 const PASSING_ERRORS = new Set(['TokenBucketTimeoutError', 'BreakerOpenError', 'IngestStageDeadlineError', 'OriginalStorageError']);
 /** PostgreSQL: the connection broke, the server is starting or stopping, or a transaction has to run again. */
-const PASSING_SQL_STATE = /^(08|40|53|57P0)/;
+const PASSING_SQL_STATE = /^((08|40|53)\w{3}|57P0\w)$/;
 
 export function isPassingFailure(error: unknown): boolean {
   if (classifyExternalFailure(error) === 'retryable') return true;
   if (!(error instanceof Error)) return false;
-  const { code } = error as { code?: unknown };
-  return PASSING_ERRORS.has(error.name) || (typeof code === 'string' && PASSING_SQL_STATE.test(code));
+  return PASSING_ERRORS.has(error.name) || isConnectionLost(error) || PASSING_SQL_STATE.test(pgErrorCode(error) ?? '');
 }
 
 /**
@@ -131,9 +132,21 @@ export async function retryIngestLater(
   queue: IngestQueue,
   job: { readonly id: string; readonly data: IngestJobData },
 ): Promise<boolean> {
-  const { doc_id: documentId, workspace_id: workspaceId, lane = 'import', recovery, retry = 0 } = job.data;
+  const { retry = 0 } = job.data;
   const startAfterSeconds = RETRY_DELAYS_SECONDS[retry];
   if (startAfterSeconds === undefined) return false;
+  await sendIngestAgain(pool, queue, job, { startAfterSeconds, retry: retry + 1 });
+  return true;
+}
+
+/** Sends the document of a job again after a while, unless a save or a delete took it from the job. */
+export async function sendIngestAgain(
+  pool: Pick<Pool, 'connect'>,
+  queue: IngestQueue,
+  job: { readonly id: string; readonly data: IngestJobData },
+  { startAfterSeconds, retry }: { readonly startAfterSeconds: number; readonly retry: number | undefined },
+): Promise<void> {
+  const { doc_id: documentId, workspace_id: workspaceId, lane = 'import', recovery } = job.data;
   await inTransaction(pool, async (client) => {
     const { rowCount } = await client.query(
       `SELECT 1 FROM documents WHERE workspace_id = $1 AND id = $2 AND status IN ('pending', 'processing')
@@ -141,16 +154,14 @@ export async function retryIngestLater(
           FOR UPDATE`,
       [workspaceId, documentId, job.id],
     );
-    // A save or a delete got there first, and the document is no longer of this job.
     if (rowCount === 0) return;
     await sendAgain(client, queue, workspaceId, documentId, {
       lane,
       startAfterSeconds,
-      retry: retry + 1,
+      ...(retry === undefined ? {} : { retry }),
       ...(recovery === undefined ? {} : { recovery }),
     });
   });
-  return true;
 }
 
 export interface IngestRecoveryResult {

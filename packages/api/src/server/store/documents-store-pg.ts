@@ -20,7 +20,6 @@
  * follow-ups need them.
  *
  * @see ADR D4 + D5 (idempotency on (collection_id, sha256_hash))
- * @see T1.2 schema additions (sha256_hash sentinel + partial idxs)
  * @see T2.4 state machine (canTransition + assertTransition — shared validator)
  * @see T3.1 documents-store.ts (interface + in-memory sibling)
  */
@@ -49,7 +48,10 @@ import {
   changesText,
   CollectionNotFoundError,
   isExpectedState,
+  isKnownByText,
   nextMetadata,
+  SameFileError,
+  SameTextInProgressError,
   toDocumentPage,
   type CreateDocumentInput,
   type Document,
@@ -58,12 +60,14 @@ import {
   type EnqueueAfterUpdate,
   type ExpectedDocumentState,
   type ListDocumentsOptions,
+  type SameFile,
   type TransactionSql,
   type UpdateDocumentInput,
   type UpdateIfUnchangedOutcome,
   nextFailure,
 } from './documents-store.js';
 import { continuesEdit, type Author, type VersionReason } from './page-versions.js';
+import { HAS_SAME_TEXT_SQL } from './same-text.js';
 import { type Limits, limitsFromEnv, withinLimits } from './workspace-usage.js';
 
 const ID_PREFIX = 'doc_';
@@ -127,6 +131,16 @@ const CURRENT_TEXT = and(
 
 /** Not in the trash (#345). Every read but the one of the trash has it. */
 const LIVE = isNull(documents.deleted_at);
+
+/** A page of the wiki is identified by its id, never by its text (#339). */
+const sameFile = (workspaceId: string, { collection_id: collectionId, sha256_hash: hash, name }: SameFile): SQL | undefined =>
+  and(
+    eq(documents.workspace_id, workspaceId),
+    eq(documents.collection_id, collectionId),
+    eq(documents.sha256_hash, hash),
+    eq(documents.name, name),
+    ne(documents.source_type, 'wiki'),
+  );
 
 const jobIdOf = (metadata: Readonly<Record<string, unknown>>): string | null =>
   typeof metadata['job_id'] === 'string' ? metadata['job_id'] : null;
@@ -325,6 +339,18 @@ export function createPostgresDocumentsRepository(
     return { document: _mapRow(row, text), textInMetadata: 'raw_content' in (row.metadata as object) };
   };
 
+  const refuseSameTextInProgress = async (tx: Pick<NodePgDatabase, 'execute'>, id: string): Promise<void> => {
+    // The claims of a text take turns, so of two at once the second one sees the first as `processing`.
+    await tx.execute(sql`
+      SELECT pg_advisory_xact_lock(hashtextextended(
+               jsonb_build_array('looprag:same-text', collection_id, coalesce(text_sha256, sha256_hash))::text, 0))
+        FROM documents WHERE id = ${id} AND sha256_hash <> ''`);
+    const { rows } = await tx.execute<{ waits: boolean }>(sql`
+      SELECT coalesce(bool_or(o.status = 'processing') AND NOT bool_or(o.status = 'ready'), false) AS waits
+        FROM documents d JOIN documents o ON ${sql.raw(HAS_SAME_TEXT_SQL)} WHERE d.id = ${id}`);
+    if (rows[0]?.waits === true) throw new SameTextInProgressError(id);
+  };
+
   const applyUpdate = async (
     tx: Pick<NodePgDatabase, 'select' | 'update' | 'insert' | 'delete'>,
     { document: existing, textInMetadata }: LockedDocument,
@@ -341,6 +367,7 @@ export function createPostgresDocumentsRepository(
         metadata: storedMetadata(metadata),
         ingest_job_id: jobIdOf(metadata),
         version: input.bump_version === true ? existing.version + 1 : existing.version,
+        ...(input.sha256_hash === undefined ? {} : { sha256_hash: input.sha256_hash, text_sha256: null }),
         ...(input.owner_id === undefined ? {} : { owner_id: input.owner_id }),
         ...(input.size_bytes === undefined ? {} : { size_bytes: input.size_bytes }),
         ...nextVerification(existing.verification, input.verification, input.reason === undefined && changesText(existing, metadata)),
@@ -401,6 +428,14 @@ export function createPostgresDocumentsRepository(
           .for('share')
           .limit(1);
         if (owned.length === 0) throw new CollectionNotFoundError(input.collection_id);
+        if (isKnownByText(input)) {
+          // Two requests with the same file take turns here, and the second one finds the document of the first.
+          await transactionSql.executeSql('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+            JSON.stringify(['looprag:same-file', input.collection_id, input.sha256_hash, input.name]),
+          ]);
+          const [stored] = await tx.select({ id: documents.id }).from(documents).where(and(LIVE, sameFile(workspaceId, input))).limit(1);
+          if (stored !== undefined) throw new SameFileError(stored.id);
+        }
         const jobId = (await enqueue?.(id, transactionSql)) ?? null;
         const metadata = { ...input.metadata, ...(jobId === null ? {} : { job_id: jobId }) };
         const [row] = await tx
@@ -416,6 +451,7 @@ export function createPostgresDocumentsRepository(
             source_type: input.source_type,
             source_uri: input.source_uri ?? null,
             sha256_hash: input.sha256_hash,
+            text_sha256: input.text_sha256 ?? null,
             idempotency_key: input.idempotency_key ?? null,
             // M11 ingest-robustness: external_id is no longer dropped at this
             // boundary — it is the caller's stable document identity that drives
@@ -522,6 +558,7 @@ export function createPostgresDocumentsRepository(
         if (input.status !== undefined) {
           assertTransition(locked.document.status, input.status, 'PostgresDocumentsRepository.update');
         }
+        if (input.unless_same_text_in_progress === true) await refuseSameTextInProgress(tx, id);
 
         return applyUpdate(tx, locked, input);
       });
@@ -606,31 +643,8 @@ export function createPostgresDocumentsRepository(
       });
     },
 
-    async checkContentHash(
-      workspaceId: string,
-      collection_id: string,
-      sha256_hash: string,
-    ): Promise<Document | undefined> {
-      // Sentinel '' MUST NOT match (mirrors partial unique idx semantics
-      // from T1.2: documents_collection_sha256_unique WHERE sha256_hash != '').
-      if (sha256_hash === '') return undefined;
-      return findOne(
-        and(
-          eq(documents.workspace_id, workspaceId),
-          eq(documents.collection_id, collection_id),
-          eq(documents.sha256_hash, sha256_hash),
-          // A wiki page is identified by its id, never by its text (#339).
-          ne(documents.source_type, 'wiki'),
-          // F-db-6 absorbed: belt-and-suspenders alongside the early
-          // return above. The `ne(...)` documents the contract with the
-          // partial unique idx `WHERE sha256_hash != ''` at the SQL
-          // layer; Postgres planner collapses `eq(x,$1) AND ne(x,'')`
-          // to `eq` when $1 != '' so the runtime cost is zero. Keeps
-          // the safety even if a future caller bypasses the early
-          // return by composing `eq+and` directly.
-          ne(documents.sha256_hash, ''),
-        ),
-      );
+    async checkSameFile(workspaceId, file) {
+      return file.sha256_hash === '' ? undefined : findOne(sameFile(workspaceId, file));
     },
 
     async checkIdempotencyKey(
@@ -638,7 +652,7 @@ export function createPostgresDocumentsRepository(
       collection_id: string,
       idempotency_key: string,
     ): Promise<Document | undefined> {
-      // F-dom-6 fix: mirror checkContentHash shape for the second dedupe
+      // F-dom-6 fix: mirror checkSameFile for the second dedupe
       // axis. Partial unique idx documents_collection_idempotency_unique
       // is `WHERE idempotency_key IS NOT NULL`, so empty string is NOT
       // a sentinel here — caller passes empty string only when key is
@@ -710,6 +724,7 @@ export function createPostgresDocumentsRepository(
             source_type: input.source_type,
             source_uri: input.source_uri ?? null,
             sha256_hash: input.sha256_hash,
+            text_sha256: input.text_sha256 ?? null,
             // Issue #117: a re-ingest with new content updates the corpus byte length.
             size_bytes: input.size_bytes ?? null,
             metadata: storedMetadata(metadata),

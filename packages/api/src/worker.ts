@@ -50,6 +50,7 @@ import type PgBoss from 'pg-boss';
 import { parseBatchSize } from './env-flags.js';
 import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
 import { keepsAuthors } from './server/connectors/source-origin.js';
+import { reextractElements } from './server/handlers/documents-ingest-shared.js';
 import { toDocumentFailure } from './server/ingest/ingest-failure.js';
 import {
   isTerminal,
@@ -57,10 +58,10 @@ import {
   type IngestStage,
 } from './server/ingest/ingest-state-machine.js';
 import { warnWithoutFfmpeg } from './server/ingest/video-frames.js';
-import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
-import { reextractElements } from './server/handlers/documents-ingest-shared.js';
 import { createWaitingFiles, readWaitingFile } from './server/ingest/waiting-files.js';
+import { createServiceMetrics, metricsPortFrom, serveMetrics } from './server/metrics/service-metrics.js';
 import { createWaitingStorage, originalStorageFrom } from './server/originals/original-storage.js';
+import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { type IngestJobData, parseIngestConcurrency, reachTurn, WAITING_FILE } from './server/queue/ingest-jobs.js';
@@ -68,18 +69,21 @@ import {
   holdIngestLease,
   isPassingFailure,
   retryIngestLater,
+  sendIngestAgain,
   startIngestRecovery,
 } from './server/queue/ingest-recovery.js';
-import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
-import { createServiceMetrics, metricsPortFrom, serveMetrics } from './server/metrics/service-metrics.js';
 import { startMaintenance } from './server/queue/maintenance.js';
+import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
 import { relinkPages, type WikiRelinkJob } from './server/queue/wiki-relink.js';
 import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
+import { endProcess } from './server/shared/end-process.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
+import { outliveLostConnection } from './server/shared/lost-connection.js';
+import { redactUri } from './server/shared/redact-uri.js';
 import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
 import type { CollectionsRepository } from './server/store/collections-store.js';
-import type { Document, DocumentsRepository } from './server/store/documents-store.js';
+import { SameTextInProgressError, type Document, type DocumentsRepository } from './server/store/documents-store.js';
 import { createPostgresElementsRepository } from './server/store/elements-store-pg.js';
 import { createWikiPagesReader } from './server/store/wiki-pages.js';
 // r5 L2: types now live in worker-types.ts (breaks the worker<->stage-executor
@@ -144,6 +148,8 @@ interface IngestJobDeps {
   /** Shows the other workers that this one is alive, until the job ends (#347). */
   /** Records that the turn of the job came (#422). */
   readonly reachTurn?: (data: IngestJobData) => Promise<void>;
+  /** Sends the document again in a moment, while another one with the same text is being indexed (#546). */
+  readonly waitForSameText?: (job: IngestJobPayload) => Promise<void>;
   /** Sends the document again after a failure that is likely to pass. False when that is over. */
   readonly retryLater?: (job: IngestJobPayload) => Promise<boolean>;
   readonly holdLease?: (workspaceId: string, documentId: string) => Promise<{ readonly stop: () => void }>;
@@ -239,6 +245,17 @@ function createStatusPoll(
   return { controller, pollTimer };
 }
 
+/** An error with its causes, as text for the log. */
+function reasonOf(error: unknown): string {
+  const chain: string[] = [];
+  let current = error;
+  while (current instanceof Error && chain.length < 5) {
+    chain.push(current.stack ?? String(current));
+    current = current.cause;
+  }
+  return redactUri(chain.join('\ncaused by: '));
+}
+
 export function createIngestJobHandler(
   deps: IngestJobDeps,
 ): (job: IngestJobPayload) => Promise<void> {
@@ -271,7 +288,11 @@ export function createIngestJobHandler(
         // normal case `job.id` already equals the enqueue-written `job_id`; the
         // stamp closes the enqueue-window and makes the fence below reliable.
         // Only the job id is written: `initial` may already be older than the row (#342).
-        await deps.docsRepo.update(workspaceId, docId, { status: 'processing', job_id: job.id });
+        await deps.docsRepo.update(workspaceId, docId, {
+          status: 'processing',
+          job_id: job.id,
+          ...(deps.waitForSameText === undefined ? {} : { unless_same_text_in_progress: true }),
+        });
       }
       // T3.2 — per-job AbortController + background status poll (extracted for CC). Only from here on:
       // before, the document is still `pending`, which the poll takes for a newer job.
@@ -373,6 +394,7 @@ export function createIngestJobHandler(
       // clearInterval is idempotent (Node ignores already-cleared
       // handles).
       clearInterval(poll?.pollTimer);
+      if (err instanceof SameTextInProgressError && deps.waitForSameText !== undefined) return deps.waitForSameText(job);
       // F-inf-2 absorbed (review BLOCKER): on stage error, transition
       // doc to 'failed' so the processing→failed state-machine lane is
       // reachable AND POST /retry has a non-dead path to consume. The
@@ -405,6 +427,8 @@ export function createIngestJobHandler(
           deps.logger.info({ err: String(err), docId, retry: job.data.retry ?? 0 }, 'ingest failed for now; trying again later');
           return;
         }
+        // Before the write: that one can fail for the same reason, and the document only says to look here.
+        if (owned) deps.logger.error({ docId, workspaceId, reason: reasonOf(err) }, 'ingest failed');
         if (owned) await deps.docsRepo.update(workspaceId, docId, { status: 'failed', failure: toDocumentFailure(err) });
       } catch (transitionErr) {
         deps.logger.error(
@@ -431,6 +455,7 @@ interface ConnectorSyncJob {
 }
 
 const CONNECTOR_SYNCS_AT_ONCE = 4;
+const SAME_TEXT_WAIT_SECONDS = 3;
 
 interface SetupWorkerDeps {
   readonly pool: Pool;
@@ -829,13 +854,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     warn: (msg, ...args) => console.warn(msg, ...args),
     error: (msg, ...args) => console.error(msg, ...args),
   };
-  // ADR 0008 D3, by name: "`process.exitCode` and never `process.exit(1)`: when stdout is
-  // a pipe (Docker, Kubernetes, CI), Node writes are asynchronous and
-  // `process.exit()` discards the buffered output". The server had already been fixed; the worker
-  // was left behind and its refusal message was discarded exactly where it matters most.
-  const exit = deps.exit ?? ((code: number): void => {
-    process.exitCode = code;
-  });
+  const exit = deps.exit ?? endProcess;
 
   // SHAPE GATE (#134, ADR 0008 D2): BEFORE loading any module.
   //
@@ -1008,6 +1027,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
           },
           doc,
         ),
+      waitForSameText: (job) =>
+        sendIngestAgain(pool, queue, job, { startAfterSeconds: SAME_TEXT_WAIT_SECONDS, retry: job.data.retry }),
       retryLater: (job) => retryIngestLater(pool, queue, job),
       holdLease: (workspaceId, documentId) =>
         holdIngestLease(pool, workspaceId, documentId, (err) =>
@@ -1291,11 +1312,10 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
 // runtime ships `import.meta.main` (currently TC39 stage 2), migrate
 // here.
 if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
+  process.on('unhandledRejection', outliveLostConnection((message) => console.error(`[worker] ${message}`)));
   void bootWorker({ env: process.env }).catch((err) => {
     console.error('[worker] fatal boot error:', err);
-      // ADR 0008 D3: exitCode, not exit(). This is the FATAL error path, precisely
-      // where the message above is most valuable and where exit() would discard it in a pipe.
-      process.exitCode = 1;
+    endProcess(1);
   });
 }
 /* eslint-enable no-console */

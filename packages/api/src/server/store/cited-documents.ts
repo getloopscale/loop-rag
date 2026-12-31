@@ -8,6 +8,7 @@ import type { Pool } from 'pg';
 import type { Logger } from '../shared/logger.js';
 
 import { VERIFICATION_STATE_SQL, type VerificationState } from './document-verification.js';
+import { findSamePassages } from './same-passage.js';
 
 export type DescribeCitations = (workspaceId: string, citations: readonly Citation[]) => Promise<Citation[]>;
 
@@ -27,6 +28,7 @@ export function createCitationReader(pool: Pick<Pool, 'query'>, logger: Logger):
            FROM documents d WHERE d.workspace_id = $1 AND d.id = ANY ($2)`,
         [workspaceId, citations.map((citation) => citation.document_id), citations.map((citation) => citation.version ?? 0)],
       );
+      const elsewhere = await findSamePassages(pool, workspaceId, citations.map((citation) => citation.chunk_id));
       const documents = new Map(rows.map((row) => [row.id, row]));
       return citations.map((citation) => {
         const document = documents.get(citation.document_id);
@@ -37,6 +39,7 @@ export function createCitationReader(pool: Pick<Pool, 'query'>, logger: Logger):
           ...rest,
           ...(stored ? { version, ...(span === undefined ? {} : { span }) } : {}),
           ...(document === undefined ? {} : { verification: document.verification }),
+          ...(elsewhere.has(citation.chunk_id) ? { also_in: elsewhere.get(citation.chunk_id) } : {}),
         };
       });
     } catch (error) {

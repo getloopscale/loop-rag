@@ -3,13 +3,10 @@
  *
  * Lifted out of `documents.ts` `createOrReturnCached` so the HTTP ingest
  * handler AND the connector sync both apply the SAME M11 idempotency precedence
- * (sha256 no-op → idempotency_key replay → external_id version bump → create),
- * including the DB-level 23505 race recovery — without duplicating it (DRY,
+ * (same file → idempotency_key replay → external_id version bump → create),
+ * including the recovery of a race — without duplicating it (DRY,
  * plan D3). Context-free: it returns a typed `IngestOutcome`; the HTTP handler
  * maps that to a `Response`, the sync maps it to a per-file result.
- *
- * Behaviour is byte-for-byte the M11 contract — the `documents-reingest` tests
- * are the regression proof that the extraction preserved it.
  */
 import type PgBoss from 'pg-boss';
 
@@ -18,6 +15,8 @@ import { laneFor, sendIngestJob, type IngestLane } from '../queue/ingest-jobs.js
 import { createJsonLogger } from '../shared/logger.js';
 import {
   CollectionNotFoundError,
+  isKnownByText,
+  SameFileError,
   type CreateDocumentInput,
   type Document,
   type DocumentsRepository,
@@ -25,7 +24,6 @@ import {
 
 const reingestLog = createJsonLogger();
 
-export const SHA256_IDX_NAME = 'documents_collection_sha256_unique';
 export const IDEMPOTENCY_IDX_NAME = 'documents_collection_idempotency_unique';
 /** M11 (ADR D2): load-bearing — external_id re-ingest race recovery. */
 export const EXTERNAL_ID_IDX_NAME = 'documents_collection_external_id_unique';
@@ -126,8 +124,8 @@ async function applyVersionBump(
 
 /**
  * Apply the M11 idempotency precedence + create/re-ingest and return a typed
- * outcome. Precedence: sha256 no-op → idempotency_key replay → external_id
- * version bump → create; with 23505 race recovery on all three axes.
+ * outcome. Precedence: same file → idempotency_key replay → external_id
+ * version bump → create; with the recovery of a race on all three axes.
  */
 export async function resolveIngest(
   deps: ResolveIngestDeps,
@@ -136,14 +134,10 @@ export async function resolveIngest(
 ): Promise<IngestOutcome> {
   const { repository } = deps;
 
-  // Axis 1: identical content is an idempotent no-op (M11 DOM-02 limitation documented in the plan).
-  // A wiki page is identified by its id, so equal text is not a repeat (#339).
-  const existing =
-    input.source_type === 'wiki'
-      ? undefined
-      : await repository.checkContentHash(workspaceId, input.collection_id, input.sha256_hash);
-  if (existing !== undefined) {
-    return { kind: 'cached', document: existing, idempotentHeader: 'cached' };
+  // Axis 1: the same file again. With an external_id, or as a wiki page, it is known by that instead (#339, #546).
+  if (isKnownByText(input)) {
+    const same = await repository.checkSameFile(workspaceId, input);
+    if (same !== undefined) return { kind: 'cached', document: same, idempotentHeader: 'cached' };
   }
   // Axis 2: a replayed request (same idempotency_key) returns the prior result.
   if (input.idempotency_key !== null && input.idempotency_key !== undefined) {
@@ -156,6 +150,7 @@ export async function resolveIngest(
   if (input.external_id !== null && input.external_id !== undefined) {
     const byExtId = await repository.checkExternalId(workspaceId, input.collection_id, input.external_id);
     if (byExtId !== undefined) {
+      if (byExtId.sha256_hash === input.sha256_hash) return { kind: 'cached', document: byExtId, idempotentHeader: 'cached' };
       const outcome = await applyVersionBump(deps, workspaceId, byExtId.id, byExtId.status, input);
       if (outcome !== undefined) return outcome;
     }
@@ -175,12 +170,9 @@ export async function resolveIngest(
     if (deps.afterCreate !== undefined) await deps.afterCreate(created.id);
     return { kind: 'created', document: created };
   } catch (err) {
-    // 23505 race recovery — sha256 axis.
-    if (isUniqueViolation(err, SHA256_IDX_NAME)) {
-      const winner = await repository.checkContentHash(workspaceId, input.collection_id, input.sha256_hash);
-      if (winner !== undefined) {
-        return { kind: 'cached', document: winner, idempotentHeader: 'cached-via-race-recovery' };
-      }
+    if (err instanceof SameFileError) {
+      const winner = await repository.get(workspaceId, err.documentId);
+      if (winner !== undefined) return { kind: 'cached', document: winner, idempotentHeader: 'cached-via-race-recovery' };
     }
     // 23505 race recovery — idempotency_key axis.
     if (

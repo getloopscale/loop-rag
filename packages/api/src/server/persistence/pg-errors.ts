@@ -9,7 +9,6 @@
  * `documents_collection_external_id_unique`).
  *
  * @see EC-2 absorbed (idempotency race + cached-via-race-recovery)
- * @see T1.2 schema documents_collection_sha256_unique partial unique idx
  */
 
 interface PgError {
