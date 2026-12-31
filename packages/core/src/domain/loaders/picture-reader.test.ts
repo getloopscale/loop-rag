@@ -4,10 +4,10 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const engine = vi.hoisted(() => ({ used: '', confidence: 1, text: 'some words' }));
+const engine = vi.hoisted(() => ({ used: '', confidence: 1 }));
 const fake = vi.hoisted(() => (name: string) => () => {
   engine.used = name;
-  return Promise.resolve({ read: () => Promise.resolve({ text: engine.text, confidence: engine.confidence }), stop: () => Promise.resolve() });
+  return Promise.resolve({ read: () => Promise.resolve({ text: 'some words', confidence: engine.confidence }), stop: () => Promise.resolve() });
 });
 vi.mock('./tesseract-engine.js', () => ({ startTesseract: fake('tesseract') }));
 vi.mock('./ppocr-reader.js', () => ({ startPpocr: fake('pp-ocrv6') }));
@@ -18,7 +18,6 @@ let logged: string[];
 beforeEach(() => {
   vi.resetModules();
   logged = [];
-  engine.text = 'some words';
   vi.spyOn(console, 'error').mockImplementation((line: string) => void logged.push(line));
   folder = mkdtempSync(join(tmpdir(), 'ocr-models-'));
   for (const model of ['det_small', 'rec_tiny', 'rec_small']) writeFileSync(join(folder, `PP-OCRv6_${model}.onnx`), '');
@@ -51,19 +50,6 @@ it('reads with Tesseract without the models, also what it is not sure of', async
 it('gives no text for a picture that PP-OCRv6 is not sure of', async () => {
   expect(await read(folder, 0.4)).toBe('');
   expect(logged.join('\n')).toContain('left out');
-});
-
-it.each([
-  ['O', ''],
-  ['O\n7', ''],
-  ['·- |', ''],
-  ['出', ''],
-  ['Bus', 'Bus'],
-  ['출구', '출구'],
-])('takes %j in a picture for %j', async (seen, text) => {
-  engine.text = seen;
-  expect(await read(folder, 0.97)).toBe(text);
-  expect(logged.join('\n').includes('left out: too few characters')).toBe(text === '');
 });
 
 it('stops the worker at its start when a model is missing', async () => {

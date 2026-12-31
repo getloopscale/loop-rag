@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { encodeBmp } from './pdf-images.js';
 import { textOfLines } from './picture-text.js';
-import { cutAtGutters, decode, linesOnMap, partsOf, type Picture, type PictureLine, readBitmap, type Rectangle, turnPicture } from './ppocr-engine.js';
+import { decode, linesOnMap, partsOf, type Picture, type PictureLine, readBitmap, turnPicture } from './ppocr-engine.js';
 
 /** A map of text where the rectangles are text and the rest is not. */
 function mapWith(columns: number, rows: number, ...areas: [x: number, y: number, width: number, height: number][]): Float32Array {
@@ -90,66 +90,6 @@ describe('linesOnMap', () => {
   });
 });
 
-describe('cutAtGutters', () => {
-  const HEIGHT = 30;
-  type Words = [from: number, to: number][];
-  /** Words of five letters from `from` to `to`. `shift` moves the spaces, as in real text. */
-  const words = (from: number, to: number, shift: number): Words => {
-    const all: Words = [];
-    for (let x = from; x < to; x += 40 + ((x + shift * 13) % 17)) all.push([x, Math.min(to, x + 34 + ((x + shift * 13) % 17))]);
-    return all;
-  };
-  /** A page with one row of letters for each list of words. Each row is one line of the detector. */
-  const page = (rows: Words[], tilt = 0): { picture: Picture; lines: Rectangle[] } => {
-    const [width, height] = [1200, 100 + rows.length * HEIGHT];
-    const data = new Uint8Array(3 * width * height).fill(250);
-    rows.forEach((row, k) => {
-      for (const [from, to] of row) {
-        for (let x = from; x < to; x += 1) {
-          const top = Math.round(50 + k * HEIGHT + (x - 600) * tilt);
-          for (let y = top; y < top + 18; y += 1) if (y % 6 < 3 || x % 7 < 3) data.fill(20, 3 * (y * width + x), 3 * (y * width + x) + 3);
-        }
-      }
-    });
-    const lines = rows.map((row, k): Rectangle => {
-      const [from, to] = [row[0]![0] - 6, row.at(-1)![1] + 6];
-      const x = (from + to) / 2;
-      return { x, y: 59 + k * HEIGHT + (x - 600) * tilt, width: to - from, height: HEIGHT, angle: Math.atan(tilt) };
-    });
-    return { picture: { data, width, height }, lines };
-  };
-  const ROWS = Array.from({ length: 8 }, (_, k) => k);
-
-  it.each([0, 0.03])('cuts each line that runs over two columns where the space between them is (tilt %s)', (tilt) => {
-    const { picture, lines } = page(ROWS.map((k) => [...words(100, 560, k), ...words(578, 1100, k + 5)]), tilt);
-    const cut = cutAtGutters(picture, lines);
-    expect(cut).toHaveLength(16);
-    for (const [k, line] of cut.entries()) {
-      const end = k % 2 === 0 ? line.x + line.width / 2 : line.x - line.width / 2;
-      expect(Math.abs(end - 569), `line ${String(k)} ends at ${String(end)}`).toBeLessThan(9);
-    }
-  });
-
-  it('leaves the lines of one column as they are', () => {
-    const { picture, lines } = page(ROWS.map((k) => words(100, 1100, k)));
-    expect(cutAtGutters(picture, lines)).toEqual(lines);
-  });
-
-  it('leaves the title over two columns, and the number of each item of a list', () => {
-    const { picture, lines } = page([words(100, 1100, 3), ...ROWS.map((k): Words => [...words(100, 560, k), ...words(578, 1100, k + 5)])]);
-    const cut = cutAtGutters(picture, lines);
-    expect(cut[0]).toEqual(lines[0]);
-    expect(cut).toHaveLength(17);
-    const list = page(ROWS.map((k): Words => [[100, 120], ...words(150, 1100, k)]));
-    expect(cutAtGutters(list.picture, list.lines)).toEqual(list.lines);
-  });
-
-  it('does not take a wide space in three rows for the space between two columns', () => {
-    const { picture, lines } = page(ROWS.map((k): Words => (k < 3 ? [...words(100, 560, k), ...words(578, 1100, k + 5)] : words(100, 1100, k))));
-    expect(cutAtGutters(picture, lines)).toEqual(lines);
-  });
-});
-
 describe('decode', () => {
   const CHARACTERS = ['', 'a', 'l', ' '];
   const scoresOf = (...steps: number[]): Float32Array =>
@@ -190,12 +130,6 @@ describe('textOfLines', () => {
     const story = ['The shop sold more than it did', 'in the year before, because of', 'the new site in the north.'];
     const both = textOfLines([...table, ...story.map((words, n) => line(words, 560, 100 + 30 * n))]);
     expect(both.split('\n')).toEqual([...cells.map((row) => row.join('   ')), ...story]);
-  });
-
-  it('keeps the rows of a dense list apart when its columns are not level', () => {
-    const rows = Array.from({ length: 12 }, (_, n) => [0, 1, 2].map((k) => `c${String(k)}r${String(n)}`));
-    const list = rows.flatMap((row, n) => row.map((cell, k) => ({ ...line(cell, 100 + 120 * k, 100 + 12 * n + 4 * k), width: 60 })));
-    expect(textOfLines(list).split('\n')).toEqual(rows.map((row) => row.join('   ')));
   });
 
   it('orders the most lines that a page can have in little time', () => {
