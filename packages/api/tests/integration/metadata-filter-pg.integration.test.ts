@@ -30,8 +30,8 @@ describeIntegration('search by the metadata of a document', () => {
       logger,
     });
     const documents = [
-      { id: 'doc_lisbon', metadata: { office: 'lisbon', year: 2026, tags: ['travel', 'cost'] } },
-      { id: 'doc_porto', metadata: { office: 'porto', year: 2024, tags: ['travel'] } },
+      { id: 'doc_lisbon', metadata: { office: 'lisbon', year: 2026, tags: ['travel', 'cost'], source_modified_at: '2026-12-29T14:00:00.000Z' } },
+      { id: 'doc_porto', metadata: { office: 'porto', year: 2024, tags: ['travel'], source_modified_at: 'last week' } },
       { id: 'doc_plain', metadata: {} },
     ];
     for (const { id, metadata } of documents) {
@@ -61,6 +61,10 @@ describeIntegration('search by the metadata of a document', () => {
 
     expect(await found(app, strategy, { office: 'lisbon' })).toEqual(['doc_lisbon']);
     expect(await found(app, strategy, { year: { $gte: 2025 } })).toEqual(['doc_lisbon']);
+    // The same moment in another time zone, a day, and a field with a text that is no date.
+    expect(await found(app, strategy, { source_modified_at: { $gte: '2026-12-29T11:00:00-03:00' } })).toEqual(['doc_lisbon']);
+    expect(await found(app, strategy, { source_modified_at: { $gt: '2026-12-29T14:00:00Z' } })).toEqual([]);
+    expect(await found(app, strategy, { source_modified_at: { $gte: '2026-12-29', $lt: '2026-12-30' } })).toEqual(['doc_lisbon']);
     expect(await found(app, strategy, { office: { $in: ['porto', 'madrid'] } })).toEqual(['doc_porto']);
     expect(await found(app, strategy, { tags: { $contains: 'cost' } })).toEqual(['doc_lisbon']);
     expect(await found(app, strategy, { office: { $ne: 'lisbon' } })).toEqual(['doc_plain', 'doc_porto']);

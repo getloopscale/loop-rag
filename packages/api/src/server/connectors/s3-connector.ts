@@ -69,6 +69,7 @@ export function createS3Connector(client: S3SourceClient): Connector {
             externalId: obj.key,
             name: basename(obj.key),
             mimeType,
+            origin: { path: obj.key },
             ...(modified === undefined ? {} : { modifiedTime: modified, version: `${modified}:${String(obj.size)}` }),
             removed: false,
           });

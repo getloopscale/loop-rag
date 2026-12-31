@@ -61,6 +61,7 @@ function toSourceRef(f: DropboxFile): SourceRef | undefined {
     externalId: f.path,
     name: basename(f.name),
     mimeType,
+    origin: { path: f.path },
     ...(f.modifiedTime !== undefined ? { modifiedTime: f.modifiedTime } : {}),
     removed: false,
   };

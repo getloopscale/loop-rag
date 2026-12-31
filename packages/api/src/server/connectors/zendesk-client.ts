@@ -12,6 +12,9 @@ interface ArticleSummary {
   readonly id?: number | string;
   readonly title?: string;
   readonly updated_at?: string;
+  readonly created_at?: string;
+  readonly html_url?: string;
+  readonly draft?: boolean;
 }
 interface ArticlesPage {
   readonly articles?: readonly ArticleSummary[];
@@ -50,7 +53,7 @@ export function createZendeskClient(deps: ZendeskClientDeps): ZendeskClient {
         const page: ArticlesPage = await get<ArticlesPage>(url);
         if (page.articles === undefined) throw new ZendeskApiError('zendesk sent a list without articles', 0);
         for (const a of page.articles) {
-          if (a.id != null) found.push({ id: String(a.id), title: a.title ?? String(a.id), updatedAt: a.updated_at ?? '' });
+          if (a.id != null) found.push({ id: String(a.id), title: a.title ?? String(a.id), updatedAt: a.updated_at ?? '', origin: { url: a.html_url, createdAt: a.created_at, modifiedAt: a.updated_at, state: a.draft === true ? 'draft' : undefined } });
         }
         // Cursor pagination: follow links.next while has_more.
         url = page.meta?.has_more === true ? (page.links?.next ?? null) : null;

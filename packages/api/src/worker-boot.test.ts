@@ -183,7 +183,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       deleteAtomic: vi.fn(),
       hasLiveJob: vi.fn(),
       checkExternalId: vi.fn(),
-      updateWithVersionBump: vi.fn(),
+      describe: vi.fn(), updateWithVersionBump: vi.fn(),
     }));
     const createCheckpointsRepo = vi.fn(() => ({
       writeCheckpoint: vi.fn(),
@@ -260,7 +260,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       deleteAtomic: vi.fn(),
       hasLiveJob: vi.fn(),
       checkExternalId: vi.fn(),
-      updateWithVersionBump: vi.fn(),
+      describe: vi.fn(), updateWithVersionBump: vi.fn(),
     }));
     const createCheckpointsRepo = vi.fn(() => ({
       writeCheckpoint: vi.fn(),
@@ -483,7 +483,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
         deleteAtomic: vi.fn(),
         hasLiveJob: vi.fn(),
         checkExternalId: vi.fn(),
-        updateWithVersionBump: vi.fn(),
+        describe: vi.fn(), updateWithVersionBump: vi.fn(),
       })),
       createPostgresCheckpointsRepository: vi.fn(() => ({
         writeCheckpoint: vi.fn(),

@@ -22,7 +22,7 @@ import { AnswerSchema } from 'looprag-contract/answer';
 
 import type { GenerateOptions, Message } from '../llm-providers/types.js';
 
-import { extractCitations } from './_internal/citations.js';
+import { extractCitations, promptLayout } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
 import { addUsage, closest, firstSearch, gatherEvidence, type Usage, withModel } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
@@ -89,7 +89,7 @@ export async function answerImpl(
         updated_at: createdAt,
       } satisfies Partial<Answer>);
     }
-    const layout = { showGaps: deps.trials?.has('ordered') === true };
+    const layout = promptLayout(deps.trials);
     const { attempts, usage: spent } = await gatherEvidence(deps, question, found, opts, withModel(generateOpts, deps.models?.choose));
     let chunks = attempts[0]!;
     let { messages, shortIdMap } = buildMessages(question, chunks, layout);

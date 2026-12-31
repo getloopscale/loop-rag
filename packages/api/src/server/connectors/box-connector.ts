@@ -9,7 +9,7 @@
  */
 import { basename } from 'node:path';
 
-import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag-core/connectors';
+import type { Connector, DiscoverResult, SourceContent, SourceOrigin, SourceRef } from 'looprag-core/connectors';
 
 import { FileParseError } from '../ingest/file-to-text.js';
 
@@ -22,6 +22,7 @@ export interface BoxFile {
   readonly id: string;
   readonly name: string;
   readonly sha1?: string;
+  readonly origin?: SourceOrigin;
 }
 
 /** Narrow port over the Box REST API (the DIP boundary; raw-fetch impl in `box-client.ts`). */
@@ -57,7 +58,7 @@ export function createBoxConnector(client: BoxClient): Connector {
       for (const f of files) {
         const mimeType = mimeFromName(f.name);
         if (mimeType === undefined) continue; // unsupported type — skip
-        sources.push({ externalId: f.id, name: basename(f.name), mimeType, ...(f.sha1 === undefined ? {} : { version: `${f.sha1}:${f.name}` }), removed: false });
+        sources.push({ externalId: f.id, name: basename(f.name), mimeType, ...(f.sha1 === undefined ? {} : { version: `${f.sha1}:${f.name}` }), ...(f.origin === undefined ? {} : { origin: f.origin }), removed: false });
       }
       return { sources: fromArray(sources), nextCursor: '', isComplete: () => true };
     },

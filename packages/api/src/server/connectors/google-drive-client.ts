@@ -9,7 +9,7 @@ import {
   type DrivePermission,
 } from './google-drive-connector.js';
 
-const FILE = 'id,name,mimeType,modifiedTime,size,trashed';
+const FILE = 'id,name,mimeType,modifiedTime,createdTime,webViewLink,owners(displayName),size,trashed';
 const PERMISSIONS = 'permissions(type,emailAddress,domain,allowFileDiscovery,expirationTime,deleted,view)';
 /** Drive says that it was asked too much with 403, which for a file means that it cannot be read. */
 const ASKED_TOO_MUCH = /rateLimitExceeded|userRateLimitExceeded/i;
@@ -29,6 +29,9 @@ interface RawFile {
   readonly name?: string | null;
   readonly mimeType?: string | null;
   readonly modifiedTime?: string | null;
+  readonly createdTime?: string | null;
+  readonly webViewLink?: string | null;
+  readonly owners?: readonly { displayName?: string | null }[] | null;
   readonly size?: string | null;
   readonly trashed?: boolean | null;
   readonly permissions?: readonly object[] | null;
@@ -44,6 +47,7 @@ function toDriveFile(f: RawFile): DriveFile {
     name: f.name ?? '',
     mimeType: f.mimeType ?? '',
     trashed: f.trashed === true,
+    origin: { url: f.webViewLink ?? undefined, author: f.owners?.[0]?.displayName ?? undefined, createdAt: f.createdTime ?? undefined },
     ...(f.modifiedTime == null ? {} : { modifiedTime: f.modifiedTime }),
     ...(f.size == null ? {} : { size: Number(f.size) }),
     ...(f.permissions == null ? {} : { permissions: f.permissions.map(toPermission) }),

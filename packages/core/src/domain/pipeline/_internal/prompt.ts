@@ -19,7 +19,7 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import type { Message } from '../../llm-providers/types.js';
 
-import { formatChunksForPrompt, type FormattedChunks } from './citations.js';
+import { formatChunksForPrompt, type FormattedChunks, type PromptLayout } from './citations.js';
 import { EVIDENCE_PROMPT } from './evidence.js';
 import { STANDALONE_PROMPT } from './standalone-question.js';
 
@@ -53,6 +53,10 @@ Then write the answer in the language of the question.
 - When the rule itself is the answer, write it as the passage does, with the place it is for or the date it applies from, and stop there.
 - Put a calculation in one sentence. When you compare, name both sides, as in "A took longer than B", and do not call one the longest or the largest of all.`;
 
+/** For the trial `origins`, where a passage can have the date of its document. */
+export const DISAGREEING_RULE =
+  '- When two passages disagree about the same thing, answer with the one that changed last, and say from which date it is. Without both dates, give the two and say that they disagree.';
+
 /** Identifies the prompts, so that a cached answer is not served after one of them changes. */
 export const ANSWER_PROMPT_ID = createHash('sha256').update(STANDALONE_PROMPT + EVIDENCE_PROMPT + SYSTEM_PROMPT).digest('hex').slice(0, 12);
 
@@ -64,13 +68,13 @@ export interface BuildMessagesResult {
 export function buildMessages(
   question: string,
   chunks: ScoredChunk[],
-  { showGaps = false } = {},
+  layout: PromptLayout = {},
 ): BuildMessagesResult {
-  const formatted = formatChunksForPrompt(chunks, { showGaps });
+  const formatted = formatChunksForPrompt(chunks, layout);
   const userContent = `Context:\n${formatted.text}\n\nQuestion: ${question}`;
   return {
     messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'system', content: layout.showOrigins === true ? `${SYSTEM_PROMPT}\n${DISAGREEING_RULE}` : SYSTEM_PROMPT },
       { role: 'user', content: userContent },
     ],
     shortIdMap: formatted.shortIdMap,

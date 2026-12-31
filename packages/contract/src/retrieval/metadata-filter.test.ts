@@ -30,6 +30,12 @@ describe('MetadataFilterSchema', () => {
     ).toBe(true);
   });
 
+  it('compares dates, and refuses a text that is not one', () => {
+    const accepts = (value: string): boolean => MetadataFilterSchema.safeParse({ source_modified_at: { $gte: value } }).success;
+    expect(['2026-12-29', '2026-12-29T14:00:00Z', '2026-12-29T14:00:00-03:00'].map(accepts)).toEqual([true, true, true]);
+    expect(['yesterday', '2026-13-40', '2026-12-29T14:00:00', ''].map(accepts)).toEqual([false, false, false, false]);
+  });
+
   it('accepts nested $or combinator', () => {
     const f = { $or: [{ department: 'sales' }, { department: 'marketing' }] };
     expect(MetadataFilterSchema.safeParse(f).success).toBe(true);

@@ -55,6 +55,7 @@ function makeRepos() {
     deleteAtomic: vi.fn<DocumentsRepository['deleteAtomic']>(),
     hasLiveJob: vi.fn<DocumentsRepository['hasLiveJob']>(),
     checkExternalId: vi.fn<DocumentsRepository['checkExternalId']>(),
+    describe: vi.fn<DocumentsRepository['describe']>(),
     updateWithVersionBump: vi.fn<DocumentsRepository['updateWithVersionBump']>(),
   };
   const checkpointsRepo: CheckpointsRepository = {

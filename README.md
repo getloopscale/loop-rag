@@ -247,6 +247,7 @@ when its text is there. When no text is found, it is `failed`, with the reason i
 
 | Variable | Value |
 | --- | --- |
+| `LOOPRAG_CONNECTOR_AUTHORS` | `off` does not keep who wrote each item of a connector. The next run removes the names of what it lists. On when absent. |
 | `LOOPRAG_OCR_ENGINES` | How many pictures a process reads at the same time. 1 when absent. Each one takes a processor and a few hundred megabytes. |
 | `LOOPRAG_OCR_PICTURE_SECONDS` | How long one picture may take. 60 when absent. A page that takes longer is left out, and the document gets `ocr_gap`. |
 
@@ -559,6 +560,22 @@ Connect an external source once, then sync it incrementally. Twelve providers sh
 `notion` · `github` · `s3` · `slack` · `web` (crawler)
 
 A scanned PDF that a connector brings is read with OCR, as in a direct upload.
+
+A document of a connector has these fields in its `metadata`, each one when the source tells it. The names
+are the same for every source, and times are in UTC:
+
+| Field | What it has |
+|---|---|
+| `connector` | The source, such as `slack` |
+| `source_url` | The address where a person opens the item |
+| `source_path` | The folder, channel, space, project or repository |
+| `source_author` | Who wrote it |
+| `source_created_at`, `source_modified_at` | When, such as `2026-12-29T14:00:00.000Z` |
+| `source_state` | The state in the source, such as `Done` or `draft` |
+
+A search can filter by them: `{"connector": "slack", "source_modified_at": {"$gte": "2026-12-01"}}`. The
+name of an author is personal data. It goes away with the document, and `LOOPRAG_CONNECTOR_AUTHORS=off`
+does not keep it. Slack needs the scope `users:read` to tell the names.
 
 Everybody in the workspace finds what a connection brings. A Google Drive connection can keep the readers
 of Drive instead, with `"readable_by": "source"` when you connect it:

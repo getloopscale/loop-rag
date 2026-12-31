@@ -13,6 +13,19 @@
  * @see .claude/knowledge-base/discoveries/blueprints/connector-foundation-blueprint.md Q5
  */
 
+/** Who wrote an item, when, and where it is. Each source fills what it knows (#544). */
+export interface SourceOrigin {
+  /** Where a person opens it. */
+  readonly url?: string | undefined;
+  /** The folder, channel, space or repository that has it. */
+  readonly path?: string | undefined;
+  readonly author?: string | undefined;
+  readonly createdAt?: string | undefined;
+  readonly modifiedAt?: string | undefined;
+  /** What the source says of it, such as `Done`. */
+  readonly state?: string | undefined;
+}
+
 /** A reference to one source object in the provider (a Google Drive file). */
 export interface SourceRef {
   /** The provider's stable id for this source — becomes the document `external_id`. */
@@ -21,6 +34,7 @@ export interface SourceRef {
   readonly mimeType: string;
   /** RFC3339 modified timestamp, when the provider supplies one. */
   readonly modifiedTime?: string;
+  readonly origin?: SourceOrigin;
   /** Changes with the content. An item that comes with the same one is not read again. */
   readonly version?: string;
   /** The listing already found out that it cannot be read. */
@@ -33,6 +47,8 @@ export interface SourceRef {
 export interface SourceContent {
   readonly text: string;
   readonly mimeType: string;
+  /** What only the content tells. It wins over the origin of the listing. */
+  readonly origin?: SourceOrigin;
   /** #104 — set true by a binary connector when the source is an image-only / scanned
    * PDF (extracted text ≪ page count); threaded to the document's `metadata.ocr_gap`.
    * Optional + additive: HTML-text connectors and non-PDF sources omit it. */
@@ -220,7 +236,7 @@ export const slackDescriptor: ProviderDescriptor = {
   authorizationUrl: 'https://slack.com/oauth/v2/authorize',
   tokenUrl: 'https://slack.com/api/oauth.v2.access',
   authorizeParams: { responseType: 'code', accessType: 'online' },
-  defaultScopes: ['channels:read', 'channels:history', 'groups:read', 'groups:history'],
+  defaultScopes: ['channels:read', 'channels:history', 'groups:read', 'groups:history', 'users:read'],
   apiBaseUrl: 'https://slack.com/api',
 };
 

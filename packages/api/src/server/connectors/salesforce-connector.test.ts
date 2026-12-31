@@ -24,7 +24,7 @@ function fakeClient(over: Partial<SalesforceClient>): SalesforceClient {
 describe('salesforce-connector (M3 T1.2)', () => {
   it('test_discover_queries_ids_and_advances_modstamp', async () => {
     const client = fakeClient({ queryIds: vi.fn(async () => ({ records: [{ id: '001x', modstamp: 'm1' }, { id: '002y', modstamp: 'm2' }], maxModstamp: '2026-07-01T00:00:00Z' })) });
-    const conn = createSalesforceConnector(client);
+    const conn = createSalesforceConnector(client, { instanceUrl: 'https://acme.my.salesforce.com', object: 'Case' });
     const res = await conn.discover('2026-06-01T00:00:00Z');
     const sources = await collect(res.sources);
     expect(client.queryIds).toHaveBeenCalledWith('2026-06-01T00:00:00Z');
@@ -34,14 +34,14 @@ describe('salesforce-connector (M3 T1.2)', () => {
 
   it('test_discover_empty_run_keeps_prior_cursor', async () => {
     const client = fakeClient({ queryIds: vi.fn(async () => ({ records: [], maxModstamp: '' })) });
-    const conn = createSalesforceConnector(client);
+    const conn = createSalesforceConnector(client, { instanceUrl: 'https://acme.my.salesforce.com', object: 'Case' });
     const res = await conn.discover('2026-06-01T00:00:00Z');
     expect(res.nextCursor).toBe('2026-06-01T00:00:00Z'); // no new records → cursor unchanged
   });
 
   it('test_fetch_returns_composed_record_text', async () => {
     const client = fakeClient({ getRecordText: vi.fn(async () => 'Subject: A bug\nDescription: it broke') });
-    const conn = createSalesforceConnector(client);
+    const conn = createSalesforceConnector(client, { instanceUrl: 'https://acme.my.salesforce.com', object: 'Case' });
     const content = await conn.fetch({ externalId: '001x', name: '001x', mimeType: 'text/plain' });
     expect(content.text).toContain('Subject: A bug');
     expect(client.getRecordText).toHaveBeenCalledWith('001x');

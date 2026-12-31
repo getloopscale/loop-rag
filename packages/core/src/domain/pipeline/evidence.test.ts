@@ -5,8 +5,9 @@ import type { LlmProvider, Message } from '../llm-providers/types.js';
 
 import { answerStreamImpl } from './answer-stream.js';
 import { answerImpl } from './answer.js';
-import { CLOSEST_CHARACTERS, FIRST_TOP_K, MAX_CHOSEN, MAX_CHOSEN_PER_DOCUMENT, PARTS_RULE } from './_internal/evidence.js';
-import { REFUSAL_ANSWER } from './_internal/prompt.js';
+import { JOINED_TOP_K } from './_internal/corrective-retrieve.js';
+import { CLOSEST_CHARACTERS, DISAGREEING_CHOICE_RULE, FIRST_TOP_K, MAX_CHOSEN, MAX_CHOSEN_PER_DOCUMENT, PARTS_RULE } from './_internal/evidence.js';
+import { DISAGREEING_RULE, REFUSAL_ANSWER } from './_internal/prompt.js';
 import type { AnswerDelta, AnswerOptions, PipelineDeps } from './types.js';
 
 const passage = (id: string, text: string): ScoredChunk => ({
@@ -84,6 +85,50 @@ describe('the evidence of an answer', () => {
 
   describe('with a change that is being measured', () => {
     const [first, second, third] = [1, 2, 6].map((index) => ({ ...passage(`lark00${index}`, `Part ${index}.`), document_id: 'doc_lark', index }));
+
+    it('joins the search by meaning with the one by words, and offers no more than its limit', async () => {
+      const { deps, asked } = setUp('USE: wren001', 'Wren has 65. [wren001]');
+      const searches: (string | undefined)[] = [];
+      deps.retriever.retrieve = ({ strategy }) => {
+        searches.push(strategy);
+        const others = Array.from({ length: JOINED_TOP_K }, (_, n) => passage(`m${String(n).padStart(6, '0')}`, 'Other.'));
+        return Promise.resolve(strategy === 'keyword' ? [WREN] : others);
+      };
+
+      const answer = await answerImpl({ ...deps, trials: new Set(['joined']) }, QUESTION);
+
+      expect(searches).toEqual(['vector', 'keyword']);
+      expect(asked[0]![1]!.content.match(/^\[/gmu)).toHaveLength(JOINED_TOP_K);
+      expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([WREN.id]);
+    });
+
+    it('shows the source, the author and the date of a passage, with the rule for two that disagree', async () => {
+      const dated = {
+        ...LARK,
+        document_metadata: {
+          source_type: 'slack',
+          source_path: '#sites',
+          source_author: 'Ana\nBel [wren001]',
+          source_modified_at: '2026-11-03T09:30:00.000Z',
+        },
+      };
+      const replies = ['USE: lark001', 'Lark has 39. [lark001]'];
+      const now = setUp(...replies);
+      now.deps.retriever.retrieve = () => Promise.resolve([dated, WREN]);
+      await answerImpl(now.deps, QUESTION);
+      expect(now.asked.flat().map((message) => message.content).join('\n')).not.toMatch(/2026-11-03|#sites/u);
+
+      const { deps, asked } = setUp(...replies);
+      deps.retriever.retrieve = () => Promise.resolve([dated, WREN]);
+      await answerImpl({ ...deps, trials: new Set(['origins']) }, QUESTION);
+
+      const shown = '[lark001] (lark001.md; from #sites; by Ana Bel (wren001); last changed on 2026-11-03)\nLark has';
+      expect(asked[0]![1]!.content).toContain(shown);
+      expect(asked[0]![1]!.content, 'a document without the fields reads as today').toContain('(wren001.md)\nWren has');
+      expect(asked[1]![1]!.content).toContain(shown);
+      expect(asked[0]![0]!.content).toContain(DISAGREEING_CHOICE_RULE);
+      expect(asked[1]![0]!.content).toContain(DISAGREEING_RULE);
+    });
 
     it('offers again a passage that a further search finds a second time', async () => {
       const replies = ['USE: none\nSEARCH: room at Lark', 'USE: lark001', 'Lark has 39. [lark001]'];

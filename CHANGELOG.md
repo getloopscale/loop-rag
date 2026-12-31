@@ -12,14 +12,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A file that needs OCR is accepted at once and read by the worker: a picture, a PDF with scanned pages, and every PDF or Office file in `hi_res`. The upload answered only after the last page, which could take minutes and end in a timeout. Now it answers `202`, and the document becomes `ready` when its text is there. A file in which no text is found was refused with `422`. It now becomes a document with the status `failed` and the reason in `failure`. (#540)
 - Update the worker before the server, because a worker from before this version does not read the files that wait. (#540)
 - A file that needs OCR and has no `external_id` is known by its bytes and no longer by its text. Sending one that is already indexed creates a second document, once. (#540)
+- The search by words also finds a passage by the name of its document and by the sections above it, so a search for `ABC-123` finds the ticket with that name. A rare word of the question weighs more than a common one, counted only in the passages that the search may read. The scores of a `keyword` search are other numbers, still from 0 to 1. A long question over many passages is also answered about four times faster. The migration writes every passage again, and uploads wait until it ends: 31 seconds for 64,000 passages in our measurement. (#545)
 
 ### Added
 
+- A document that a connector brings says where it comes from: `source_url`, `source_path`, `source_author`, `source_created_at`, `source_modified_at` and `source_state` in its `metadata`, with the same names for every source. A document from before gets them when a run lists it again, without being indexed again. Google Drive, Dropbox, Gmail and Microsoft 365 list only what changed, so what does not change there stays without them. Slack needs the scope `users:read` for the names. `LOOPRAG_CONNECTOR_AUTHORS=off` keeps no name. (#544)
+- `$gt`, `$gte`, `$lt` and `$lte` of a filter compare dates too, such as `{"source_modified_at": {"$gte": "2026-12-01"}}`. They took only numbers. (#544)
 - `LOOPRAG_CHOICE_MODEL` and `LOOPRAG_ANSWER_MODEL` set the model that chooses the passages of an answer and the model that writes it. Without them, both are the default model of the provider, as before. The cache of answers keeps those of each model apart, so the answers in it are written again once after the update. (#543)
 - `LOOPRAG_OCR_ENGINES` sets how many pictures a process reads at the same time, 1 by default. Each upload started an engine of its own, so many uploads at once could use all the memory. `LOOPRAG_OCR_PICTURE_SECONDS` sets how long one picture may take, 60 by default. A page that takes longer is left out and the document gets `ocr_gap`. (#540)
 
 ### Fixed
 
+- A text with the name of a special token of a model, such as `<|endoftext|>`, is indexed. It was refused. A long document is also cut in passages in much less time: 0.4 seconds, and not 7.4, for one with 195,000 characters. (#558)
 - A worker that stops while it reads a scan no longer loses the file. Another worker reads it from the start, and each page is indexed once. (#540)
 - A request gets `503` with `Retry-After` when the connection to the database breaks, as in a restart of PostgreSQL. It got `500` in plain text. (#555)
 - A number of a spreadsheet keeps its currency or its unit (`R$ 1234.5`, `2.5 kg`). The number alone was indexed. A number that its format shows in thousands or millions still has no unit, because the whole number is indexed. Ingest a spreadsheet again to get the new text. (#550)

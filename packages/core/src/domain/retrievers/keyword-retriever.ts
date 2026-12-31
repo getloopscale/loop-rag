@@ -4,8 +4,9 @@
  * `looprag_search_query` and `looprag_search_words` (migration 0032) read the question with the
  * rules of English, Portuguese and Spanish. They are safe for raw user input: they never raise.
  *
- * A passage is found by any word of the question. The ones with more of its words come first, and
- * `ts_rank` breaks the tie. Asking for every word found nothing for most questions (#359).
+ * A passage is found by any word of the question, in its text, in the name of its document or in the
+ * sections above it. A word weighs by how rare it is, and `ts_rank` breaks the tie (#545). Asking for
+ * every word found nothing for most questions (#359).
  */
 
 import { ScoredChunkSchema } from 'looprag-contract/chunk';
@@ -22,6 +23,12 @@ import { applyRecencyBias, RECENCY_DECAY_DEFAULT } from './_internal/recency-bia
 import { composeFilter } from './filter-composer.js';
 import { RetrieverError } from './types.js';
 import type { Retriever } from './types.js';
+
+/** Quotes and - have a meaning of their own. */
+const SAYS_MORE = /"|(?:^|\s)-\S/;
+
+/** What `ts_rank` adds next to the weights of the words: enough to break a tie, and no more. */
+const RANK_SHARE = 0.001;
 
 export interface KeywordRetrieverOptions {
   pool: Pool;
@@ -41,8 +48,7 @@ export interface KeywordRetrieverOptions {
  * around it are often others: "pump N-021" is "Model N-021" in the data sheet.
  */
 function required(question: string): string {
-  // Quotes and - have a meaning of their own.
-  if (/"|(?:^|\s)-\S/.test(question)) return question;
+  if (SAYS_MORE.test(question)) return question;
   const codes = question.split(/\s+/).filter((word) => /\d/.test(word));
   return codes.length > 0 ? codes.join(' ') : question;
 }
@@ -84,26 +90,53 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
       if (wsPh !== undefined) conditions.push(`c.workspace_id = ${wsPh}`);
 
       // The condition on the words can use the index only inside the function (migration 0044).
-      const matching =
+      const passagesWith = (query: string): string =>
         wsPh === undefined
-          ? 'JOIN chunks c ON c.text_search @@ asked.query'
-          : `JOIN LATERAL looprag_passages_with(asked.query, ${wsPh}) AS found ON true JOIN chunks c ON c.id = found.id`;
+          ? `(SELECT id FROM chunks WHERE text_search @@ ${query})`
+          : `looprag_passages_with(${query}, ${wsPh})`;
+      // Any word is enough, unless the question asks for all of them, for a sentence or without a word.
+      const strict = everyWord || SAYS_MORE.test(params.query);
 
+      // Each word is asked to the index apart, which reads no passage. Comparing the words of every passage
+      // took most of the time. Only the passages that dispute the last places need `ts_rank`.
+      // How rare a word is comes from the passages that this search may read and that have any of its words.
+      // So no other workspace, and nothing out of reach of the person, changes the weight of a word.
       const sql = `
         WITH asked AS MATERIALIZED (
           SELECT looprag_search_query(${requiredPh}, ${everyWord}) AS query, looprag_search_words(${queryPh}) AS words
+        ), found AS MATERIALIZED (
+          SELECT passage.id, array_agg(w.n) AS has
+          FROM asked, unnest(asked.words) WITH ORDINALITY AS w(word, n), LATERAL ${passagesWith('w.word')} AS passage
+          GROUP BY passage.id
+        ), matched AS MATERIALIZED (
+          SELECT c.id, found.has
+          FROM found
+          ${strict ? `JOIN (SELECT passage.id FROM asked, LATERAL ${passagesWith('asked.query')} AS passage) AS allowed ON allowed.id = found.id` : ''}
+          JOIN chunks c ON c.id = found.id
+          JOIN documents d ON d.id = c.document_id AND d.deleted_at IS NULL
+          ${conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''}
+        ), weights AS MATERIALIZED (
+          SELECT w.n, ln(1 + (SELECT count(*) FROM matched)::float8 / greatest(count(hit.n), 1)) AS weight
+          FROM asked, generate_subscripts(asked.words, 1) AS w(n)
+          LEFT JOIN (SELECT unnest(has) AS n FROM matched) AS hit ON hit.n = w.n
+          GROUP BY w.n
+        ), weighed AS MATERIALIZED (
+          SELECT matched.id, (SELECT sum(weight) FROM weights WHERE n = ANY (matched.has)) AS weight FROM matched
+        ), best AS (
+          SELECT weighed.id,
+                 (weighed.weight + ${RANK_SHARE} * ts_rank(c.text_search, asked.query))
+                   / ((SELECT sum(weight) FROM weights) + ${RANK_SHARE}) AS score
+          FROM asked, weighed JOIN chunks c ON c.id = weighed.id
+          WHERE weighed.weight >= coalesce(
+            (SELECT weight FROM weighed ORDER BY weight DESC OFFSET ${limitPh} - 1 LIMIT 1), 0) - 1e-9
+          ORDER BY score DESC, weighed.id
+          LIMIT ${limitPh}
         )
         SELECT
           c.id, c.text, c.index, c.metadata, c.content_type, c.media_track,
-          c.document_id, c.created_at, d.name AS document_name, d.metadata AS document_metadata,
-          ((SELECT count(*) FROM unnest(asked.words) AS word WHERE c.text_search @@ word)
-            + ts_rank(c.text_search, asked.query)) / (cardinality(asked.words) + 1) AS score
-        FROM asked
-        ${matching}
-        JOIN documents d ON d.id = c.document_id AND d.deleted_at IS NULL
-        ${conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''}
-        ORDER BY score DESC, c.id
-        LIMIT ${limitPh}
+          c.document_id, c.created_at, d.name AS document_name, d.metadata AS document_metadata, best.score
+        FROM best JOIN chunks c ON c.id = best.id JOIN documents d ON d.id = c.document_id
+        ORDER BY best.score DESC, c.id
       `;
 
       try {

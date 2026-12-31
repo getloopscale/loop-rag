@@ -195,6 +195,7 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
         externalId: url,
         name: titleOf(page.body, url),
         mimeType: 'text/html',
+        origin: { url },
         ...(page.lastModified !== undefined ? { modifiedTime: page.lastModified } : {}),
         removed: false,
       };

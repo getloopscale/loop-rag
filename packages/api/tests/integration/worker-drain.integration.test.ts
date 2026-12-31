@@ -80,6 +80,7 @@ describeIntegration('worker-drain integration', () => {
         checkContentHash: async () => undefined,
         checkIdempotencyKey: async () => undefined,
         checkExternalId: async () => undefined,
+        describe: async () => undefined,
         updateWithVersionBump: async () => undefined,
       },
       checkpointsRepo: {

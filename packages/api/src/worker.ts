@@ -49,6 +49,7 @@ import type PgBoss from 'pg-boss';
 
 import { parseBatchSize } from './env-flags.js';
 import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
+import { keepsAuthors } from './server/connectors/source-origin.js';
 import { toDocumentFailure } from './server/ingest/ingest-failure.js';
 import {
   isTerminal,
@@ -1165,6 +1166,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       // skips are logged for auditability.
       slack: (token) =>
         createSlackConnector(createSlackClient(token), {
+          authors: keepsAuthors(process.env),
           onSkip: (e) => log.info('connector.slack.channel_skipped', e),
         }),
       // M18: confluence + jira receive the resolved Atlassian access token; each client
@@ -1192,6 +1194,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         const cfg = parseSalesforceConfig(cred);
         return createSalesforceConnector(
           createSalesforceClient({ ...cfg, clientId: sfClientId, clientSecret: sfClientSecret }),
+          cfg,
         );
       },
     });
@@ -1210,7 +1213,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         {
           connectionsRepo, items: createPostgresConnectionItems(pool, payload.workspace_id),
           documentReaders: createPostgresDocumentReaders(pool, payload.workspace_id), documentsRepo: docsRepo, queue, vault,
-          tokenService: tokenServiceFor, emitVersionCreated, connectorFactory,
+          tokenService: tokenServiceFor, emitVersionCreated, connectorFactory, authors: keepsAuthors(process.env),
         },
         payload.workspace_id,
         payload.connection_id,
