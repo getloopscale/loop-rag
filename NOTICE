@@ -13,6 +13,10 @@ each under its own license:
   * PostgreSQL pgvector extension (PostgreSQL License)
   * Zod (MIT)
   * tiktoken (MIT)
+  * PP-OCRv6 models, Copyright PaddlePaddle Authors (Apache-2.0), in the container image
+  * ONNX Runtime (MIT)
+  * sharp (Apache-2.0) and libvips (LGPL-3.0-or-later)
+  * Tesseract.js (Apache-2.0) and its language data (MIT)
 
 Trademarks: "LoopScale", "LoopScaleRag", "looprag", and the LoopScale logo are
 trademarks of getloopscale.com. This license does not grant

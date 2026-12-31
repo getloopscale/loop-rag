@@ -97,8 +97,10 @@ describe('bearerAuth — infra failure fails closed (F-auth-1)', () => {
     app.use('/v1/*', bearerAuth(failingVerifier, { logger }));
     app.get('/v1/ping', (c) => c.json({ ok: true }));
 
-    await app.request('/v1/ping', { headers: { Authorization: 'Bearer rag_live_secret_value' } });
+    const response = await app.request('/v1/ping', { headers: { Authorization: 'Bearer rag_live_secret_value' } });
 
+    expect(response.status).toBe(503);
+    expect(response.headers.get('Retry-After'), 'a client knows that it can try again').toBe('1');
     expect(logger.error).toHaveBeenCalledWith(
       { error_name: 'Error', error_message: 'relation "api_keys" does not exist', error_code: '42P01' },
       'credential_resolution_failed',

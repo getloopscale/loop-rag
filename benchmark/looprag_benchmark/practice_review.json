@@ -706,5 +706,561 @@
  "tax-0556": {
   "answer": "O valor das benfeitorias realizadas no imóvel rural durante o ano-calendário é considerado investimento e pode ser deduzido como despesa de custeio e, neste caso, indicado, destacadamente, em Bens da Atividade Rural do Demonstrativo da Atividade Rural, nos  campos “Discriminação” e Valores em Reais. Caso o contribuinte opte por não considerar o valor das benfeitorias realizadas como despesa da atividade rural, poderá informá-las na Declaração de Bens e Direitos da Declaração de Ajuste Anual (DAA), indicando o valor despendido na situação em 31 de dezembro do próprio ano-calendário em que as benfeitorias foram realizadas (31/12/2023, para o ano-calendário de 2023), hipótese em que ele integra o custo de aquisição do imóvel. (Regulamento do Imposto sobre a Renda - RIR/2018, art. 55, aprovado pelo Decreto nº 9.580, de 22 de novembro de 2018; e Instrução Normativa SRF nº 83, de 11 de outubro de 2001, art. 8º)",
   "reason": "Improvements made during the calendar year cannot be in the balance of 31 December of the year before. RIR art. 137, II, a lets building costs listed in the declaration of assets enter the acquisition cost, and art. 55 keeps the option of rural expense."
+ },
+ "news-2352": {
+  "removed": true,
+  "reason": "False premise: news-0048 says 'GPT-4 with vision will become available alongside the upcoming launch of GPT-4 Turbo API', the opposite of what the question states."
+ },
+ "news-2327": {
+  "removed": true,
+  "reason": "Two readings. Both articles say Harbaugh was suspended and not on the sideline at Penn State (same involvement); only details such as watching from the team hotel or being 'ever-present' could make it different."
+ },
+ "news-0601": {
+  "removed": true,
+  "reason": "Garbled question with two readings: both reports are negative (out of Europe after a 'limp display'; 'miserable run' in the league), so the performance is consistent, while the competitions and events differ. The reference 'no' needs the second reading."
+ },
+ "news-0858": {
+  "removed": true,
+  "reason": "Two readings. The September article speaks of 'speculation that she and the athlete are dating'; the October one says 'ongoing romance' and 'seemingly confirmed their relationship' but also 'ongoing reports that they are dating'. Both change and no change can be defended."
+ },
+ "news-1596": {
+  "removed": true,
+  "reason": "It depends on a misreading: news-0032 says 'how willing people are to accept foul play on Google's part', meaning ready to believe it, not that users are fine with misconduct. The two senses of 'accept' give different answers."
+ },
+ "news-1467": {
+  "removed": true,
+  "reason": "No comparison over time is possible: news-0256 is about state laws before the court, news-0026 about Mozilla with a line on X, whose crowdsourced moderation is not reported as new after October. The article also says 'now called X', not 'still called Twitter'."
+ },
+ "news-0257": {
+  "removed": true,
+  "reason": "Two readings. CBS calls it a 'rumored romance'; news-0046 has Swift saying they were a couple but itself still writes 'her rumoured relationship with Kansas City Chiefs tight end Travis Kelce', so the status is both the same and changed."
+ },
+ "news-2180": {
+  "answer": "No, to both halves. The article written before the final says the Springboks play for South Africa while the All Blacks are playing for themselves, so the All Blacks' motivation is not presented as more altruistic. The three articles also do not describe the team identically: one covers motivation, one covers the final (including a failure to release on their goal line), and one mentions earlier losses to Argentina.",
+  "reason": "The question offers two alternatives and both are false, so a bare 'no' is unclear. news-0176: 'as the Springboks play for their country, the All Blacks are playing for themselves'; news-0022: 'the All Blacks once again failed to release on their goal line'; news-0023 mentions Argentina's wins in 2020 and 2022."
+ },
+ "news-1413": {
+  "removed": true,
+  "reason": "False date in the question: the Polygon report is from 2023-11-09, not after November 16, which is the release date of the device."
+ },
+ "news-0606": {
+  "removed": true,
+  "reason": "The question makes no sense: a play-by-play of the runs of a football player and a review of a red-card tackle in soccer have no shared narrative that could be consistent or not."
+ },
+ "news-2061": {
+  "removed": true,
+  "reason": "Two readings. Both rankings fell, but Paro's fall is 'a casualty of his inactivity' while Murray 'slipped to world No.42' after 'a disappointing 2023', with no mention of inactivity. 'In a similar way' gives yes or no."
+ },
+ "news-0230": {
+  "removed": true,
+  "reason": "False premise: the defence of the centre (news-0023) came after the 28-24 quarter-final win over Ireland and before the semi-final with Argentina, not after a loss to Argentina."
+ },
+ "news-0707": {
+  "removed": true,
+  "reason": "False premise: news-0522 is titled 'Golden State's draft misses are starting to add up' and says 'that A-grade has not stuck'. Yardbarker criticises the Kuminga and Moody picks, it does not commend them."
+ },
+ "news-0921": {
+  "removed": true,
+  "reason": "Depends on the reader: news-0575 is a list of staff favourites of all kinds and news-0576 a list of Apple deals; each praises some charging item, but neither has charging as its focus."
+ },
+ "news-0787": {
+  "removed": true,
+  "reason": "'Align' has two readings: the two player reports do not contradict each other (yes), but one player is included after his injury and the other is absent because of his (no)."
+ },
+ "news-1562": {
+  "removed": true,
+  "reason": "Depends on the reader: an essay on technologists in product design and a feature on the Sphere venue do not refer to each other, and the link between U2's collaborators and 'interconnections between technologies' is made only by the question."
+ },
+ "news-1896": {
+  "removed": true,
+  "reason": "It compares two different things: how candid Altman was with the board, and his role in generative AI. There is no level of transparency in the second to compare, and both articles report the same 'not consistently candid' statement."
+ },
+ "news-0307": {
+  "answer": "The ranking did change. The Swans were outside the top eight in the 20 October report (listed as 11th) and finished eighth, taking the last finals place, in the 3 November report. So it is not true that there was no change.",
+  "reason": "A bare 'no' to 'was there no change' reads both ways. news-0208: '11th-placed Sydney'; news-0209: 'the win assured the Swans of retaking eighth spot'."
+ },
+ "news-2482": {
+  "answer": "Yes. The two investigations are of different types: a Texas state representative called for an investigation into Influenceable, which recruited creators to push political messages without disclosing their pay, while Michigan is under an NCAA (and Big Ten) investigation over in-person scouting and sign stealing, in which it at first refused to let the Big Ten obtain documents.",
+  "reason": "The reference 'No' is wrong. news-0468: undisclosed pay, 'a Texas state representative who called for an investigation into the company'; news-0079: 'NCAA investigation into Michigan for in-person scouting and sign stealing' and the refusal to consent to the Big Ten obtaining the documents."
+ },
+ "news-2540": {
+  "removed": true,
+  "reason": "Depends on the reader: a film with 'pointed jokes aimed at Mattel' and criticism of an inaccurate doll are different subjects, and both can be read as critical of Mattel."
+ },
+ "news-1507": {
+  "removed": true,
+  "reason": "False premise: news-0433 says 'As a new customer, you'll receive a welcome bonus', the opposite of what the question states."
+ },
+ "news-0083": {
+  "removed": true,
+  "reason": "Two readings. On October 2 the trial was about to start, on October 7 it was on its second day of arguments (changed), while the charges and the not-guilty position are the same (unchanged)."
+ },
+ "news-0903": {
+  "removed": true,
+  "reason": "The question makes no sense with its documents: the Polygon article never mentions HP, and there is no earlier and later report of The Verge on HP to compare."
+ },
+ "news-2004": {
+  "removed": true,
+  "reason": "The expected documents do not have the answer: news-0237 gives $26.3 billion, but news-0033 (the publisher suit) gives no amount for default search payments."
+ },
+ "news-1704": {
+  "removed": true,
+  "reason": "The first claim is only reported of somebody else: it is Goodyear's CTO who says 6PPD-quinone 'requires more research', while the article itself links the toxin to the salmon decline. The answer depends on whose view counts."
+ },
+ "news-2126": {
+  "removed": true,
+  "reason": "Depends on the reader: a full guide to NBA props and a bowl odds page with a short definition of props differ in depth and purpose, but define props alike. 'Approach' can be the same or changed."
+ },
+ "finance-finqa_test_306": {
+  "removed": true,
+  "reason": "The page gives severance charges of $5.4 million (2004) and $13.3 million (2005), before tax, but no net income and no tax effect. 18.7 is only 5.4 + 13.3, not an increase in net income; the page does not have the answer."
+ },
+ "finance-finqa_test_139": {
+  "answer": "$2,185.5 million (2,186 when rounded)",
+  "reason": "2,098 x (2,098 / 2,014) = 2,185.50. The reference is right; one more digit was added."
+ },
+ "finance-finqa_test_902": {
+  "answer": "40.56% (40.6% when rounded)",
+  "reason": "Note 2 of the table: $69.80 billion of the $172.099 billion was at fair value; 69.80 / 172.099 = 40.56%."
+ },
+ "finance-finqa_test_320": {
+  "answer": "-17.52%, a decrease (-17.5%, or -18% when rounded)",
+  "reason": "Total level 3 financial assets: 19,201 / 23,280 - 1 = -17.52%."
+ },
+ "finance-finqa_dev_317": {
+  "answer": "73.86% (73.9%, or 74% when rounded)",
+  "reason": "298,024 / 403,484 = 73.86%; the text of the page rounds it to 74%."
+ },
+ "finance-finqa_dev_770": {
+  "removed": true,
+  "reason": "Two readings give different answers. Lease obligations of 2008 over all commitments at December 31, 2007: 136 / (2,089 + 410 + 362 + 319 + 279 + 1,572) = 136 / 5,031 = 2.70%. Over the commitments of 2008 only, which is the reference: 136 / 2,089 = 6.5%."
+ },
+ "finance-finqa_test_871": {
+  "answer": "12.27% (12.3% when rounded, 12.2% when cut)",
+  "reason": "Property and equipment 28,663 / total purchase price 233,584 = 12.27%. The reference cut the digit instead of rounding it."
+ },
+ "finance-finqa_dev_792": {
+  "answer": "10.84% (11% when rounded)",
+  "reason": "1,472 / 1,328 - 1 = 10.84%."
+ },
+ "finance-finqa_test_383": {
+  "answer": "70.48% (70.5% when rounded)",
+  "reason": "(252.0 + 65.7 + 16.1) / 473.6 = 333.8 / 473.6 = 70.48%. The table has its own line 'Total assets acquired', without goodwill."
+ },
+ "finance-finqa_dev_124": {
+  "answer": "15.64% (15.6% when rounded)",
+  "reason": "6.1 / (442.3 - 403.3) = 6.1 / 39.0 = 15.64%."
+ },
+ "finance-finqa_test_977": {
+  "answer": "15.70% (15.7%, or 16% when rounded)",
+  "reason": "2,073 / 13,208 = 15.695%."
+ },
+ "finance-finqa_dev_671": {
+  "answer": "100% (the $1.5 billion accelerated repurchase is 66.67% and the $750 million of open market purchases is 33.33%)",
+  "reason": "The question asks for both parts together. The page says that open market purchases used 'the remaining $750 million of the $2.25 billion authorization': (1.5 + 0.75) / 2.25 = 100%. The reference counts only the accelerated repurchase."
+ },
+ "finance-finqa_dev_298": {
+  "answer": "24.03% of the $4,111.8 million of inventories on the balance sheet (23.97% of the $4,122.8 million total before the LIFO adjustment); about 24%",
+  "reason": "988.1 / 4,111.8 = 24.03% and 988.1 / 4,122.8 = 23.97%. The table has two totals, and both give 24.0%, so both forms count."
+ },
+ "finance-finqa_dev_568": {
+  "answer": "14.39% (14% when rounded), an increase",
+  "reason": "Fair value of MSRs: 8,632 / 7,546 - 1 = 14.39%."
+ },
+ "finance-finqa_test_215": {
+  "answer": "1.31% (1.3% when rounded)",
+  "reason": "705.4 / 696.3 - 1 = 1.31%."
+ },
+ "finance-finqa_dev_786": {
+  "answer": "$243,546 ($243,546.28)",
+  "reason": "The question asks for the sum month by month: 29,704 x 5.99 + 4,468 x 3.24 + 12,850 x 3.98 = 177,926.96 + 14,476.32 + 51,143.00 = $243,546.28. The reference is 47,022 x 5.18 = 243,574, which uses the rounded average of the quarter."
+ },
+ "finance-finqa_test_457": {
+  "answer": "13.20% (13.2% when rounded)",
+  "reason": "Mainline: 13,400 / 101,500 = 13.20%."
+ },
+ "finance-finqa_dev_205": {
+  "answer": "11.58% (11.6% when rounded) of the ending balance of $2,228 million; 11.7% when the rounded $2.2 billion is used",
+  "reason": "258 / 2,228 = 11.58%. The question also gives the rounded total: 258 / 2,200 = 11.73%, which is the same calculation with a rounded base."
+ },
+ "finance-finqa_test_630": {
+  "answer": "-16.23%, a decrease (-16% when rounded)",
+  "reason": "Collateral posted: 24,296 / 29,002 - 1 = -16.23%."
+ },
+ "finance-finqa_dev_461": {
+  "answer": "69.55% (69.6%, or 70% when rounded)",
+  "reason": "3,781 / 5,436 = 69.55%."
+ },
+ "finance-finqa_test_1090": {
+  "answer": "8.21% (8.2% when rounded)",
+  "reason": "373 / 4,545 = 8.21%."
+ },
+ "finance-finqa_dev_106": {
+  "answer": "331.6 million shares",
+  "reason": "(326.5 + 328.4 + 339.9) / 3 = 331.6. The question does not give the unit, so it was written."
+ },
+ "finance-finqa_dev_396": {
+  "removed": true,
+  "reason": "The question asks for 2011 against 2010. The page has only the table of 2010 against 2009 (536.7 to 555.3, +3.47%, which is the reference) and does not give net revenue for 2011."
+ },
+ "finance-finqa_dev_257": {
+  "answer": "4.22% (4.2% when rounded)",
+  "reason": "261 / 6,190 = 4.22%."
+ },
+ "finance-finqa_test_762": {
+  "answer": "$91.8 million (the currency effect on revenue, $100.8 million, less the effect on operating income, $9.0 million; it made operating expenses lower)",
+  "reason": "100.8 - 9.0 = 91.8. The page does not state the figure for expenses; it follows from the two others. The unit was written, and the direction, because the question calls it unfavorable."
+ },
+ "finance-finqa_test_908": {
+  "answer": "20.53% (20.5% when rounded)",
+  "reason": "587 / 2,859 = 20.53%."
+ },
+ "finance-finqa_test_937": {
+  "answer": "$10,626 thousand (about $10.6 million)",
+  "reason": "In thousands: 10,543 + 83 = 10,626. The unit was written."
+ },
+ "finance-finqa_dev_296": {
+  "answer": "3.33% (3% when rounded)",
+  "reason": "1,486 / 44,572 = 3.33%."
+ },
+ "finance-finqa_test_590": {
+  "removed": true,
+  "reason": "The reference is (6.6 + 3.7) / 426.6 = 2.41%, but those two items are of 2004 against 2003. For 2003 against 2002 the page gives only the main causes (7.1 + 4.4 = 11.5), not the total increase or the level of the expenses; 11.5 / 426.6 = 2.70% and 11.5 / 380.2 = 3.02% are both possible."
+ },
+ "finance-finqa_dev_45": {
+  "removed": true,
+  "reason": "Two readings give different answers. Total inventories: 527.7 / 257.6 - 1 = 104.85%. The three categories that the question names, without the inventory step-up of 52.6: (384.3 + 90.8) / 257.6 - 1 = 84.43%."
+ },
+ "finance-finqa_dev_468": {
+  "removed": true,
+  "reason": "The page does not give operating expenses. 38,152 is the pro forma revenue of the whole of 2013 less the pro forma net income (40,678 - 2,526), which is not operating expenses, and it is not for the period of December 9 to 31, 2013."
+ },
+ "finance-finqa_test_555": {
+  "answer": "$6.59 per share",
+  "reason": "31.16 - 24.57 = 6.59. The unit was written."
+ },
+ "finance-finqa_dev_668": {
+  "answer": "1.61",
+  "reason": "Total column: 24,800 / 15,400 = 1.610. The reference, 1.62, does not follow from the page."
+ },
+ "finance-finqa_test_873": {
+  "answer": "-1.69%, a decrease (-1.7% when rounded)",
+  "reason": "243.7 / 247.9 - 1 = -1.69%."
+ },
+ "finance-finqa_dev_447": {
+  "answer": "17.91% (18% when rounded), an increase",
+  "reason": "1,297 / 1,100 - 1 = 17.91%."
+ },
+ "finance-finqa_dev_71": {
+  "answer": "A reduction of 12.39%, that is -12.39% (12.4% when rounded)",
+  "reason": "110.59 / 126.23 - 1 = -12.39%."
+ },
+ "finance-finqa_test_623": {
+  "answer": "$0.635 million per employee ($635,000 per employee)",
+  "reason": "635 / 1,000 = 0.635. The unit was written so that both forms count."
+ },
+ "finance-finqa_dev_206": {
+  "answer": "-$5 million (a decrease of $5 million)",
+  "reason": "205 - 210 = -5. The unit was written."
+ },
+ "finance-finqa_dev_236": {
+  "answer": "$6.36 per share",
+  "reason": "(9.17 + 3.55) / 2 = 6.36. The unit was written."
+ },
+ "finance-finqa_test_749": {
+  "answer": "88.93% (89% when rounded)",
+  "reason": "4,819 / 5,419 = 88.93%."
+ },
+ "finance-finqa_dev_573": {
+  "answer": "-3.19%, a decrease (-3.2% when rounded)",
+  "reason": "600.2 / 620.0 - 1 = -3.19%."
+ },
+ "finance-finqa_dev_398": {
+  "answer": "1.10 (1.1 when rounded)",
+  "reason": "Values of 2010 in the table of cumulative total return: 123.36 / 112.13 = 1.100. The question ties the return to the $100 investment, as the table does."
+ },
+ "finance-finqa_test_251": {
+  "answer": "14.09 (14.1 when rounded)",
+  "reason": "2,140,954 / 151,945 = 14.09."
+ },
+ "finance-finqa_dev_260": {
+  "answer": "-2.63%, a decrease (-2.6% when rounded)",
+  "reason": "97.37 / 100.0 - 1 = -2.63%."
+ },
+ "finance-finqa_test_372": {
+  "removed": true,
+  "reason": "The reference is 169 + 138 = 307, the increases of 2010 and 2009, not of 2011. For 2011 the page gives $290 million for the whole evaluation, direct and assumed together, and does not separate the assumed reinsurance accounts that the question asks for."
+ },
+ "finance-finqa_test_22": {
+  "answer": "-8.51%, a decrease (-8.5% when rounded)",
+  "reason": "From the highest to the lowest, the base is the highest: 93.21 / 101.88 - 1 = -8.51%. The reference divides by the lowest: 8.67 / 93.21 = 9.3%."
+ },
+ "finance-finqa_test_80": {
+  "answer": "99.86 percentage points ($99.86 more on the $100 investment)",
+  "reason": "Ball 207.62 - DJ US Containers & Packaging 107.76 = 99.86. The reference, 110.49, subtracts the S&P 500 (97.13)."
+ },
+ "finance-finqa_test_846": {
+  "answer": "45.88% (46% when rounded)",
+  "reason": "43,634 / 95,112 = 45.88%."
+ },
+ "finance-finqa_test_1112": {
+  "answer": "21.86% (21.9% when rounded)",
+  "reason": "692 / 3,165 = 21.86%."
+ },
+ "finance-finqa_test_448": {
+  "answer": "An increase of $6,820 thousand (about $6.8 million)",
+  "reason": "Balance at the end less balance at the start, shares in thousands: 1,096 x 44 - 941 x 44 = 48,224 - 41,404 = 6,820. The unit was written. The sum of the movements at their own rounded prices would be 7,135, but the question asks for the change of the balance."
+ },
+ "finance-finqa_test_40": {
+  "answer": "A decrease of $191 million (-$191 million)",
+  "reason": "1,854 - 2,045 = -191; the page also says 'decreased by $191 million'. The unit was written."
+ },
+ "finance-finqa_dev_453": {
+  "answer": "0.6 percentage points (15.1% in 2016, 15.7% in 2017)",
+  "reason": "15.7 - 15.1 = 0.6. A difference of two margins is in percentage points."
+ },
+ "finance-finqa_dev_549": {
+  "answer": "16.14% (16.1% when rounded)",
+  "reason": "A decline from the highest has the highest as its base: (52.11 - 43.70) / 52.11 = 16.14%. The reference divides by the lowest: 8.41 / 43.70 = 19.2%."
+ },
+ "finance-finqa_dev_760": {
+  "answer": "$177,927 ($177,926.96)",
+  "reason": "29,704 x 5.99 = 177,926.96. The unit was written."
+ },
+ "finance-finqa_test_576": {
+  "answer": "About $28.6 million: $28,597,891.58 from the total line, or $28,594,940.30 when the two plans are added",
+  "reason": "3,227,753 x 8.86 = 28,597,891.58; 2,111,138 x 9.25 + 1,116,615 x 8.12 = 28,594,940.30. The two differ only by the rounding of the average price, so both count."
+ },
+ "finance-finqa_test_1019": {
+  "answer": "An increase of $85,929 thousand (about $85.9 million)",
+  "reason": "91,640 + 2,638 - 8,349 = 85,929 = 426,932 - 341,003, in thousands. The unit was written."
+ },
+ "finance-finqa_test_105": {
+  "answer": "$338,928 thousand (about $338.9 million)",
+  "reason": "(167,142 + 466,421 + 383,221) / 3 = 338,928, in thousands. The unit was written."
+ },
+ "finance-finqa_test_159": {
+  "answer": "33.33% a year (33.3% when rounded)",
+  "reason": "Straight-line over the shortest life of the range of 3 to 10 years: 1 / 3 = 33.33%."
+ },
+ "finance-finqa_test_167": {
+  "answer": "-$41 million (a decrease of $41 million)",
+  "reason": "78 - 119 = -41. The unit was written."
+ },
+ "finance-finqa_test_1088": {
+  "answer": "+$253 million (an increase of 253)",
+  "reason": "487 (2007) - 234 (2005) = 253. The reference, -29, is 487 - 516, the change from 2006."
+ },
+ "finance-finqa_test_1082": {
+  "answer": "About $9.0 million: $9,015,431 at the average price of the quarter, or $8,959,853 when it is calculated month by month",
+  "reason": "Shares outside the program: 1,564,746 - 1,482,914 = 81,832; 81,832 x 110.17 = 9,015,431. Month by month: 4,382 x 109.00 + 3,779 x 113.39 + 73,671 x 109.32 = 8,959,853. The question does not choose the average, and both are $9.0 million."
+ },
+ "finance-finqa_dev_532": {
+  "answer": "-21.05%, a decrease (-21.1% when rounded)",
+  "reason": "Senior notes only: 15 / 19 - 1 = -21.05%."
+ },
+ "finance-finqa_test_949": {
+  "answer": "-14.64%, a decrease (-14.6% when rounded)",
+  "reason": "Fiscal 2018 against 2017: 127.1 / 148.9 - 1 = -14.64%."
+ },
+ "finance-finqa_test_991": {
+  "answer": "An increase of $22,415 thousand (about $22.4 million)",
+  "reason": "180,993 - 158,578 = 22,415, in thousands. The unit was written."
+ },
+ "finance-finqa_dev_513": {
+  "answer": "$205.5 million ($205,500 thousand, for about 4.4 million shares, which is $46.70 per share)",
+  "reason": "The question asks for the fair value of the stock used, not of each share, and the page states it: 'approximately 4,400 shares of Hologic Common Stock valued at $205,500', in thousands. The reference is the price of one share, 205,500 / 4,400 = 46.70."
+ },
+ "finance-finqa_test_295": {
+  "answer": "328.21% (328.2% when rounded; about 3.28 times the maximum exposure)",
+  "reason": "The question asks which percentage of the maximum exposure ($3.9 billion) the unpaid balance ($12.8 billion) represents: 12.8 / 3.9 = 328.21%. The reference is the inverse, 3.9 / 12.8 = 30.5%."
+ },
+ "finance-finqa_test_957": {
+  "answer": "18.05% (18.0% when rounded)",
+  "reason": "890 / 4,932 = 18.05%."
+ },
+ "finance-finqa_test_10": {
+  "answer": "-4.36%, a decrease (-4.4% when rounded)",
+  "reason": "4,711 / 4,926 - 1 = -4.36%."
+ },
+ "finance-finqa_test_452": {
+  "answer": "5.59% (5.6% when rounded)",
+  "reason": "96 / 1,717 = 5.59%."
+ },
+ "finance-finqa_test_868": {
+  "answer": "$6,823.3 million (6,823 when rounded)",
+  "reason": "(6,608 + 6,770 + 7,092) / 3 = 6,823.33."
+ },
+ "finance-finqa_dev_93": {
+  "answer": "$46.30 per share (46.3)",
+  "reason": "106,500 / 2,300 = 46.30, both in thousands. The unit was written."
+ },
+ "finance-finqa_test_677": {
+  "removed": true,
+  "reason": "The reference is empty (None), and the page does not give amounts for the reinsurance accounts by year. It gives only the increases of all net asbestos reserves, 138 in 2009 and 169 in 2010."
+ },
+ "finance-finqa_test_773": {
+  "answer": "64.10% (64.1% when rounded)",
+  "reason": "Goodwill over the total consideration transferred that the question names: 511.7 / 798.3 = 64.10%. The reference divides by the net consideration to the sellers: 511.7 / 605.5 = 84.5%."
+ },
+ "finance-finqa_test_1078": {
+  "answer": "-12.33%, a decrease (-12.3% when rounded)",
+  "reason": "2.56 / 2.92 - 1 = -12.33%."
+ },
+ "finance-finqa_test_509": {
+  "removed": true,
+  "reason": "Two readings give different answers. The margin went from 21.9% to 26.8%: 4.9 percentage points, which is the reference, or an increase of 26.8 / 21.9 - 1 = 22.4%. The page also has only the segment Industrial Gases - Americas."
+ },
+ "finance-finqa_dev_73": {
+  "answer": "34.92% (34.9% when rounded)",
+  "reason": "Mutual funds at October 29, 2011: 9,223 / 26,410 = 34.92%. The reference is the share of money market funds, 17,187 / 26,410 = 65.1%. The page was also read as a picture."
+ },
+ "finance-finqa_test_503": {
+  "answer": "$14,244 thousand (about $14.2 million), an increase of 7.87% (7.9% when rounded)",
+  "reason": "195,237 - 180,993 = 14,244, and 14,244 / 180,993 = 7.87%. The reference starts from December 31, 2013: 195,237 / 177,947 - 1 = 9.7%."
+ },
+ "finance-finqa_dev_248": {
+  "answer": "5.33 (5.3 when rounded)",
+  "reason": "16 / 3 = 5.33."
+ },
+ "finance-finqa_test_1070": {
+  "answer": "17.71% (18% when rounded)",
+  "reason": "Capital leases: 159 / 898 = 17.71%."
+ },
+ "finance-finqa_dev_733": {
+  "answer": "16.96% (17% when rounded)",
+  "reason": "66.9 / 57.2 - 1 = 16.96%."
+ },
+ "tax-0261": {
+  "answer": "Depende da atividade. A pessoa física que, em nome individual, explora de forma habitual e profissional atividade econômica de natureza civil ou comercial, com fim especulativo de lucro, por meio da venda de bens ou serviços a terceiros, é considerada empresa individual, equiparada a pessoa jurídica, e seus resultados são tributados como os de pessoa jurídica. A equiparação não se aplica a quem exerce individualmente, entre outras: profissões como médico, engenheiro, advogado, dentista, veterinário, professor, economista, contador, jornalista, pintor, escritor e escultor; profissões, ocupações e prestação de serviços não comerciais; atividade de agente ou representante sem vínculo empregatício que não pratique atos de comércio por conta própria; serventia da Justiça; atividade de corretor, leiloeiro ou despachante; empreitada unicamente de lavor; e exploração de obras artísticas, didáticas, científicas ou de projetos técnicos pelo próprio autor. Nesses casos, os rendimentos são tributados na pessoa física. (Regulamento do Imposto sobre a Renda - RIR/2018, art. 162, §§ 1º e 2º)",
+  "reason": "RIR/2018, art. 162, § 2 says that § 1, II does not apply to people who individually practise the listed professions and activities. The reference states the equivalence without these exceptions."
+ },
+ "tax-0581": {
+  "removed": true,
+  "reason": "PMF 454/1977 and PMF 227/1980 have no rule for a price that cannot be determined. PMF 227 even taxes the contracted value in the year of the operation, whatever the date of payment."
+ },
+ "tax-0626": {
+  "removed": true,
+  "reason": "No expected document mentions cryptoassets: ADE RFB 3/2024 is about the IPI table and SC Cosit 214/2024 is about rights over real estate, while the reference uses ADI 3/2016 and SC 214/2021. The general rules (Lei 8.981/1995, art. 21; IN SRF 599/2005, art. 1) do not have the rule that all cryptoassets are added up for the limit of R$ 35.000,00."
+ },
+ "tax-0703": {
+  "answer": "Em regra, os rendimentos de aplicações financeiras são tributados na fonte às alíquotas de: a) 22,5%, em aplicações com prazo de até 180 dias; b) 20%, de 181 a 360 dias; c) 17,5%, de 361 a 720 dias; e d) 15%, acima de 720 dias. Para a pessoa física, o imposto retido é definitivo. Há rendimentos isentos ou com alíquota zero para a pessoa física, como os de caderneta de poupança, letras hipotecárias, letras de crédito imobiliário (LCI), certificados de recebíveis imobiliários (CRI), letras de crédito do agronegócio (LCA) e certificados de recebíveis do agronegócio (CRA). (Lei nº 11.033, de 21 de dezembro de 2004, arts. 1º e 3º; e Instrução Normativa RFB nº 1.585, de 31 de agosto de 2015, arts. 46, 55 e 70, inciso II)",
+  "reason": "Lei 11.033/2004, art. 1 and IN RFB 1.585/2015, art. 46 set the bands in days (180, 360 and 720), not in months. IN 1.585, art. 55 exempts savings accounts, LCI, CRI, LCA and others, a case that the reference misses."
+ },
+ "tax-0536": {
+  "answer": "Em regra, no mês do pagamento. Os investimentos da atividade rural, como a compra de gado e de outros bens, são despesa no mês em que o preço é efetivamente pago, e nas aquisições a prazo cada parcela é despesa no mês do seu pagamento. As exceções são: a) consórcio ainda não contemplado, em que as parcelas pagas só são dedutíveis quando o bem é recebido; e b) bem adquirido por meio de financiamento rural, considerado despesa no mês da aquisição do bem, e não no do pagamento do empréstimo. (Regulamento do Imposto sobre a Renda - RIR/2018, art. 55, caput e §§ 3º a 6º; e Instrução Normativa SRF nº 83, de 11 de outubro de 2001, art. 17)",
+  "reason": "RIR/2018, art. 55, caput: \"Os investimentos serão considerados despesas no mês do pagamento\". Only the consortium not yet awarded waits for the receipt of the good (art. 55, § 6; IN SRF 83/2001, art. 17, § 3), and the reference extends that exception to every advance payment."
+ },
+ "tax-0692": {
+  "answer": "O ganho líquido no mercado a termo depende da posição: 1) comprador: diferença positiva entre o valor da venda à vista do ativo na data da liquidação do contrato a termo e o preço nele estabelecido; se o ativo não for vendido nessa data, seu custo de aquisição será o preço da compra a termo; 2) vendedor descoberto: diferença positiva entre o preço estabelecido no contrato a termo e o preço da compra à vista do ativo para a liquidação daquele contrato; 3) vendedor coberto: diferença positiva entre o preço estabelecido no contrato a termo e o custo médio de aquisição do ativo, exceto nas operações conjugadas de financiamento (venda coberta sem ajustes diários, que permite obter rendimento predeterminado), tributadas como aplicação de renda fixa. (Instrução Normativa RFB nº 1.585, de 31 de agosto de 2015, arts. 47, inciso I, alínea \"b\", e 62)",
+  "reason": "IN RFB 1.585/2015, art. 62, III defines the net gain of the covered seller (contract price minus average cost), except in the combined operation of art. 47, I, \"b\". The reference gives only that exception for the covered seller."
+ },
+ "tax-0334": {
+  "answer": "Podem ser dependentes, para efeito do imposto sobre a renda: 1) cônjuge; 2) companheiro ou companheira, inclusive de união homoafetiva, com vida em comum por mais de 5 anos, ou por período menor se da união resultou filho; 3) filho(a) ou enteado(a) até 21 anos, ou de qualquer idade quando incapacitado física ou mentalmente para o trabalho; 4) menor pobre até 21 anos que o contribuinte crie e eduque e do qual detenha a guarda judicial; 5) irmão(ã), neto(a) ou bisneto(a), sem arrimo dos pais, até 21 anos, desde que o contribuinte detenha a guarda judicial, ou de qualquer idade quando incapacitado física ou mentalmente para o trabalho; 6) as pessoas dos itens 3 e 5 até 24 anos, se estiverem cursando estabelecimento de ensino superior ou escola técnica de segundo grau; 7) as pessoas dos itens 3 e 5 com deficiência, de qualquer idade e capacitadas para o trabalho, desde que sua remuneração não exceda a soma das deduções da base de cálculo; 8) pais, avós ou bisavós que não tenham recebido rendimentos, tributáveis ou não, superiores ao limite de isenção (R$ 24.511,92 em 2023); e 9) pessoa absolutamente incapaz, da qual o contribuinte seja tutor ou curador. (Instrução Normativa RFB nº 1.500, de 29 de outubro de 2014, art. 90, caput e §§ 1º e 8º)",
+  "reason": "IN RFB 1.500/2014, art. 90, III includes the child or stepchild of any age who is physically or mentally unable to work. The reference lists this case only for siblings and grandchildren, and for children only the disability case with an income limit (§ 1, II)."
+ },
+ "tax-0206": {
+  "answer": "Primeiro, verifica-se se há acordo, tratado ou convenção para evitar a dupla tributação entre o Brasil e o país de residência do beneficiário; havendo, aplica-se o tratamento nele previsto. Não havendo, os aluguéis são tributados exclusivamente na fonte à alíquota de 15%, ou de 25% quando o beneficiário reside em país ou dependência com tributação favorecida. Da base de cálculo podem ser deduzidas, se comprovadas e suportadas pelo locador, as despesas com impostos, taxas e emolumentos sobre o imóvel, aluguel de imóvel sublocado, cobrança ou recebimento do rendimento e condomínio. A retenção cabe ao procurador do residente no exterior, e o imposto deve ser recolhido na data da ocorrência do fato gerador, por Darf com código de receita 9478. (Regulamento do Imposto sobre a Renda - RIR/2018, arts. 42, 744, 763 e 781; Instrução Normativa SRF nº 208, de 27 de setembro de 2002, arts. 42 e 44; e Instrução Normativa RFB nº 1.500, de 29 de outubro de 2014, arts. 31 e 33)",
+  "reason": "RIR/2018, art. 744, § 1 and IN SRF 208/2002, art. 42, § 3 set 25% for a beneficiary who lives in a country with favoured taxation. The reference gives only 15% and omits the expenses that art. 763, sole paragraph lets deduct."
+ },
+ "tax-0249": {
+  "answer": "Depende do ano a que se referem os rendimentos. Relativos a anos-calendário anteriores ao do recebimento: em regra são tributados exclusivamente na fonte e não têm direito à isenção; ela só se aplica, no mês do recebimento, se o contribuinte optar por incluir o total desses rendimentos na base de cálculo da Declaração de Ajuste Anual (forma de tributação \"Ajuste Anual\"). Relativos ao próprio ano-calendário do recebimento: são tributados pela tabela progressiva do mês do recebimento, e a isenção se aplica nesse recebimento. Em ambos os casos, a isenção é limitada a R$ 1.903,98 por mês, no ano-calendário de 2023, a partir do mês em que o contribuinte completar 65 anos. (Lei nº 7.713, de 22 de dezembro de 1988, arts. 6º, inciso XV, 12-A e 12-B; e Solução de Consulta Cosit nº 206, de 24 de junho de 2019)",
+  "reason": "SC Cosit 206/2019 applies the exemption at the receipt when the accumulated income refers to the current calendar year (Lei 7.713/1988, art. 12-B). The reference says that it applies only with the option for the annual return, which is true only for income of earlier years (art. 12-A, § 5)."
+ },
+ "tax-0374": {
+  "removed": true,
+  "reason": "The only expected document is SC Cosit 173/2023, on another subject (PIS/Cofins on water used by laundries). The reference comes from SC Cosit 173/2015, so the documents do not have the answer about the mobile intensive care unit."
+ },
+ "tax-0483": {
+  "removed": true,
+  "reason": "The capital gain and individual enterprise parts of the answer come from Lei 7.713/1988 and RIR/2018, which are not among the expected documents. IN SRF 83/2001 and PN CST 90/1978 give only the part about the tenant and the partner."
+ },
+ "tax-0057": {
+  "answer": "Sim, quando se enquadrar em uma das hipóteses de obrigatoriedade. Deve inscrever-se no CPF a pessoa física residente no exterior que, no Brasil: a) praticar operações imobiliárias de qualquer espécie; b) possuir contas bancárias, de poupança ou de investimentos; c) operar no mercado financeiro ou de capitais, inclusive em bolsas de valores, de mercadorias, de futuros e assemelhadas; ou d) possuir bens e direitos sujeitos a registro público ou cadastro específico, como imóveis, veículos, embarcações, aeronaves, instrumentos financeiros e participações societárias ou no mercado de capitais. (Instrução Normativa RFB nº 1.548, de 13 de fevereiro de 2015, art. 3º, inciso II; e Instrução Normativa SRF nº 208, de 27 de setembro de 2002, art. 5º)",
+  "reason": "IN RFB 1.548/2015, art. 3, II, \"a\" also obliges a non-resident who carries out real estate operations of any kind in Brazil. The reference covers only the ownership of goods, accounts and investments."
+ },
+ "tax-0150": {
+  "answer": "Os rendimentos do trabalho recebidos pelo exercício de funções específicas na Aladi, situada no Brasil, por servidores aqui residentes são isentos do imposto sobre a renda, desde que seus nomes sejam relacionados e informados à Receita Federal pelo organismo como integrantes das categorias por ele especificadas. Sem essa condição, os rendimentos estão sujeitos ao recolhimento mensal obrigatório (carnê-leão) no mês do recebimento e à Declaração de Ajuste Anual. Os proventos de aposentadoria e as pensões pagos pela Aladi a residente no Brasil são tributados. (Decreto nº 57.784, de 11 de fevereiro de 1966, art. 15; e Instrução Normativa SRF nº 208, de 27 de setembro de 2002, art. 21, §§ 1º e 2º)",
+  "reason": "The reference only says \"the same as PNUD and ONU staff\" and never states the treatment. IN SRF 208/2002, art. 21, caput and § 1 state it: income from work is exempt when the body informs the names, and other income is taxed monthly and in the annual return."
+ },
+ "tax-0050": {
+  "answer": "Não necessariamente. O contribuinte pode ampliar o número de quotas previsto na declaração, até o limite de oito, de uma destas duas formas: a) apresentando declaração retificadora; ou b) sem retificar a declaração, alterando a opção no \"Meu Imposto de Renda\". A mudança pode ser feita até a data de vencimento da última quota pretendida. Nenhuma quota pode ser inferior a R$ 50,00, e o imposto inferior a R$ 100,00 deve ser pago em quota única. (Instrução Normativa RFB nº 2.178, de 5 de março de 2024, art. 12, caput e § 1º, inciso II)",
+  "reason": "IN RFB 2.178/2024, art. 12, § 1, II lets the taxpayer increase the number of quotas by a rectifying return or by a change in \"Meu Imposto de Renda\". The opening \"Sim, deve retificar\" of the reference makes the first route mandatory."
+ },
+ "tax-0532": {
+  "removed": true,
+  "reason": "The documents do not have the recovery of cost and the later capital gain that the reference describes. RIR/2018, art. 54, § 1, III and IN SRF 83/2001, art. 5 only say that the sale of goods used exclusively in the rural activity is rural revenue."
+ },
+ "tax-0054": {
+  "removed": true,
+  "reason": "The question asks what the person must do, and no expected document says it: Lei 9.779/1999, art. 16, IN SRF 698/2006 and IN RFB 2.060/2021 only bind the payer (duty, deadline, content and fines). The report to the tax office, the request for a new statement and the use of monthly receipts are not in them."
+ },
+ "tax-0669": {
+  "removed": true,
+  "reason": "The only document, SC Cosit 325/2014, deals with the development of a building and says that the partition closes the individual enterprise. It does not deal with land subdivision or with the surviving spouse, so it neither supports the reference nor gives another complete answer."
+ },
+ "tax-0149": {
+  "removed": true,
+  "reason": "The expected documents are a general page about the Universal Postal Union and the decree of postal conventions (Decreto 9.358/2018). Neither says how the income of UN staff is taxed; the exemptions in the decree are of postal charges."
+ },
+ "tax-0531": {
+  "answer": "A receita da venda de bens utilizados na atividade rural deve ser comprovada com documentação hábil e idônea, da qual conste necessariamente: a) o nome do adquirente ou do beneficiário; b) o número do CPF ou do CNPJ; c) o endereço do adquirente ou do beneficiário; e d) a data e o valor da operação em moeda corrente nacional. (Regulamento do Imposto sobre a Renda - RIR/2018, art. 54, § 6º; e Instrução Normativa SRF nº 83, de 11 de outubro de 2001, art. 6º, parágrafo único)",
+  "reason": "RIR/2018, art. 54, § 6 and IN SRF 83/2001, art. 6, sole paragraph require the CPF or CNPJ and the address, which the reference leaves out. They do not require the payment terms, which the reference lists as necessary."
+ },
+ "tax-0437": {
+  "removed": true,
+  "reason": "No expected document deals with the deduction of electoral donations from personal income tax: Lei 9.096/1995, art. 39 and Lei 9.504/1997, arts. 23 and 26 regulate the donations, and Portaria SRF/TSE 74/2006 only creates fields in the return. The page saved for Resolução TSE 22.250 does not have the text of the resolution."
+ },
+ "help-article-2140": {
+  "answer": "Yes, with a menu made in the new menus app. You can create a menu that has more than one language with the Wix Restaurants Menus (NEW) app, and that app works with Wix's new online ordering app, [Wix Restaurants Orders (NEW)](https://support.wix.com/en/article/wix-restaurants-adding-and-setting-up-wix-restaurants-orders-new).\n\nNote for sites that offer online ordering: a number of features available in the old ordering app are still missing in the new one. Learn about [the differences between the old and new online ordering apps](https://support.wix.com/en/article/wix-restaurants-about-the-differences-between-the-old-and-new-online-ordering-apps).",
+  "reason": "The reference never answers the question, that multilingual menus are possible, and in which app. Article: \"you can now create a menu that has more than one language. This feature is available with the Wix Restaurants Menus (NEW) app.\""
+ },
+ "help-article-1491": {
+  "answer": "To customize the registration form for a ticketed event in Wix Events, follow these steps:\n\n1. [Go to Events](https://www.wix.com/my-account/site-selector/?buttonText=Manage%20Events&title=Select%20a%20Site&autoSelectOnSingleSite=true&actionUrl=https://www.wix.com/dashboard/{{metaSiteId}}/events/) in your site's dashboard.\n2. Select the relevant event.\n3. Click the **Settings** tab.\n4. Click **Edit** next to **Registration Form**.\n5. Choose whether to collect info per order or per ticket:\n   - **Fill out 1 registration form per order:** Guest fills out the registration form once, even if buying multiple tickets.\n   - **Fill out a registration form for each ticket in an order:** Guest fills out a separate registration form for each ticket.\n6. Edit the form text:\n   1. Hover over any text fields and click the **Edit** icon.\n   2. Edit the text and click the checkmark to save.\n7. Add additional preset fields to the form:\n   1. Click **+ Add More Options**.\n   2. Select the field you want to add: **Phone number**, **Address**, **Date**, **Comments** or **Custom Question**.\n   3. Edit the option using the available customizations. If you added a custom question and selected **Dropdown Menu**, **Multiple Choice**, or **Checkboxes** as the response type, enter the options your guests can choose from, pressing **Enter** on your keyboard after every choice.\n   4. (Optional) Select the **Make this info required** checkbox.\n   5. Click the checkmark to save.\n8. (Optional) Edit the \"Continue\" button text:\n   1. Hover over **Continue** and click the **Edit** icon.\n   2. Edit the button text and click the **checkmark** to save.\n9. Click **Save** at the top right.",
+  "reason": "The reference has a separate custom question step with a 'Custom Question Text' title field that the article does not have, and omits the save step for preset fields. In the article a custom question is one of the fields under Add More Options. Article: \"Select the field you want to add: Phone number, Address, Date, Comments or Custom Question.\""
+ },
+ "help-article-3408": {
+  "removed": true,
+  "reason": "The article is a request about ADI only, and the question does not name ADI. A reader who thinks of another Wix editor gives a different answer, so the question lacks what decides it. Article: \"ADI Request: Resizing Individual Text Boxes\""
+ },
+ "help-article-2047": {
+  "answer": "To customize your video settings in the Wix Pro Gallery, follow these steps:\n\n1. Click your Pro Gallery in your editor.\n2. Click **Settings**.\n3. Click the **Advanced** tab.\n4. Customize the following options:\n   \n   * **Play Videos:** Click the drop-down to choose **On hover**.\n   * **Play with sound:** Click the toggle to **enable** the sound on your video:\n     \n     + **Enabled:** Videos play with sound in the gallery view.\n\n**Note:** Your videos always play with sound in expand mode.\n\n**Important:** Hovering over a video does not by itself enable its sound. To enable sound on a video, the visitor must click (computer) or tap (mobile) on the video.",
+  "reason": "The question asks for hover and sound together, and the reference leaves out the limit the article puts on that combination. Article: \"To enable sound on a video, you must click (computer) or tap (mobile) on the video. Hovering over the video does not enable sound.\""
+ },
+ "help-article-0281": {
+  "answer": "To assign roles to collaborators on your Wix site, you can [invite people to collaborate on your site](https://support.wix.com/en/article/inviting-people-to-contribute-to-your-site) and assign roles that suit their access needs. You can manage these roles from the [Manage Roles](https://www.wix.com/my-account/site-selector/?buttonText=Manage%20Roles%20&title=Select%20a%20Site&autoSelectOnSingleSite=true&actionUrl=https://www.wix.com/dashboard/{{metaSiteId}}/roles-and-permissions/roles) page, which shows the roles available for your site. Each role comes with a set of permissions:\n\n- **Owner Role**: Assigned to the person who created the site or received site ownership. Owners can manage and make changes to everything on the site and in the dashboard. This role cannot be duplicated or edited, and can only be reassigned by [transferring the site to a new owner](https://support.wix.com/en/article/transferring-a-premium-site-to-another-wix-account).\n\n- **General Roles**:\n  - **Admin (Co-Owner)**: Full access to manage, edit, and publish the site, including billing, inviting people, and managing groups, but cannot delete or transfer a site, or connect a domain. Cannot access Inbox, contacts, and other sensitive info. Also has full access to manage the Accept Payments dashboard, with the same permissions as a Payments Admin, including access to personal information and bank details (Co-Owners in Brazil have limited Payments permissions).\n  - **Website Manager**: Access to manage, edit, and publish the site, but cannot manage billing, delete, duplicate, or transfer the site.\n  - **Website Designer**: Can edit the site, manage settings, and apps but cannot access Inbox, contacts, and other sensitive info.\n  - **Back Office Manager**: Can access the Dashboard to manage site settings and apps but cannot edit the site.\n\n- **Roles for Integrated Wix Apps**: These roles are available based on the Wix apps you use on your site:\n  - **CMS Editor**: Can view, add and modify content in existing collections. **CMS Admin**: Can also modify field structure and create and manage collections, backups and indexes. Neither can edit other areas of the site.\n  - **Billing Manager**: Can make purchases, apply domain vouchers, manage subscriptions, add payment methods and connect a domain. **Domains Manager**: Can connect and manage domains but cannot make purchases.\n  - **Marketing Manager**: Can manage all marketing tools, contacts and automation, and view site analytics. **Customer Relations Manager**: Can manage contacts, forms, tasks, workflows and automations, and communicate in Inbox, but cannot export contacts.\n  - **Store Manager**: Can view and manage store products, categories, orders, sales channels, store settings, shipping and tax.\n  - **Blog Editor**: Can fully manage the blog but not other areas of the site. **Blog Writer**: Can write and publish posts but cannot create or manage categories. **Guest Writer**: Can write posts but cannot publish them.\n  - **Bookings Admin**: Has full access to the bookings calendar and contacts page, but cannot edit other areas of the site. **Bookings Staff Member**: Can book their own clients, access their personal calendar and manage their sessions.\n  - **Events Check-In Assistant**: Can see the guest list, check in guests and scan tickets on the Wix app.\n  - **Payments Admin**: Has full access to set up a Wix Payments account and connect third-party payment providers, and can manage payment methods, payments, payouts and funds. **Financial Manager**: Can manage funds, view payments, payouts and settlement reports, issue refunds and dispute chargebacks in Wix Payments, with no access to other site settings. **Payments Manager**: Deprecated for new users except in Brazil.\n\nYou can also create custom roles from scratch, and duplicate and edit existing roles to match your permission needs. [Learn more about creating custom roles](https://support.wix.com/en/article/roles-permissions-creating-and-managing-custom-roles-for-collaborators).",
+  "reason": "The question asks what permissions the roles have. The reference only names the categories of app roles without their permissions, and omits the payments access of the Admin (Co-Owner). Article: \"The Admin (Co-Owner) also has full access to manage the Accept Payments dashboard with the same permissions as a Payments Admin\" / \"Blog Writer: Can write and publish posts. Cannot create or manage categories.\""
+ },
+ "help-article-1345": {
+  "answer": "You cannot fully ensure it. Wix uses SSR (Server Side Rendering), which allows most external SEO tools to read your page's source code, but these tools are external and subject to many factors, so Wix cannot guarantee 100% accuracy. If you have any issue or confusion with an external tool's report, follow these steps:\n\n1. **Confirm the Report:** Check the issue for yourself in [your page's source code](https://support.wix.com/en/article/viewing-your-pages-source-code-the-way-search-engines-do) to confirm the report is correct.\n2. **Contact Wix Support:** If there is a confirmed issue, [contact us](https://www.wix.com/support/conversations/category/contact) with the suggestion from the external tool. Include any steps taken to resolve the issue or any other relevant information.\n\nAdditionally, for the best results, consider using official search engines' SEO tools such as the Google Search Console.",
+  "reason": "The reference presents steps that ensure accuracy; the article says accuracy cannot be guaranteed and gives the steps for checking a doubtful report. Article: \"as these tools are external and subject to many factors, we cannot guarantee 100% accuracy.\""
+ },
+ "help-article-0933": {
+  "answer": "To create a new automation for your Wix group, follow these steps:\n\n### Step 1 | Add a new automation\n1. [Go to Automations](https://www.wix.com/my-account/site-selector/?buttonText=Open%20Wix%20Automations&title=Select%20a%20Site&autoSelectOnSingleSite=true&actionUrl=https://www.wix.com/dashboard/%7B%7BmetaSiteId%7D%7D/triggers/) in your site's dashboard.\n2. Click **+ New Automation** or click an existing automation to edit it.\n3. Click **+ Start from Scratch**.\n4. Click the title to give your automation a name.\n\n### Step 2 | Choose a trigger\n1. Select **Wix Groups** in the Trigger section.\n2. Select the relevant checkbox under **Select a trigger** and choose a trigger for your automation.\n3. Click the **Limit Frequency to:** drop-down and select how many times the same contact can trigger this automation:\n   - **Don't limit (trigger every time):** Your action will take place every time it is triggered by a visitor.\n   - **Once per contact:** Your action will take place only once per contact.\n   - **Once per contact every 24 hrs:** Your action will take place only once per contact in any 24hr period.\n\n### Step 3 | (Optional) Add a delay\n1. Click **+ Add Delay**.\n2. Click the drop-down and select when to perform the action (e.g. days, hours, and minutes).\n\n### Step 4 | (Optional) Add a condition\n1. Click **+ Add Condition**.\n2. Click the **Select criteria** drop-down and select the criteria you want to use to decide whether this automation continues each time it's triggered.\n3. Click the drop-down that appears next to your criteria drop-down to select your operator (e.g. \"is\", \"is not\").\n4. Click the drop-down or text box that appears next to your operator drop-down to complete your condition.\n5. (Optional) Click **+ Add Criteria** to add more conditions.\n\n### Step 5 | Choose an action\n1. Select your desired action in the **Action** section.\n2. [Choose an action](https://support.wix.com/en/article/wix-automations-creating-a-new-automation#step-3-choose-an-action) using the available options.\n3. (Optional) Click **+ Add an Action** to set up a [multistep automation](https://support.wix.com/en/article/wix-automations-creating-a-multi-action-automation).\n4. Click **Activate**.",
+  "reason": "The article has no prerequisite about completing a setup for Wix Groups; its procedure starts at the dashboard. The other steps match and are unchanged. Article: \"To add a new automation: Go to Automations in your site's dashboard.\""
+ },
+ "help-article-5958": {
+  "answer": "Before you begin: You must have a PayPal Business or Premier account.\n\nTo set up a PayPal Donate button on your Wix site, follow these steps:\n\n1. **Add the PayPal Donate Button**: Navigate to the Wix Editor and add the PayPal Donate button to your site.\n2. **Enter Organization Details**: Once added, input the relevant information such as the organization's name and ID number.\n3. **Set Donation Amount**: You can either set a predetermined donation amount or allow your visitors to choose how much they want to donate.\n\nWhen visitors click the button on your live site, they're directed to PayPal to complete the donation. Funds usually arrive in the linked account instantly. If you have more than one organization, you can add multiple Donate buttons to your site and link them to the relevant accounts.\n\nFor detailed instructions, visit [Learn how to add and set up your PayPal Donate Button](https://support.wix.com/en/article/wix-editor-adding-and-setting-up-a-paypal-donate-button).",
+  "reason": "The reference leaves out the account that the article makes a condition for the button. Article: \"In order to set up and use a PayPal Donate or Buy Now button on your site, you must have a PayPal Business or Premier account.\""
+ },
+ "help-article-4657": {
+  "answer": "Before you begin: To use member badges, you must install a Members Area on your site.\n\nTo create and set up a member badge, follow these steps:\n\n1. Go to your [member list](https://www.wix.com/my-account/site-selector/?buttonText=Manage%20Members%20List&title=Select%20a%20Site&autoSelectOnSingleSite=true&actionUrl=https://www.wix.com/dashboard/{{metaSiteId}}/member-permissions/members).\n2. Click **More Actions** at the top right and click **Manage Badges**.\n3. Click **New Badge**.\n4. Enter the badge details:\n   * **Badge Name and Description:** Enter a unique name and description to let everyone know what the badge is about.\n   * **Background Color:** Click the field and select a color for the badge background.\n   * **Text Color:** Click the field and select a color for the badge text.\n   * Click **Add Image** under **Icon** and select an icon for your badge from the free vector art in the Media Manager, or upload your own .svg file.\n5. Click **Save**.\n6. Click **Assign Members** and select the members you want to assign the badge to, then click **Add**.\n7. Click the **Permissions** tab and enable the toggle if you want to add permissions to badge holders.\n\n### Tip\nAssign badges to your members automatically when they perform a certain action on your site. [Learn How](https://support.wix.com/en/article/wix-automations-assigning-badges-automatically-to-site-members)",
+  "reason": "The reference leaves out the condition that the article puts before the steps. Article: \"To use member badges, you must install a Member's Area on your site.\""
+ },
+ "help-article-3336": {
+  "removed": true,
+  "reason": "The question asks how to set the hours. The article only says that it can be done and links elsewhere; no document given has the place or the steps, so the reference does not answer it. Article: \"Set the specific days and times when your number is available to take calls, or set it to be available 24/7.\""
+ },
+ "help-article-0207": {
+  "answer": "To add a quiz or survey:\n\n1. [Go to Online Programs](https://www.wix.com/my-account/site-selector/?buttonText=Manage%20Online%20Programs&title=Select%20a%20Site&autoSelectOnSingleSite=true&actionUrl=https://www.wix.com/dashboard/%7B%7BmetaSiteId%7D%7D/challenges/list) in your site's dashboard.\n2. Click the relevant program.\n3. Scroll down to the **Content**/ **Schedule**.\n4. Click **\\+ Add**.\n5. Select **Add Quiz**.\n6. Enter a title under **Name of your quiz or survey**.\n7. Choose where the quiz appears:\n   * **Scheduled program:** Select the desired date from the **Date** drop-down.\n   * **Self-paced program:** Select the desired section from the **Section** drop-down.\n8. Click **+ Add Questions**, choose the question type or layout element you want (Header, Text, Open ended, Number, Multiple choice or Single choice), and click it to edit its settings. Repeat to add more.\n9. Click **Save**.\n10. (Optional) Select the **Require a passing grade** checkbox under **Grading**, enter the score participants must achieve, and click **Save**.\n\n### Tip\nWant to create a quiz without the hassle? Click **Create with AI** and let artificial intelligence craft your quiz for you. You can then customize and edit the questions and answers to fit your exact needs.",
+  "reason": "The reference stops when the empty quiz opens. The article goes on with naming it, placing it in the program, adding questions and saving; only the pass grade is marked optional. Article: \"Enter a title under Name of your quiz or survey. Choose the relevant place for your quiz / survey to appear:\" / \"Repeat step 2 to add more questions or elements.4. Click Save.\""
+ },
+ "help-article-0077": {
+  "answer": "To customize your Thank You Page in Wix, follow these steps:\n\n### Access your Thank You Page\n**Wix Editor:**\n1. Go to your editor.\n2. Click **Pages & Menu** on the left side of the editor.\n3. Select **Store Pages** (or **Cart & Thank You** if you use more than one business solution, e.g. Wix Stores and Wix Bookings).\n4. Select **Thank You Page**.\n\n**Studio Editor:**\n1. Go to your editor.\n2. Click **Pages** on the left side of the editor.\n3. Select **Thank You Page** under **Store Pages**, or under **Cart & Thank You**.\n\nThen choose what you want to do:\n\n### Select the elements you want to display\n- Click the **Settings** tab and deselect the checkboxes next to any elements you don't want to display.\n\n### Customize the design\n- Click the **Design** tab and customize the Thank You page background and borders, as well as the text fonts and colors.\n\n### Edit the text and the \"Continue Browsing\" link\n- Click the **Text** tab to edit the text that appears on the Thank You page. Note that the Thank You page has a \"Continue Browsing\" link at the bottom (unless you chose not to display it).\n\n**To customize the \"Continue Browsing\" link:**\n1. Scroll down to the **Link** section in the **Text** tab.\n2. (Optional) Edit link text in the **Continue Browsing link** field.\n3. Set where the link directs:\n   1. Click the Link icon.\n   2. Select **Page** to link to a site page.\n   3. Select a site page from the **Which page?** drop-down.\n   4. Click **Done**.\n\n### Note\nIf a customer pays with Express Checkout (e.g. PayPal or Apple Pay), they are directed to PayPal's own confirmation page. From there, they can click to go back to your site's Thank You Page.",
+  "reason": "The reference points to a 'Step 1' that it does not contain, so the way to reach the page is missing. Article: \"Click Pages & Menu on the left side of the editor. Select the relevant business solution (Store Pages, Bookings Pages or Restaurant Pages), or select Cart & Thank You. Select Thank You Page.\""
+ },
+ "help-article-0787": {
+  "answer": "To reduce the number of business email users in your Google Workspace yearly subscription, follow these steps:\n\n## Step 1 | Delete the user's business email\n1. [Go to Business email](https://manage.wix.com/account/mailboxes) in your Wix account.\n2. Click **Manage at Google** beside the relevant subscription.\n3. Sign in to your Google Workspace account.\n4. From the Admin console menu, go to **Directory**, then **Users**.\n5. Click **Remove user** or **Delete user** for the user you want to remove.\n\n**Note:** Depending on your Google account setup, you might need to confirm that you want to delete the user. Follow the on-screen prompts to complete the process.\n\n### Tip\nIf the user you need to delete has a Workspace Admin status, you'll need to [revoke their Admin status](https://support.wix.com/en/article/google-workspace-revoking-admin-status-to-delete-a-workspace-account) before deleting their account.\n\n## Step 2 | Contact Wix Customer Care\nOnce you have successfully completed step 1, please [contact Wix Customer Care](https://www.wix.com/contact/en). We'll update our billing system so that you are only billed for the remaining business emails going forward.",
+  "reason": "The article has no 'necessary preparations' before Step 1. The other steps match and are unchanged. Article: \"Step 1| Delete the user's business email Go to Business email in your Wix account.\""
  }
 }

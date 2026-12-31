@@ -7,7 +7,7 @@ import { answerStreamImpl } from './answer-stream.js';
 import { answerImpl } from './answer.js';
 import { JOINED_TOP_K } from './_internal/corrective-retrieve.js';
 import { CLOSEST_CHARACTERS, DISAGREEING_CHOICE_RULE, FIRST_TOP_K, MAX_CHOSEN, MAX_CHOSEN_PER_DOCUMENT, PARTS_RULE } from './_internal/evidence.js';
-import { DISAGREEING_RULE, REFUSAL_ANSWER } from './_internal/prompt.js';
+import { DISAGREEING_RULE, PARTIAL_RULE, REFUSAL_ANSWER, RESULTS_RULE } from './_internal/prompt.js';
 import type { AnswerDelta, AnswerOptions, PipelineDeps } from './types.js';
 
 const passage = (id: string, text: string): ScoredChunk => ({
@@ -100,6 +100,16 @@ describe('the evidence of an answer', () => {
       expect(searches).toEqual(['vector', 'keyword']);
       expect(asked[0]![1]!.content.match(/^\[/gmu)).toHaveLength(JOINED_TOP_K);
       expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([WREN.id]);
+    });
+
+    it.each([['partial', PARTIAL_RULE], ['results', RESULTS_RULE]] as const)('gives the rule of `%s` to who writes', async (trial, rule) => {
+      const now = setUp('USE: wren001', ANSWER);
+      await answerImpl(now.deps, QUESTION);
+      const { deps, asked } = setUp('USE: wren001', ANSWER);
+      await answerImpl({ ...deps, trials: new Set([trial]) }, QUESTION);
+
+      expect(asked[1]![0]!.content).toBe(`${now.asked[1]![0]!.content}\n${rule}`);
+      expect(asked[0], 'the choice does not change').toEqual(now.asked[0]);
     });
 
     it('shows the source, the author and the date of a passage, with the rule for two that disagree', async () => {

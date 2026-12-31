@@ -26,6 +26,7 @@ afterEach(() => {
 });
 
 it('gives the text of the other pages and says that a part was not read', async () => {
+  vi.stubEnv('LOOPRAG_OCR_MODELS', '');
   vi.stubEnv('LOOPRAG_OCR_PICTURE_SECONDS', '1');
   const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const bytes = readFileSync(new URL('../../../tests/fixtures/fifty-scans.pdf', import.meta.url));

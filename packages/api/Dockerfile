@@ -39,6 +39,11 @@ COPY packages/mcp ./packages/mcp
 COPY packages/api ./packages/api
 RUN pnpm --filter looprag run build && pnpm --filter looprag-mcp run build
 
+# The models that read pictures come with the image, so that OCR needs no network (#539).
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS ocr-models
+COPY scripts/download-ocr-models.sh /tmp/
+RUN sh /tmp/download-ocr-models.sh /ocr-models
+
 FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
@@ -58,6 +63,8 @@ COPY --from=builder /app/packages/core ./packages/core
 COPY --from=builder /app/packages/sdk ./packages/sdk
 COPY --from=builder /app/packages/mcp ./packages/mcp
 COPY --from=builder /app/packages/api ./packages/api
+COPY --from=ocr-models /ocr-models ./ocr-models
+ENV LOOPRAG_OCR_MODELS=/app/ocr-models
 # --prod drops devDeps but KEEPS tsx (now a dependency of looprag-api) so the
 # `tsx src/server.ts` start command resolves; the workspace symlink resolves
 # looprag → packages/core (its exports point at src/*.ts, transpiled by tsx).

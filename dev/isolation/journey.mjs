@@ -54,10 +54,10 @@ await step('open the cited passage', async () => {
 
 // The image has a line in Portuguese, one in Spanish and one in English.
 const scan = await readFile('/fixtures/three-languages.png');
-const upload = (bytes, name) => {
+const upload = (bytes, name, type = 'image/png') => {
   const form = new FormData();
   form.set('collection_id', collection.id);
-  form.set('file', new File([bytes], name, { type: 'image/png' }));
+  form.set('file', new File([bytes], name, { type }));
   return call('POST', '/v1/documents', 202, form);
 };
 
@@ -75,6 +75,14 @@ await step('read an image and find it by its words', async () => {
     const found = await call('POST', '/v1/search', 200, { query });
     assert.equal(found.items[0]?.id, image.id, query);
   }
+});
+
+// Tesseract reads no word of this one: only the models that come with the image do.
+await step('read a photo of a page in Portuguese, dark and on its side', async () => {
+  const photo = await upload(await readFile('/fixtures/notice-photo.jpg'), 'notice.jpg', 'image/jpeg');
+  await waitUntilReady(photo.id);
+  const found = await call('POST', '/v1/search', 200, { query: 'manutenção do elevador' });
+  assert.equal(found.items[0]?.id, photo.id);
 });
 
 console.log('LoopRag runs alone: every step passed');

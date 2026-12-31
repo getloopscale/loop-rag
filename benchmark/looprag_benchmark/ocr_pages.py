@@ -60,6 +60,18 @@ def reference_of(blocks: list[dict]) -> tuple[list[str], str]:
     return [text_of(block) for block in main if text_of(block)], " ".join(filter(None, map(text_of, rest)))
 
 
+def beside(blocks: list[dict]) -> list[tuple[str, str]]:
+    """The texts of each two blocks of prose that stand side by side: the columns of a page."""
+    prose = []
+    for block in blocks:
+        text = text_of(block)
+        if block.get("poly") and block.get("order") is not None and not block.get("html") and len(text.split()) >= 15:
+            across, down = block["poly"][::2], block["poly"][1::2]
+            prose.append((min(across), max(across), min(down), max(down), text))
+    return [(left[4], right[4]) for left in prose for right in prose if left[1] <= right[0] + 5
+            and min(left[3], right[3]) - max(left[2], right[2]) > 0.3 * min(left[3] - left[2], right[3] - right[2])]
+
+
 def mdpbench(half: str, folder: Path) -> list[dict]:
     pages = []
     for entry in json.loads(fetch(f"{MDPBENCH}/MDPBench_public.json")):
@@ -70,7 +82,8 @@ def mdpbench(half: str, folder: Path) -> list[dict]:
         blocks, aside = reference_of(entry["layout_dets"])
         kind = "digital" if not match[3] else "photo of a screen" if "screen" in match[3] else "photo of paper"
         pages.append({"id": f"mdp-{Path(name).stem}", "language": match[1].lower(), "kind": kind, "blocks": blocks,
-                      "aside": aside, "file": name.replace(" ", "-"), "source": f"MDPBench_img_public/{name}"})
+                      "aside": aside, "beside": beside(entry["layout_dets"]), "file": name.replace(" ", "-"),
+                      "source": f"MDPBench_img_public/{name}"})
 
     def store(page: dict) -> None:
         (folder / page["file"]).write_bytes(fetch(f"{MDPBENCH}/{page.pop('source')}"))

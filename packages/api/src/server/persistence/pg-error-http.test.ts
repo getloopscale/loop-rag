@@ -42,6 +42,26 @@ describe('mapPgError (T0.1)', () => {
     expect(mapPgError({ code: '57014' }), 'a query that took too long').toBeNull();
   });
 
+  it('knows a broken connection also when the driver gives it no code', () => {
+    const messages = [
+      'Connection terminated unexpectedly',
+      'Client has encountered a connection error and is not queryable',
+      'Connection terminated due to connection timeout',
+      'timeout exceeded when trying to connect',
+    ];
+    for (const message of messages) {
+      const wrapped = new Error('Failed query: select 1', { cause: new Error(message) });
+      expect(mapPgError(wrapped), message).toMatchObject({ status: 503, headers: { 'Retry-After': '1' } });
+    }
+  });
+
+  it('knows that nobody answers at the address of the database, and does not take another service for it', () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:5432'), { code: 'ECONNREFUSED' });
+    const query = Object.assign(new Error('Failed query: select 1', { cause: refused }), { query: 'select 1' });
+    expect(mapPgError(query)).toMatchObject({ status: 503 });
+    expect(mapPgError(new Error('the storage failed', { cause: refused }))).toBeNull();
+  });
+
   it('test_mapPgError_unknown_code_and_non_pg_returns_null', () => {
     expect(mapPgError({ code: '22P02' })).toBeNull(); // invalid_text_representation — not mapped
     expect(mapPgError(new Error('boom'))).toBeNull();

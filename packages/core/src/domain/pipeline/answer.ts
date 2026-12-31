@@ -22,7 +22,7 @@ import { AnswerSchema } from 'looprag-contract/answer';
 
 import type { GenerateOptions, Message } from '../llm-providers/types.js';
 
-import { extractCitations, promptLayout } from './_internal/citations.js';
+import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
 import { addUsage, closest, firstSearch, gatherEvidence, type Usage, withModel } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
@@ -89,16 +89,15 @@ export async function answerImpl(
         updated_at: createdAt,
       } satisfies Partial<Answer>);
     }
-    const layout = promptLayout(deps.trials);
     const { attempts, usage: spent } = await gatherEvidence(deps, question, found, opts, withModel(generateOpts, deps.models?.choose));
     let chunks = attempts[0]!;
-    let { messages, shortIdMap } = buildMessages(question, chunks, layout);
+    let { messages, shortIdMap } = buildMessages(question, chunks, deps.trials);
     let llmResult = await deps.llmProvider.generate(messages, writeOpts);
     // M5: token ledger — every call that chose passages or wrote this answer.
     let usage = addUsage(addUsage(rewriting, spent), llmResult.usage);
     if (isRefusal(llmResult.text) && attempts[1] !== undefined) {
       chunks = attempts[1];
-      ({ messages, shortIdMap } = buildMessages(question, chunks, layout));
+      ({ messages, shortIdMap } = buildMessages(question, chunks, deps.trials));
       llmResult = await deps.llmProvider.generate(messages, writeOpts);
       usage = addUsage(usage, llmResult.usage);
     }

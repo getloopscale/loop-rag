@@ -7,7 +7,7 @@
  * 500 (KISS/YAGNI — D2). This is a COMPLEMENT to the per-handler PG catches in
  * `documents.ts` (which return early and never reach onError).
  */
-import { pgErrorCode } from './pg-errors.js';
+import { isConnectionLost, pgErrorCode } from './pg-errors.js';
 
 export interface PgErrorHttp {
   readonly status: 409 | 422 | 503;
@@ -32,7 +32,7 @@ const TRY_AGAIN: PgErrorHttp = {
  */
 export function mapPgError(err: unknown): PgErrorHttp | null {
   const code = pgErrorCode(err);
-  if (code !== undefined && CONNECTION_LOST.test(code)) return TRY_AGAIN;
+  if ((code !== undefined && CONNECTION_LOST.test(code)) || isConnectionLost(err)) return TRY_AGAIN;
   switch (code) {
     case '23505': // unique_violation
       return { status: 409, body: { error: 'conflict', detail: 'unique constraint violation' } };

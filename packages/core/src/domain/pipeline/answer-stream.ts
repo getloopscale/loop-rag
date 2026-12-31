@@ -13,7 +13,7 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import type { GenerateOptions } from '../llm-providers/types.js';
 
-import { extractCitations, promptLayout } from './_internal/citations.js';
+import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
 import { closest, firstSearch, gatherEvidence, withModel } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
@@ -59,7 +59,7 @@ export async function* answerStreamImpl(
 
   for (const attempt of attempts) {
     chunks = attempt;
-    const built = buildMessages(question, attempt, promptLayout(deps.trials));
+    const built = buildMessages(question, attempt, deps.trials);
     shortIdMap = built.shortIdMap;
     fullText = '';
     for await (const delta of deps.llmProvider.generateStream(built.messages, withModel(generateOpts, deps.models?.write))) {

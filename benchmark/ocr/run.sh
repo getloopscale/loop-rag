@@ -15,9 +15,8 @@ mkdir -p "$output"
 cd "$here"
 uv run --group ocr python -m looprag_benchmark.ocr_pages "$half" "$work/pages"
 
-# The models of PP-OCRv6 come with the Python package that this measurement already compares with.
-LOOPRAG_OCR_MODELS="$(uv run --group ocr python -c 'import rapidocr, pathlib; print(pathlib.Path(rapidocr.__file__).parent / "models")')"
-export LOOPRAG_OCR_MODELS
+export LOOPRAG_OCR_MODELS="$work/models"
+../scripts/download-ocr-models.sh "$LOOPRAG_OCR_MODELS"
 
 arguments=() stopped=""
 for engine in "${engines[@]}"; do

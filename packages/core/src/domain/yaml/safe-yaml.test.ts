@@ -31,4 +31,16 @@ describe('parseYamlSafely', () => {
   it('returns undefined for an empty document', () => {
     expect(parseYamlSafely('')).toBeUndefined();
   });
+
+  it('does not let a small document take the memory of the process', () => {
+    // GHSA-2xrw-5p2q-h55j: a key that repeats one alias was written out in full. 45 KB became 100 million characters.
+    const bomb = `text: &s ${'x'.repeat(20_000)}\n? [${Array(5_000).fill('*s').join(', ')}]\n: 1\n`;
+    let longest = 0;
+    try {
+      longest = Math.max(...Object.keys(parseYamlSafely(bomb) as object).map((key) => key.length));
+    } catch {
+      // Refusing the document is as good.
+    }
+    expect(longest).toBeLessThan(1_000_000);
+  });
 });
