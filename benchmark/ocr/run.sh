@@ -15,9 +15,17 @@ mkdir -p "$output"
 cd "$here"
 uv run --group ocr python -m looprag_benchmark.ocr_pages "$half" "$work/pages"
 
-# The models of PP-OCRv6 come with the Python package that this measurement already compares with.
-LOOPRAG_OCR_MODELS="$(uv run --group ocr python -c 'import rapidocr, pathlib; print(pathlib.Path(rapidocr.__file__).parent / "models")')"
-export LOOPRAG_OCR_MODELS
+# The models of PP-OCRv6 come with the Python package that this measurement already compares with, but for
+# the tiny reader, which its authors publish apart.
+export LOOPRAG_OCR_MODELS="$work/models"
+uv run --group ocr python - "$LOOPRAG_OCR_MODELS" << 'PYTHON'
+import pathlib, shutil, sys
+import rapidocr
+shutil.copytree(pathlib.Path(rapidocr.__file__).parent / "models", sys.argv[1])
+PYTHON
+curl --fail --silent --show-error --location --retry 5 --output "$LOOPRAG_OCR_MODELS/PP-OCRv6_rec_tiny.onnx" \
+  https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.9.2/onnx/PP-OCRv6/rec/PP-OCRv6_rec_tiny.onnx
+echo "e16e242de5937ad92609223f19bc2aff3727ee40b095f996907c24749bad251b  $LOOPRAG_OCR_MODELS/PP-OCRv6_rec_tiny.onnx" | sha256sum --check --quiet
 
 arguments=() stopped=""
 for engine in "${engines[@]}"; do
