@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.113] - 2026-12-31
+
 ### Changed
 
 - **Breaking:** `PUT /v1/wiki/pages/{id}` needs `If-Match`, with the `ETag` of the page that was read. Without it the answer is `428`, `if_match_required`, and nothing is saved. An edit with no version could replace the text of somebody else and tell nobody. Send `If-Match: *` to replace whatever is there. The LoopScale Console sends the version since 3.0.0. (#340)
@@ -14,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A Google Drive file that somebody shared a few minutes before the first run of the connection comes in a later run. Google lists it late, and it never came. Each connection lists the Drive one more time, 30 minutes after the first one. (#579)
+- A connection whose run stopped because the database did not answer no longer says that the source did not answer. The log of the worker says that it was the database. (#578)
 - A document is found by a number after a hyphen in its name: `2025` finds `policy-2025.txt`. A question can use a hyphen, an underscore or a space where the name has another one. The migration writes again the passages of the documents with such a name: 3 seconds for 60,000 passages in our measurement. (#575)
 
 ## [0.0.0-rc.112] - 2026-12-31

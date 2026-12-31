@@ -112,3 +112,8 @@ export function isConnectionLost(err: unknown): boolean {
   }
   return false;
 }
+
+/** The database failed, and no other service: it answered with an error, or the connection to it broke (#578). */
+export function isDatabaseFailure(err: unknown): boolean {
+  return isConnectionLost(err) || /^\d[\dA-Z]{4}$/.test(pgErrorCode(err) ?? '');
+}

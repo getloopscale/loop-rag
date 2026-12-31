@@ -129,7 +129,7 @@ on:
         type: boolean
         default: false
       ocr_half:
-        description: Measure only OCR, on the development or the reserved half of the real pages (#538). It calls no paid model
+        description: Measure only OCR, on one set of real pages (development, reserved, unseen or photos). It calls no paid model
         type: string
       ocr_engines:
         description: The engines to measure there, among product, wasm-small-small, tesseract and ppocr-small
@@ -146,7 +146,7 @@ concurrency:
 
 jobs:
   ocr:
-    name: OCR on the ${{ inputs.ocr_half }} half of the real pages
+    name: OCR on real pages (${{ inputs.ocr_half }})
     if: ${{ inputs.ocr_half }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
