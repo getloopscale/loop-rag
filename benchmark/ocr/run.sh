@@ -19,7 +19,7 @@ uv run --group ocr python -m looprag_benchmark.ocr_pages "$half" "$work/pages"
 LOOPRAG_OCR_MODELS="$(uv run --group ocr python -c 'import rapidocr, pathlib; print(pathlib.Path(rapidocr.__file__).parent / "models")')"
 export LOOPRAG_OCR_MODELS
 
-arguments=()
+arguments=() stopped=""
 for engine in "${engines[@]}"; do
   started="$SECONDS" running=()
   for ((part = 0; part < parts; part++)); do
@@ -33,11 +33,22 @@ for engine in "${engines[@]}"; do
   done
   # A reader that dies must stop the run: its pages would count as badly read.
   for process in "${running[@]}"; do
-    wait "$process" || { echo "a reader of $engine stopped" >&2; tail -n 5 "$work/$engine"-*.log >&2; exit 1; }
+    wait "$process" || stopped="$engine"
   done
+  if [[ -n "$stopped" ]]; then
+    tail -n 5 "$work/$engine"-*.log >&2
+    break
+  fi
   cat "$work/$engine"-*.jsonl > "$work/$engine.jsonl"
   echo "$engine read $(wc -l < "$work/$engine.jsonl") pages in $((SECONDS - started)) seconds"
   arguments+=("$engine=$work/$engine.jsonl")
 done
 
-uv run --group ocr python -m looprag_benchmark.ocr_score "$output/ocr-$half.csv" "$work/pages/pages.json" "${arguments[@]}" | tee "$output/ocr-$half.md"
+# An hour of reading by the engines before is not thrown away.
+if ((${#arguments[@]} > 0)); then
+  uv run --group ocr python -m looprag_benchmark.ocr_score "$output/ocr-$half.csv" "$work/pages/pages.json" "${arguments[@]}" | tee "$output/ocr-$half.md"
+fi
+if [[ -n "$stopped" ]]; then
+  echo "a reader of $stopped stopped" >&2
+  exit 1
+fi
