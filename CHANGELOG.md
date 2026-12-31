@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Breaking:** `PUT /v1/wiki/pages/{id}` needs `If-Match`, with the `ETag` of the page that was read. Without it the answer is `428`, `if_match_required`, and nothing is saved. An edit with no version could replace the text of somebody else and tell nobody. Send `If-Match: *` to replace whatever is there. The LoopScale Console sends the version since 3.0.0. (#340)
+- Without a `baseURL`, the SDK and the MCP server call `https://app.getloopscale.com/v1/rag`, where the platform serves its APIs. The address before, `api.getloopscale.com`, never existed. (#353)
 
 ### Fixed
 
