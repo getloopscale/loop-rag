@@ -254,7 +254,7 @@ when its text is there. When no text is found, it is `failed`, with the reason i
 | Variable | Value |
 | --- | --- |
 | `LOOPRAG_CONNECTOR_AUTHORS` | `off` does not keep who wrote each item of a connector. The next run removes the names of what it lists. On when absent. |
-| `LOOPRAG_OCR_ENGINES` | How many pictures a process reads at the same time. 1 when absent. Each one takes a processor and up to about 450 MB while it reads a large page. |
+| `LOOPRAG_OCR_ENGINES` | How many pictures a process reads at the same time. 1 when absent. Each one takes a processor. A process with one of them took up to 1.1 GB on our pages, so give the worker 2 GB. |
 | `LOOPRAG_OCR_MODELS` | The folder with the PP-OCRv6 models. The image sets it. When it is empty, Tesseract reads the pictures. Outside the image, `scripts/download-ocr-models.sh <folder>` downloads them. |
 | `LOOPRAG_OCR_PICTURE_SECONDS` | How long one picture may take. 120 when absent. A page that takes longer is left out, and the document gets `ocr_gap`. |
 
