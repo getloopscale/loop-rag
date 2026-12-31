@@ -5,7 +5,7 @@ import { registerTools } from './tools.js';
 
 /** Server name + version reported to the MCP host. */
 export const SERVER_NAME = 'looprag-mcp';
-export const SERVER_VERSION = '0.4.0';
+export const SERVER_VERSION = '0.5.0';
 
 /**
  * Build an MCP server with the LoopScaleRag tools registered against the injected

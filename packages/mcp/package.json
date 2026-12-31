@@ -1,6 +1,6 @@
 {
   "name": "looprag-mcp",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "MCP (Model Context Protocol) stdio server for LoopScaleRag — exposes the RAG journeys (create_collection, ingest_document, retrieve, ask) as Claude tools over the looprag.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",

@@ -18,6 +18,7 @@ import {
   type DocumentVersionCreatedEmitter,
 } from '../ingest/resolve-ingest.js';
 import { FileParseError } from '../ingest/file-to-text.js';
+import { isDatabaseFailure } from '../persistence/pg-errors.js';
 import { isPassingFailure } from '../queue/ingest-recovery.js';
 import { createJsonLogger } from '../shared/logger.js';
 import { sha256 } from '../shared/sha256-hash.js';
@@ -134,6 +135,7 @@ function classify(error: unknown): ConnectionItemFailure['code'] | 'login_refuse
   if (error.name === 'S3ObjectNotFoundError') return 'not_found';
   const { status, code, fatal, skippable } = error as { status?: unknown; code?: unknown; fatal?: unknown; skippable?: unknown };
   if (code === 'UNSUPPORTED_ENCODING') return 'unreadable';
+  if (isDatabaseFailure(error)) return 'internal_error';
   if (status === 401 || fatal === true) return 'login_refused';
   if (status === 429) return 'rate_limited';
   if (status === 404 || status === 410 || skippable === true) return 'not_found';
@@ -233,7 +235,10 @@ export async function syncConnection(
     const failure = toConnectionFailure(err);
     await finish({ status: 'error', failure });
     syncLog.warn(
-      { connection_id: connectionId, workspace_id: workspaceId, provider_id: conn.provider_id, code: failure.code, ...run.totals },
+      {
+        connection_id: connectionId, workspace_id: workspaceId, provider_id: conn.provider_id, code: failure.code, ...run.totals,
+        error_name: err instanceof Error ? err.name : typeof err, database: isDatabaseFailure(err),
+      },
       'connector.sync.stopped',
     );
     throw err;

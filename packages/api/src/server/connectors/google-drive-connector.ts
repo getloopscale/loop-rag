@@ -77,7 +77,14 @@ const MAX_BYTES = 50 * 1024 * 1024;
  * A cursor without it is from when a run read one page of the Drive, and a PDF as if it were text. That
  * connection lists the whole Drive once more.
  */
-const CURSOR = 'v2:';
+const CURSOR = /^v(?:2|3:(\d*)):(.+)$/;
+/**
+ * `files.list` showed a file two minutes after somebody shared it, and `changes.list` after seconds. A file
+ * shared just before the first run is then in neither, so the Drive is listed once more after this time.
+ */
+const LIST_AGAIN_AFTER_MS = 30 * 60 * 1000;
+/** Where the changes go on from, and when the Drive was first listed while it has to be listed again. */
+const cursorOf = (token: string, listedAt: number | '') => `v3:${listedAt}:${token}`;
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 /** Only Google opens its own files, so they are read in another format. */
@@ -155,17 +162,26 @@ export function createGoogleDriveConnector(client: DriveClient): Connector {
     reportsRemovals: true,
 
     async discover(cursor?: string): Promise<DiscoverResult> {
-      if (cursor?.startsWith(CURSOR) !== true) {
+      const [, listedAt, from] = CURSOR.exec(cursor ?? '') ?? [];
+      if (from === undefined) {
         // The token comes first, so a change made during the listing is in the next run.
         const token = await client.getStartPageToken();
+        const start = Date.now();
         const files = await client.listFiles();
-        return { sources: fromArray(files.flatMap(toSource)), nextCursor: CURSOR + token, isComplete: () => true };
+        return { sources: fromArray(files.flatMap(toSource)), nextCursor: cursorOf(token, start), isComplete: () => true };
       }
-      const { changes, newStartPageToken } = await client.listChanges(cursor.slice(CURSOR.length));
+      const { changes, newStartPageToken } = await client.listChanges(from);
       const sources = changes.flatMap(({ fileId, removed, file }) =>
         removed || file === undefined ? [gone(fileId)] : toSource(file),
       );
-      return { sources: fromArray(sources), nextCursor: CURSOR + newStartPageToken };
+      // A cursor of `v2` has no time: that connection was listed once, and may miss a file.
+      const listAgain = listedAt !== '' && Date.now() - Number(listedAt ?? 0) >= LIST_AGAIN_AFTER_MS;
+      if (listAgain) {
+        const changed = new Set(changes.map(({ fileId }) => fileId));
+        sources.push(...(await client.listFiles()).filter(({ id }) => !changed.has(id)).flatMap(toSource));
+      }
+      // Not a complete listing: a file that a late list does not show is not gone.
+      return { sources: fromArray(sources), nextCursor: cursorOf(newStartPageToken, listAgain || listedAt === '' ? '' : Number(listedAt)) };
     },
 
     // The whole list in every run: Drive does not say that a new sharing is in its feed of changes.

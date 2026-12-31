@@ -53,7 +53,7 @@ describeIntegration('links between wiki pages', () => {
     await create('two.md', 'Two.');
     expect((await map()).links).toEqual(['one.md - start.md']);
 
-    const saved = await call('PUT', `/v1/wiki/pages/${id}`, { content: '[[two]]' });
+    const saved = await call('PUT', `/v1/wiki/pages/${id}`, { content: '[[two]]' }, { 'if-match': '*' });
     expect(saved.status).toBeLessThan(300);
 
     expect((await map()).links).toEqual(['start.md - two.md']);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Measures OCR on real pages (#538): benchmark/ocr/run.sh development|reserved <output folder> [engine ...]
+# Measures OCR on real pages (#538): benchmark/ocr/run.sh development|reserved|unseen|photos <output folder> [engine ...]
 # It calls no paid model. The pages stay in a temporary folder and only numbers go to the output.
 set -euo pipefail
 

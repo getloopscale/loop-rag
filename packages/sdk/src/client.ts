@@ -30,7 +30,7 @@ import { DEFAULT_MAX_RETRIES, realRetryDeps, withRetry, type RetryDeps } from '.
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** LoopRag on the LoopScale platform, which serves each `/v1/...` of LoopRag under `/v1/rag/...`. */
-export const DEFAULT_BASE_URL = 'https://api.getloopscale.com/v1/rag';
+export const DEFAULT_BASE_URL = 'https://app.getloopscale.com/v1/rag';
 
 /** An address with a version in its path, such as the one of the platform. */
 const HAS_VERSION = /^[^?#]*?:\/\/[^/]+\/(?:.*\/)?v1(?:\/|$)/;

@@ -62,8 +62,8 @@ describeIntegration('the versions of a wiki page', () => {
   };
   const create = async (content: string): Promise<string> =>
     (await call('POST', '/v1/wiki/pages', { collection_id: COL, name: 'refunds.md', content })).body.id as string;
-  const save = async (id: string, content: string, caller = {}): Promise<void> => {
-    expect((await call('PUT', `/v1/wiki/pages/${id}`, { content }, caller)).status).toBe(202);
+  const save = async (id: string, content: string, caller: { as?: string; headers?: Record<string, string> } = {}): Promise<void> => {
+    expect((await call('PUT', `/v1/wiki/pages/${id}`, { content }, { ...caller, headers: { 'if-match': '*', ...caller.headers } })).status).toBe(202);
   };
   const history = async (id: string): Promise<Summary[]> =>
     (await call('GET', `/v1/wiki/pages/${id}/versions`)).body.items as Summary[];
@@ -133,7 +133,7 @@ describeIntegration('the versions of a wiki page', () => {
 
   it('restores the text, the name and the frontmatter as a new version, and removes none', async () => {
     const id = await create('---\ntype: runbook\n---\nthe good text');
-    await call('PUT', `/v1/wiki/pages/${id}`, { name: 'renamed.md', content: '---\ntype: concept\n---\na mistake' });
+    await call('PUT', `/v1/wiki/pages/${id}`, { name: 'renamed.md', content: '---\ntype: concept\n---\na mistake' }, { headers: { 'if-match': '*' } });
 
     const restored = await call('POST', `/v1/wiki/pages/${id}/restore`, { version: 1 });
     expect(restored.status).toBe(202);
@@ -188,7 +188,7 @@ describeIntegration('the versions of a wiki page', () => {
     });
     const { client, release } = await bind({ tenantId: WS, subject: 'assistant-7', scopes: [] });
     expect(client).toBeInstanceOf(RagClient);
-    await client.request('PUT', `/v1/wiki/pages/${id}`, { body: { content: 'two' } });
+    await client.request('PUT', `/v1/wiki/pages/${id}`, { body: { content: 'two' }, headers: { 'if-match': '*' } });
     await release?.();
     expect((await history(id))[0]?.author).toEqual({ kind: 'agent', id: 'assistant-7' });
   });

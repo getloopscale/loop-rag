@@ -64,6 +64,15 @@ describeIntegration('wiki page edits from an old version', () => {
     expect((await call('GET', path)).body.content).toBe('base');
   });
 
+  it('refuses an edit that does not say which version it started from', async () => {
+    const res = await call('PUT', path, { content: 'x' });
+    expect(res.status).toBe(428);
+    expect(res.body).toMatchObject({ error: 'if_match_required', id, current_version: 1 });
+    expect(res.headers.get('etag')).toBe('"1"');
+    expect((await call('GET', path)).body.content).toBe('base');
+    expect((await call('PUT', path, { content: 'x' }, { 'if-match': '*' })).status).toBe(202);
+  });
+
   it('raises the version when the raw endpoint replaces the content', async () => {
     await call('PUT', `/v1/documents/${id}/raw`, { content: 'replaced' });
     const stale = await call('PUT', path, { content: 'x' }, { 'if-match': '"1"' });
