@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 
 import { env, InferenceSession, Tensor } from 'onnxruntime-web';
-import sharp from 'sharp';
+import sharp, { type Sharp } from 'sharp';
 
 export type ModelSize = 'tiny' | 'small';
 
@@ -29,7 +29,7 @@ export interface PictureLine {
   readonly angle: number;
 }
 
-/** Pixels, three bytes each, in the order that the models were trained with: blue, green and red. */
+/** Pixels, three bytes each: red, green and blue. */
 export interface Picture {
   readonly data: Uint8Array;
   readonly width: number;
@@ -46,9 +46,15 @@ export interface Rectangle {
 
 /** SECURITY: a small file can declare a huge picture. */
 const MAX_PIXELS = 100_000_000;
-/** A page is read at this size or less, and a small picture is enlarged. */
+/** The lines are searched at this size or less, and a small picture is enlarged. */
 const MAX_SIDE = 2000;
+/** The lines are read at this size or less: a scan of small letters loses them at the size above. */
+const MAX_READING_SIDE = 5000;
 const MIN_SIDE = 736;
+/** Letters this low are not found at `MAX_SIDE`, nor on a page that reads like this. They are searched once more, larger. */
+const LOW_LINE = 18;
+const LOST = 0.6;
+const MAX_SIDE_AGAIN = 2816;
 /** The sides of what the detector gets are multiples of this. */
 const STRIDE = 32;
 
@@ -69,27 +75,41 @@ const LINES_TO_ORIENT = 6;
 const SURE = 0.9;
 const SURER = 0.05;
 
-async function open(file: Uint8Array): Promise<Picture> {
-  const input = sharp(file, { limitInputPixels: MAX_PIXELS }).autoOrient();
-  const { autoOrient } = await sharp(file, { limitInputPixels: MAX_PIXELS }).metadata();
-  const longest = Math.max(autoOrient.width, autoOrient.height);
-  const shortest = Math.min(autoOrient.width, autoOrient.height);
-  const scale = Math.min(Math.max(1, MIN_SIDE / shortest), MAX_SIDE / longest);
-  const width = Math.max(1, Math.round(autoOrient.width * scale));
+async function pixelsOf(input: Sharp, size: { width: number; height: number }): Promise<Picture> {
   const { data, info } = await input
-    .flatten({ background: 'white' })
-    .toColourspace('srgb')
-    .resize({ width, height: Math.max(1, Math.round(autoOrient.height * scale)), fit: 'fill' })
+    .resize({ ...size, fit: 'fill' })
     .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
+  if (info.channels === 3) return { data, width: info.width, height: info.height };
   const pixels = new Uint8Array(info.width * info.height * 3);
-  for (let i = 0, k = 0; i < pixels.length; i += 3, k += info.channels) {
-    pixels[i] = data[k + (info.channels === 1 ? 0 : 2)]!;
-    pixels[i + 1] = data[k + (info.channels === 1 ? 0 : 1)]!;
-    pixels[i + 2] = data[k]!;
-  }
+  for (let i = 0, k = 0; i < pixels.length; i += 3, k += info.channels) pixels.fill(data[k]!, i, i + 3);
   return { data: pixels, width: info.width, height: info.height };
+}
+
+interface OpenPicture {
+  readonly picture: Picture;
+  /** A copy with its longest side of `side` or less, where the lines are searched. */
+  readonly copy: (side: number) => Promise<Picture>;
+}
+
+async function open(file: Uint8Array): Promise<OpenPicture> {
+  const input = sharp(file, { limitInputPixels: MAX_PIXELS }).autoOrient();
+  const { autoOrient } = await sharp(file, { limitInputPixels: MAX_PIXELS }).metadata();
+  const longest = Math.max(autoOrient.width, autoOrient.height);
+  const enlarged = Math.max(1, MIN_SIDE / Math.min(autoOrient.width, autoOrient.height));
+  const sizeFor = (side: number): { width: number; height: number } => {
+    const scale = Math.min(enlarged, side / longest);
+    return { width: Math.max(1, Math.round(autoOrient.width * scale)), height: Math.max(1, Math.round(autoOrient.height * scale)) };
+  };
+  const size = sizeFor(longest > MAX_SIDE ? MAX_READING_SIDE : MAX_SIDE);
+  const picture = await pixelsOf(input.flatten({ background: 'white' }).toColourspace('srgb'), size);
+  const { data, width, height } = picture;
+  return {
+    picture,
+    copy: async (side) =>
+      Math.max(width, height) <= side ? picture : pixelsOf(sharp(data, { raw: { width, height, channels: 3 } }), sizeFor(side)),
+  };
 }
 
 /** Samples a rectangle of the picture into `target`, a tensor of `[3, rows, columns]` with values from -1 to 1. */
@@ -113,7 +133,8 @@ function sample(
       for (let c = 0; c < 3; c += 1) {
         const top = data[at + c]! * (1 - fx) + data[at + right + c]! * fx;
         const bottom = data[at + down + c]! * (1 - fx) + data[at + down + right + c]! * fx;
-        target.data[target.offset + c * target.plane + row * target.stride + column] = (top * (1 - fy) + bottom * fy) / 127.5 - 1;
+        // The models were trained with blue first.
+        target.data[target.offset + (2 - c) * target.plane + row * target.stride + column] = (top * (1 - fy) + bottom * fy) / 127.5 - 1;
       }
     }
   }
@@ -208,23 +229,12 @@ export function linesOnMap(map: Float32Array, columns: number, rows: number): Re
   return found;
 }
 
-/** The picture and its lines, turned by 90 degrees to the left. */
-function turnLeft(picture: Picture, lines: readonly Rectangle[]): [Picture, Rectangle[]] {
-  const { data, width, height } = picture;
-  const turned = new Uint8Array(data.length);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const from = 3 * (y * width + x);
-      const to = 3 * ((width - 1 - x) * height + y);
-      turned[to] = data[from]!;
-      turned[to + 1] = data[from + 1]!;
-      turned[to + 2] = data[from + 2]!;
-    }
-  }
-  return [
-    { data: turned, width: height, height: width },
-    lines.map((line) => ({ x: line.y, y: width - line.x, width: line.height, height: line.width, angle: line.angle })),
-  ];
+/** Where a line of the picture is after the page makes `turns` quarters of a turn to the left. */
+export function turnedLine<Line extends Rectangle>(line: Line, turns: number, { width, height }: { width: number; height: number }): Line {
+  const { x, y } = line;
+  const places = [[x, y], [y, width - x], [width - x, height - y], [height - y, x]] as const;
+  const [turnedX, turnedY] = places[turns]!;
+  return { ...line, x: turnedX, y: turnedY, angle: line.angle - (turns * Math.PI) / 2 };
 }
 
 /** The characters that the reader knows are inside its file: a list, one in each line. */
@@ -264,8 +274,21 @@ export function decode(scores: Float32Array, steps: number, characters: readonly
   return { text: text.trim(), confidence: count === 0 ? 0 : sum / count };
 }
 
+export interface PageReading {
+  readonly lines: PictureLine[];
+  /** How many quarters of a turn to the left put the page upright. */
+  readonly turns: number;
+}
+
 export interface Engine {
-  read(file: Uint8Array): Promise<PictureLine[]>;
+  read(file: Uint8Array): Promise<PageReading>;
+}
+
+/** The lines of a picture, from left to right, and what is already read of them. */
+interface Placed {
+  readonly lines: Rectangle[];
+  readonly known: Map<Rectangle, Read>;
+  readonly turns: number;
 }
 
 export interface EngineModels {
@@ -280,23 +303,29 @@ interface Reader {
   readonly characters: readonly string[];
 }
 
+/** What the thread runs with: the choice of the measurement of #539. */
+export const MODELS = { finds: 'small', reads: 'tiny', doubts: { reads: 'small', below: 0.95 } } as const satisfies EngineModels;
+
+/** `model` is a part and a size, such as `det_small`. */
+export const modelFile = (model: string): string => `PP-OCRv6_${model}.onnx`;
+
 /** `folder` has the files of the models. */
 export async function createEngine(folder: string, { finds, reads, doubts }: EngineModels): Promise<Engine> {
   env.wasm.numThreads = 1;
   const openReader = async (size: ModelSize): Promise<Reader> => {
-    const file = readFileSync(join(folder, `PP-OCRv6_rec_${size}.onnx`));
+    const file = readFileSync(join(folder, modelFile(`rec_${size}`)));
     return { session: await InferenceSession.create(file), characters: charactersOf(file) };
   };
   const reader = await openReader(reads);
   const second = doubts === undefined ? undefined : await openReader(doubts.reads);
-  const detector = await InferenceSession.create(readFileSync(join(folder, `PP-OCRv6_det_${finds}.onnx`)));
+  const detector = await InferenceSession.create(readFileSync(join(folder, modelFile(`det_${finds}`))));
 
-  const linesOf = async (picture: Picture): Promise<Rectangle[]> => {
-    const columns = Math.max(1, Math.round(picture.width / STRIDE)) * STRIDE;
-    const rows = Math.max(1, Math.round(picture.height / STRIDE)) * STRIDE;
+  const linesOf = async (small: Picture, picture: Picture): Promise<Rectangle[]> => {
+    const columns = Math.max(1, Math.round(small.width / STRIDE)) * STRIDE;
+    const rows = Math.max(1, Math.round(small.height / STRIDE)) * STRIDE;
     const data = new Float32Array(3 * rows * columns);
-    const whole = { x: picture.width / 2, y: picture.height / 2, width: picture.width, height: picture.height, angle: 0 };
-    sample(picture, whole, { data, offset: 0, stride: columns, plane: rows * columns, rows, columns });
+    const whole = { x: small.width / 2, y: small.height / 2, width: small.width, height: small.height, angle: 0 };
+    sample(small, whole, { data, offset: 0, stride: columns, plane: rows * columns, rows, columns });
     const output = await detector.run({ [detector.inputNames[0]!]: new Tensor('float32', data, [1, 3, rows, columns]) });
     const [sx, sy] = [picture.width / columns, picture.height / rows];
     return linesOnMap(output[detector.outputNames[0]!]!.data as Float32Array, columns, rows).map((line) => ({
@@ -331,39 +360,50 @@ export async function createEngine(folder: string, { finds, reads, doubts }: Eng
   const surenessOf = (read: readonly Read[]): number => read.reduce((sum, line) => sum + line.confidence, 0) / Math.max(1, read.length);
 
   /**
-   * Turns the page until its lines are read from left to right. Most pages are, and nothing changes.
-   * The lines that it read to know that come in `known`, because reading is most of the time of a page.
+   * Turns the lines until they are read from left to right. Most are, and nothing changes. The lines that
+   * it read to know that come in `known`, because reading is most of the time of a page.
    */
-  const upright = async (picture: Picture, lines: Rectangle[]): Promise<{ page: Picture; lines: Rectangle[]; known: Map<Rectangle, Read> }> => {
+  const upright = async (picture: Picture, found: Rectangle[]): Promise<Placed> => {
     const lengthOf = (some: readonly Rectangle[]): number => some.reduce((sum, line) => sum + Math.max(line.width, line.height), 0);
-    const onSide = lines.filter((line) => line.height >= ON_ITS_SIDE * line.width);
-    const straight = lines.filter((line) => line.width >= ON_ITS_SIDE * line.height);
-    const [page, turned] = lengthOf(onSide) > lengthOf(straight) ? turnLeft(picture, lines) : [picture, lines];
-    const longest = turned.filter((line) => line.width > line.height).sort((a, b) => b.width - a.width).slice(0, LINES_TO_ORIENT);
-    const read = await readLines(page, longest);
+    const onSide = found.filter((line) => line.height >= ON_ITS_SIDE * line.width);
+    const straight = found.filter((line) => line.width >= ON_ITS_SIDE * line.height);
+    const turns = lengthOf(onSide) > lengthOf(straight) ? 1 : 0;
+    const lines = turns === 0 ? found : found.map(({ x, y, width, height, angle }) => ({ x, y, width: height, height: width, angle: angle + Math.PI / 2 }));
+    const longest = lines.filter((line) => line.width > line.height).sort((a, b) => b.width - a.width).slice(0, LINES_TO_ORIENT);
+    const read = await readLines(picture, longest);
     if (surenessOf(read) < SURE) {
-      const other = await readLines(page, longest.map((line) => ({ ...line, angle: line.angle + Math.PI })));
+      const over = new Map(lines.map((line) => [line, { ...line, angle: line.angle + Math.PI }]));
+      const longestOver = longest.map((line) => over.get(line)!);
+      const other = await readLines(picture, longestOver);
       if (surenessOf(other) > surenessOf(read) + SURER) {
-        const [half, there] = turnLeft(...turnLeft(page, turned));
-        return { page: half, lines: there, known: new Map() };
+        return { lines: [...over.values()], known: new Map(longestOver.map((line, k) => [line, other[k]!])), turns: turns + 2 };
       }
     }
-    return { page, lines: turned, known: new Map(longest.map((line, k) => [line, read[k]!])) };
+    return { lines, known: new Map(longest.map((line, k) => [line, read[k]!])), turns };
   };
 
   return {
     async read(file) {
-      const picture = await open(file);
-      const { page, lines, known } = await upright(picture, await linesOf(picture));
+      const { picture, copy } = await open(file);
+      const search = async (side: number): Promise<Placed> => upright(picture, await linesOf(await copy(side), picture));
+      let placed = await search(MAX_SIDE);
+      const shrunk = Math.max(picture.width, picture.height) / MAX_SIDE;
+      if (shrunk > 1 && placed.lines.length > 0) {
+        const heights = placed.lines.map((line) => line.height).sort((a, b) => a - b);
+        const low = heights[Math.floor(heights.length / 2)]! < LOW_LINE * shrunk;
+        if (low || surenessOf([...placed.known.values()]) < LOST) placed = await search(MAX_SIDE_AGAIN);
+      }
+      const { lines, known, turns } = placed;
       const left = lines.filter((line) => !known.has(line));
-      (await readLines(page, left)).forEach((read, k) => known.set(left[k]!, read));
+      (await readLines(picture, left)).forEach((read, k) => known.set(left[k]!, read));
       if (second !== undefined) {
         const doubtful = lines.filter((line) => known.get(line)!.confidence < doubts!.below);
-        (await readLines(page, doubtful, second)).forEach((read, k) => {
+        (await readLines(picture, doubtful, second)).forEach((read, k) => {
           if (read.confidence > known.get(doubtful[k]!)!.confidence) known.set(doubtful[k]!, read);
         });
       }
-      return lines.map((line) => ({ ...line, ...known.get(line)! })).filter((line) => line.text !== '');
+      const words = lines.filter((line) => known.get(line)!.text !== '');
+      return { lines: words.map((line) => ({ ...turnedLine(line, turns, picture), ...known.get(line)! })), turns };
     },
   };
 }
@@ -374,15 +414,15 @@ export type ThreadReply = { readonly lines: PictureLine[] } | { readonly error: 
 const { ocrModels } = (workerData ?? {}) as { ocrModels?: string };
 if (parentPort !== null && ocrModels !== undefined) {
   const port = parentPort;
-  const reply = async (lines: Promise<PictureLine[]>): Promise<void> => {
+  const reply = async (reading: Promise<Pick<PageReading, 'lines'>>): Promise<void> => {
     port.postMessage(
-      await lines.then(
-        (read): ThreadReply => ({ lines: read }),
+      await reading.then(
+        ({ lines }): ThreadReply => ({ lines }),
         (error: unknown): ThreadReply => ({ error: String(error) }),
       ),
     );
   };
-  const engine = createEngine(ocrModels, { finds: 'small', reads: 'small' });
-  void reply(engine.then(() => []));
+  const engine = createEngine(ocrModels, MODELS);
+  void reply(engine.then(() => ({ lines: [] })));
   port.on('message', (file: Uint8Array) => void reply(engine.then((ready) => ready.read(file))));
 }
