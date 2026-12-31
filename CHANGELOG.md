@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.112] - 2026-12-31
+
 ### Changed
 
 - A file with the same text as another one of the collection is now a document of its own, with its name, its `external_id`, its address and its readers. The upload answers `202` with the new id. It answered `200` with the id of the first one, and the name of the second was lost. The same text with the same name and no `external_id` still creates nothing. The text is embedded once, because the new document gets the vectors of the first. What was refused as a repeat before this version has to be sent again. A connector does it when a run lists the item again. Google Drive, Dropbox, Gmail and Microsoft 365 list only what changed, so there it takes a change in the item. (#546)
