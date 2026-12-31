@@ -57,6 +57,28 @@ describeIntegration('the weights of the search by words', () => {
     expect(await texts('XYZ-9')).toEqual(['The pump stops at noon.']);
   });
 
+  it.each([
+    ['policy-2025.txt', '2025'],
+    ['policy-2025.txt', 'policy 2025'],
+    ['policy_2025.txt', 'policy-2025'],
+    ['policy 2025.txt', 'policy_2025.txt'],
+    ['contrato-2025-03.pdf', 'contrato 2025'],
+    ['contrato-2025-03.pdf', '2025-03'],
+  ])('finds %s by %s, whatever separates the parts of the name', async (name, query) => {
+    await add(name, [{ text: 'Ten days.' }]);
+    await add('policy-2031.txt', [{ text: 'Nine days.' }]);
+    expect(await texts(query)).toContain('Ten days.');
+    // A part of a code is not the code.
+    expect(await texts('policy-2025')).not.toContain('Nine days.');
+  });
+
+  it('keeps a code apart from its neighbours', async () => {
+    await add('notes.md', [{ text: 'The TL-45 is loud.' }, { text: 'Version 3.5 is out.' }]);
+    await add('TL-45.pdf', [{ text: 'Its manual.' }]);
+    expect(await texts('TL-40')).toEqual([]);
+    expect(await texts('3.6')).toEqual([]);
+  });
+
   it('finds a passage by the sections above it', async () => {
     await add('guide.md', [{ text: 'Five days.', section: 'Handbook > Férias' }, { text: 'Two days.', section: 'Handbook > Travel' }]);
     expect(await texts('ferias')).toEqual(['Five days.']);
