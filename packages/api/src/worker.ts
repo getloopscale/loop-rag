@@ -78,6 +78,7 @@ import { relinkPages, type WikiRelinkJob } from './server/queue/wiki-relink.js';
 import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
 import { endProcess } from './server/shared/end-process.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
+import { outliveLostConnection } from './server/shared/lost-connection.js';
 import { redactUri } from './server/shared/redact-uri.js';
 import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
@@ -1311,6 +1312,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
 // runtime ships `import.meta.main` (currently TC39 stage 2), migrate
 // here.
 if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
+  process.on('unhandledRejection', outliveLostConnection((message) => console.error(`[worker] ${message}`)));
   void bootWorker({ env: process.env }).catch((err) => {
     console.error('[worker] fatal boot error:', err);
     endProcess(1);

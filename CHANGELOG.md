@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A document goes back to the queue when the connection to the database breaks while the worker writes. It became `failed`, and nobody tried it again. (#568)
+- The worker goes on when the connection to the database breaks while the queue records a finished job. The process ended, and the documents that it had waited about a minute for another worker. (#570)
+- A document whose worker lost the connection as it took the job goes back to the queue after about a minute. It waited for the job to expire, 15 minutes. (#571)
 - The worker logs why a document failed, with the causes. The `failure` of the document said to look there, and the log had nothing. (#568)
 - Sending a text again after its document got another text by `PUT /v1/documents/:id/raw`, `/url` or `/file` creates a document. It answered with the changed one, and nothing was saved. (#546)
 - A server, a worker or an MCP process that cannot start now ends with the exit code 1. It logged the error and stayed up without working, so nobody started it again, and with a worker in that state new documents stayed `pending`. A worker of `0.0.0-rc.111` got there when it started before the migrations of that version. The order of the update is the migrations, then the worker, then the server. (#565)
