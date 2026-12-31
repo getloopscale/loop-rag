@@ -43,6 +43,29 @@ def in_order(wanted: list[str], found: list[str]) -> float:
     return sum(pairs) / len(pairs) if pairs else 0.0
 
 
+def sentences_in_order(blocks: list[str], found: list[str]) -> float | None:
+    """Of each two sentences that were read: the share in the order of the page."""
+    times = Counter(found)
+    places = {word: place for place, word in enumerate(found) if times[word] == 1}
+    sentences = [words(part) for block in blocks for part in re.split(r"(?<=[.!?])\s+", block)]
+    once = Counter(word for sentence in sentences for word in sentence)
+    seen = []
+    for sentence in sentences:
+        known = [places[word] for word in sentence if once[word] == 1 and word in places]
+        if len(known) >= 3:
+            seen.append(statistics.median(known))
+    pairs = [first < second for first, second in combinations(seen, 2)]
+    return sum(pairs) / len(pairs) if pairs else None
+
+
+def joined(pairs: list[list[str]], text: str) -> int:
+    """Lines with three words that only one column has, and three that only the other one has."""
+    columns = [(set(words(left)), set(words(right))) for left, right in pairs]
+    lines = [set(words(line)) for line in text.splitlines()]
+    return sum(any(len(line & (left - right)) >= 3 and len(line & (right - left)) >= 3 for left, right in columns)
+               for line in lines)
+
+
 def compare(page: dict, text: str) -> dict:
     """`blocks` is the text of the page in its order, and `aside` what the reference does not ask for."""
     found, wanted = words(text), words(" ".join(page["blocks"]))
@@ -53,6 +76,8 @@ def compare(page: dict, text: str) -> dict:
     result = {"words": shared(wanted, found)}
     if page.get("ordered", True):
         result["order"] = in_order(wanted, found)
+    if page.get("beside"):
+        result |= {"sentences": sentences_in_order(page["blocks"], found), "joined": joined(page["beside"], text)}
     accented = [word for word in wanted if plain(word) != word]
     if accented:
         result["accents"] = shared(accented, found)
@@ -102,8 +127,8 @@ def by_page(pages: list[dict], readings: dict[str, list[dict]]) -> list[dict]:
     known = {page["id"]: page for page in pages}
     return [{"engine": engine, "id": row["id"], "language": known[row["id"]]["language"],
              "kind": known[row["id"]]["kind"], **compare(known[row["id"]], row["text"]),
-             "read": len(words(row["text"])), "lines": row.get("lines"), "confidence": row.get("confidence"),
-             "seconds": row["seconds"], "megabytes": row["megabytes"]}
+             "read": len(words(row["text"])), "lines": row.get("lines"), "turns": row.get("turns"),
+             "confidence": row.get("confidence"), "seconds": row["seconds"], "megabytes": row["megabytes"]}
             for engine, rows in readings.items() for row in rows]
 
 
@@ -115,8 +140,8 @@ def main() -> None:
         with open(path, encoding="utf-8") as file:
             readings[engine] = [json.loads(line) for line in file]
     with open(sys.argv[1], "w", encoding="utf-8", newline="") as file:
-        columns = ["engine", "id", "language", "kind", "words", "order", "accents", "invented", "read", "lines",
-                   "confidence", "seconds", "megabytes"]
+        columns = ["engine", "id", "language", "kind", "words", "order", "sentences", "joined", "accents", "invented",
+                   "read", "lines", "turns", "confidence", "seconds", "megabytes"]
         writer = csv.DictWriter(file, columns)
         writer.writeheader()
         writer.writerows(by_page(pages, readings))

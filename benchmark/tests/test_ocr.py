@@ -1,4 +1,4 @@
-from looprag_benchmark.ocr_pages import half_of, reference_of
+from looprag_benchmark.ocr_pages import beside, half_of, reference_of
 from looprag_benchmark.ocr_score import by_page, compare, report
 
 LEFT = "O contrato de 1.250,40 reais começa em março e termina quando João assina"
@@ -86,3 +86,20 @@ def test_the_numbers_of_a_page_have_no_text_of_it():
     [row] = by_page([page], {"product": [{"id": "p", "text": LEFT, "confidence": 0.9, "seconds": 2, "megabytes": 3}]})
     assert (row["words"], row["read"], row["confidence"]) == (1.0, len(LEFT.split()), 0.9)
     assert "contrato" not in str(row)
+
+
+def box(left: int, right: int, top: int, bottom: int, text: str, order: int) -> dict:
+    return {"poly": [left, top, right, top, right, bottom, left, bottom], "text": text, "order": order}
+
+
+def test_two_columns_are_told_from_two_paragraphs_and_a_line_with_both_is_counted():
+    left = "the harbour opened early in spring and seven boats left before noon with their crews aboard."
+    right = "a new library has fifty desks where students read until late every evening except on sundays."
+    pair = [(left, right)]
+    assert beside([box(0, 90, 0, 100, left, 1), box(100, 190, 0, 100, right, 2)]) == pair
+    assert beside([box(0, 90, 0, 100, left, 1), box(0, 90, 110, 200, right, 2)]) == []
+    page = {"blocks": [left, right], "aside": "", "beside": pair}
+    good = compare(page, f"{left}\n{right}")
+    assert (good["sentences"], good["joined"]) == (1.0, 0)
+    assert compare(page, f"{right}\n{left}")["sentences"] == 0.0
+    assert compare(page, "the harbour opened early a new library has\nfifty desks")["joined"] == 1
