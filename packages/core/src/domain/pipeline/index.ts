@@ -71,7 +71,7 @@ export type {
 export { EVIDENCE_TRIALS, PipelineError } from './types.js';
 export type { EvidenceTrial } from './types.js';
 export { ANSWER_PROMPT_ID } from './_internal/prompt.js';
-export { embeddedText } from './_internal/outline.js';
+export { embeddedText, sectionInCopy } from './_internal/outline.js';
 
 // r4-api-worker-pipeline-wiring v1.1 — public exports for the 4
 // per-stage closures (T1.1-T1.4). Consumed by:

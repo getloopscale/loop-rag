@@ -7,7 +7,7 @@
  *  - fresh external_id → version 1
  *  - same external_id + CHANGED content → version 2, X-Reingest header,
  *    document.version_created enqueued through the signed delivery path
- *  - re-ingest of unchanged content → idempotent no-op (checkContentHash wins)
+ *  - re-ingest of unchanged content → idempotent no-op 
  *  - 3-axis precedence: sha256 no-op / idempotency_key replay / external_id bump
  */
 import type PgBoss from 'pg-boss';

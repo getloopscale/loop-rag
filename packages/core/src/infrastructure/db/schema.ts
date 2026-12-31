@@ -211,20 +211,12 @@ export const documents = pgTable(
     /** Why the document failed, as `DocumentFailure`. Null in any other status (#350). */
     failure: jsonb('failure'),
     /**
-     * R4.1.3 T1.2: SHA256 content-hash for idempotency dedupe per ADR D4.
-     * Partial unique on (collection_id, sha256_hash) enables EC-2 race recovery
-     * in T4.2 handler (try/catch on 23505 -> re-query -> X-Idempotent: cached).
-     *
-     * SENTINEL DEFAULT `''` exists for backward compatibility with R1.5 ingest
-     * path (`packages/rag/src/pipeline/ingest.ts:107`) which INSERTs documents
-     * without supplying sha256_hash. Partial unique idx filter `WHERE
-     * sha256_hash != ''` excludes the sentinel from dedupe so multiple R1.5
-     * pre-T2.1 inserts in the same collection do NOT collide. T4.2 handler
-     * always supplies a real hex digest, so EC-2 race recovery works for the
-     * async ingest path. Real-hash backfill of legacy rows deferred to
-     * `r4-api-sha256-backfill` backlog slice (paired with R1.5 ingest update).
+     * The hash of what was sent, by which the same file sent again is known. Empty in the documents
+     * from before the column, and those are never taken for a repeat.
      */
     sha256_hash: text('sha256_hash').notNull().default(''),
+    /** The hash of the text, when `sha256_hash` is not it, as for an item with readers of its own (#546). */
+    text_sha256: text('text_sha256'),
     /**
      * R4.1.3 T1.2: Caller-provided Idempotency-Key header per ADR D4.
      * Partial unique idx mirrors external_id pattern (line 91) — allows
@@ -291,18 +283,12 @@ export const documents = pgTable(
       .on(table.collection_id, table.external_id)
       .where(sql`external_id IS NOT NULL`),
     /**
-     * R4.1.3 T1.2: SHA256 content-hash idempotency idx per ADR D4.
-     * Name is LOAD-BEARING — referenced verbatim in T4.2 EC-2 race-recovery
-     * handler (plan line 636: isUniqueViolation(err, 'documents_collection_sha256_unique')).
-     * Partial filter `WHERE sha256_hash != ''` excludes the sentinel default
-     * so R1.5 legacy ingest path does not collide; T4.2 always supplies real
-     * hex digest so EC-2 race recovery semantics are preserved.
-     * Wiki pages are left out: a page is identified by its id, and two pages may
-     * start from the same template (#339).
+     * The documents with the same text (#546). Not unique: each file is a document of its own. A wiki page
+     * is left out, because it is its id that identifies it (#339).
      */
-    sha256Unique: uniqueIndex('documents_collection_sha256_unique')
-      .on(table.collection_id, table.sha256_hash)
-      .where(sql`sha256_hash != '' AND source_type <> 'wiki'`),
+    sameTextIdx: index('documents_same_text')
+      .on(table.collection_id, sql`(coalesce(text_sha256, sha256_hash))`, table.created_at, table.id)
+      .where(sql`sha256_hash <> '' AND source_type <> 'wiki'`),
     /** R4.1.3 T1.2: Idempotency-Key partial unique idx per ADR D4 (mirror external_id pattern). */
     idempotencyKeyUnique: uniqueIndex('documents_collection_idempotency_unique')
       .on(table.collection_id, table.idempotency_key)

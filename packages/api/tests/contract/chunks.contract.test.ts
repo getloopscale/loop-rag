@@ -49,7 +49,7 @@ function stubDocsRepo(knownDocIds: readonly string[]): DocumentsRepository {
     update: notImpl as DocumentsRepository['update'],
     updateIfUnchanged: notImpl as DocumentsRepository['updateIfUnchanged'],
     delete: notImpl as DocumentsRepository['delete'],
-    checkContentHash: notImpl as DocumentsRepository['checkContentHash'],
+    checkSameFile: notImpl as DocumentsRepository['checkSameFile'],
     checkIdempotencyKey: notImpl as DocumentsRepository['checkIdempotencyKey'],
     deleteAtomic: notImpl as DocumentsRepository['deleteAtomic'],
     hasLiveJob: notImpl as DocumentsRepository['hasLiveJob'],

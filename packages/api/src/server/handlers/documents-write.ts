@@ -8,7 +8,6 @@
  *  - PUT  /v1/documents/:id/raw    — content-replace re-ingest (T2.1)
  *  - PUT  /v1/documents/:id/url    — url-replace re-ingest (T2.2)
  */
-import { createHash } from 'node:crypto';
 
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
@@ -20,7 +19,7 @@ import { FileParseError, isSupportedMime, mimeToContentType, SUPPORTED_MIMES, vi
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import type { UploadedFile } from '../originals/originals.js';
 import { WAITING_FILE } from '../queue/ingest-jobs.js';
-import { sha256 } from '../shared/sha256-hash.js';
+import { hashOfUpload, sha256 } from '../shared/sha256-hash.js';
 import type { CreateDocumentInput } from '../store/documents-store.js';
 import {
   assertPublicUrlPinned,
@@ -115,8 +114,7 @@ export async function parseMultipartUpload(
   if (!waits && content.trim().length === 0) {
     return c.json({ error: 'empty_content', detail: 'file produced no text content' }, 422);
   }
-  // The text of a file that waits is not known yet, so the same file in the same mode is a repeat.
-  const hash = waits ? sha256(`${ingestMode}:${createHash('sha256').update(buf).digest('hex')}`) : sha256(content);
+  const hash = hashOfUpload({ bytes: buf, mode: ingestMode, content, waits });
   const name = typeof body['name'] === 'string' && body['name'] !== '' ? body['name'] : file.name;
   let metadata: Record<string, unknown> = {};
   if (typeof body['metadata'] === 'string' && body['metadata'] !== '') {
@@ -216,7 +214,7 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
       // ROADMAP-v2 M0 — reset modality: a raw (text) re-ingest of a doc previously
       // uploaded as another modality must re-tag chunks as `text` (override the stale
       // metadata.content_type), not keep the old `image`.
-      { status: 'pending', bump_version: true, metadata: reingestMetadata(doc.metadata, { raw_content: body.content, content_type: 'text' }) },
+      { status: 'pending', bump_version: true, sha256_hash: sha256(body.content), metadata: reingestMetadata(doc.metadata, { raw_content: body.content, content_type: 'text' }) },
       { status: doc.status, jobId: observedJobId(doc.metadata), version: doc.version },
     );
     if (outcome.outcome === 'not_found') return notFound(c, id);
@@ -289,7 +287,7 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
       getPrincipal(c).workspaceId,
       id,
       // ROADMAP-v2 M0 — url re-ingest is text; reset modality to `text` (override any stale value).
-      { status: 'pending', bump_version: true, source_uri: safeUrl.toString(), metadata: reingestMetadata(doc.metadata, { raw_content: content, content_type: 'text' }) },
+      { status: 'pending', bump_version: true, sha256_hash: sha256(content), source_uri: safeUrl.toString(), metadata: reingestMetadata(doc.metadata, { raw_content: content, content_type: 'text' }) },
       { status: doc.status, jobId: observedJobId(doc.metadata), version: doc.version },
     );
     if (outcome.outcome === 'not_found') return notFound(c, id);

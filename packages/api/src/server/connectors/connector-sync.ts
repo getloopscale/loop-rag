@@ -342,13 +342,15 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
           name: item.name,
           source_type: 'raw',
           source_uri: null,
-          // Equal text shares one document, which would give a restricted item the readers of another. No text that
-          // somebody sends has a hash like this one, so a conflict cannot confirm a guess.
+          // No text that somebody sends has a hash like the one of a restricted item, so an upload never gets its document.
           sha256_hash: readers === undefined ? sha256(content.text) : `restricted:${sha256(`${externalId}\n${content.text}`)}`,
           external_id: externalId,
           ...(readers === undefined
             ? {}
-            : { restricted: { connection_id: conn.id, external_id: item.externalId, ...(readers.get(item.externalId) ?? NOBODY) } }),
+            : {
+                text_sha256: sha256(content.text),
+                restricted: { connection_id: conn.id, external_id: item.externalId, ...(readers.get(item.externalId) ?? NOBODY) },
+              }),
           // Connector content is text already, so the cheap tier is enough.
           metadata: {
             raw_content: content.text,
@@ -369,17 +371,12 @@ function createRun(deps: ConnectorSyncDeps, conn: Connection, lease: { readonly 
     if (outcome.kind === 'deleting_conflict') {
       return keepFailure(item, { step: 'save', code: 'internal_error', message: 'The document was being removed. The next run tries again.' }, outcome.kind);
     }
-    if (outcome.kind === 'cached' && outcome.document.external_id === externalId) {
+    if (outcome.kind === 'cached') {
       await describe(externalId, originMetadata(item, content, authors), ORIGIN_KEYS);
     }
     if (outcome.kind === 'version_bumped') totals.bumped += 1;
     if (outcome.kind !== 'cached') totals.ingested += 1;
-    // The same text as another item has no document of its own. Without a version it is read again, and gets
-    // one when the other item leaves the source.
-    const { name, mimeType } = item;
-    await items.save(
-      conn.id, outcome.document.external_id === externalId ? item : { externalId: item.externalId, name, mimeType }, null, start,
-    );
+    await items.save(conn.id, item, null, start);
   }
 
   async function remove(externalId: string): Promise<void> {

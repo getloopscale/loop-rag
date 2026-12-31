@@ -50,7 +50,7 @@ function makeRepos() {
       Promise.resolve({ outcome: 'updated', document: makeDoc() }),
     ),
     delete: vi.fn<DocumentsRepository['delete']>(),
-    checkContentHash: vi.fn<DocumentsRepository['checkContentHash']>(),
+    checkSameFile: vi.fn<DocumentsRepository['checkSameFile']>(),
     checkIdempotencyKey: vi.fn<DocumentsRepository['checkIdempotencyKey']>(),
     deleteAtomic: vi.fn<DocumentsRepository['deleteAtomic']>(),
     hasLiveJob: vi.fn<DocumentsRepository['hasLiveJob']>(),
@@ -778,6 +778,24 @@ describe('createIngestJobHandler', () => {
       status: 'failed',
       failure: expect.objectContaining({ code: 'internal_error' }) as unknown,
     });
+  });
+
+  it('logs why a document failed, with its causes and without the credential of an address', async () => {
+    const { docsRepo, checkpointsRepo } = makeRepos();
+    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'processing', metadata: { job_id: 'jobX' } }));
+    const logger = makeLogger();
+    const cause = new Error('connect to postgres://u:hunter2@h:5432/d failed');
+    const handler = createIngestJobHandler({
+      docsRepo, checkpointsRepo, logger, executeStage: () => Promise.reject(new Error('stage exploded', { cause })),
+    });
+
+    await expect(handler({ id: 'jobX', data: { doc_id: 'doc_logged', workspace_id: 'default' } })).rejects.toThrow();
+
+    expect(logger.error).toHaveBeenCalledWith(
+      { docId: 'doc_logged', workspaceId: 'default', reason: expect.stringMatching(/stage exploded[^]*caused by: Error: connect to/) as unknown },
+      'ingest failed',
+    );
+    expect(JSON.stringify(vi.mocked(logger.error).mock.calls)).not.toContain('hunter2');
   });
 
   // F-inf-5 absorbed (review MEDIUM): re-entrancy guard pattern in

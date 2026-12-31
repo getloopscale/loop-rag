@@ -8,6 +8,7 @@ import { FileParseError } from '../../ingest/file-to-text.js';
 import type { WaitingFiles } from '../../ingest/waiting-files.js';
 import type { UploadedFile } from '../../originals/originals.js';
 import { WAITING_FILE } from '../../queue/ingest-jobs.js';
+import { hashOfUpload } from '../../shared/sha256-hash.js';
 import type { Document, DocumentsRepository } from '../../store/documents-store.js';
 import { notFound, reextractElements } from '../documents-ingest-shared.js';
 
@@ -53,6 +54,7 @@ export async function replaceWithFile(
     {
       status: 'pending',
       bump_version: true,
+      sha256_hash: hashOfUpload({ bytes: file.bytes, mode, content, waits }),
       metadata: { ...reingestMetadata(doc.metadata, { raw_content: content, loaded_chunks: '' }), ...metadata, ...(waits ? { [WAITING_FILE]: true } : {}) },
       ...(originalId === undefined ? {} : { original_id: originalId }),
     },

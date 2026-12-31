@@ -19,6 +19,23 @@ const chunk = (over: Partial<ScoredChunk> = {}): ScoredChunk => ({
   ...over,
 });
 
+describe('the other places of a text (#546)', () => {
+  const places = (count: number) => Array.from({ length: count }, (_, n) => ({ document_id: `d${n}`, name: `copy-${n}.md` }));
+
+  it('names them in a citation and in a result', () => {
+    const line = '\n    Same text in: copy-0.md (document d0), copy-1.md (document d1)';
+    const answer = { answer: 'Paris.', citations: [{ ...citation('doc-1', 'c1'), also_in: places(2) }], retrieved_chunks: [chunk()] };
+    expect(formatAnswer(answer)).toContain(`the capital of France is Paris${line}`);
+    expect(formatRetrieval({ trace_id: 't', results: [chunk({ also_in: places(2) })] })).toContain(line);
+  });
+
+  it('counts the ones that it does not name', () => {
+    const text = formatRetrieval({ trace_id: 't', results: [chunk({ also_in: places(7) })] });
+    expect(text).toContain('copy-4.md (document d4) and 2 more');
+    expect(text).not.toContain('copy-5.md');
+  });
+});
+
 describe('formatAnswer', () => {
   it('includes the answer text, citations, and confidence (M0/M1)', () => {
     // Arrange
