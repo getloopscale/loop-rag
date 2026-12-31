@@ -73,6 +73,11 @@ export function closest(found: ScoredChunk[], opts: AnswerOptions): ScoredChunk[
   return found.slice(0, opts.top_k ?? DEFAULT_TOP_K);
 }
 
+/** The options of the calls of one step. A model that the caller names is the one of every step. */
+export function withModel(options: GenerateOptions, model: string | undefined): GenerateOptions {
+  return options.model !== undefined || model === undefined ? options : { ...options, model };
+}
+
 export type Usage = LlmResponse['usage'];
 
 export function addUsage(a: Usage, b: Usage): Usage {

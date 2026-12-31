@@ -17,9 +17,11 @@
  * no side-effects. Callers add observability at their own layer.
  */
 import {
+  ANTHROPIC_DEFAULT_MODEL,
   createAnthropicLlmProvider,
   createOpenAILlmProvider,
   createStubLlmProvider,
+  OPENAI_DEFAULT_MODEL,
 } from 'looprag-core/llm-providers';
 import type { LlmProvider } from 'looprag-core/llm-providers';
 import type { BreakerRegistry } from 'looprag-core/resilience';
@@ -44,6 +46,20 @@ export interface SelectLlmProviderOptions {
 /** Whether the environment selects Anthropic. Without its key the selection falls to OpenAI. */
 function selectsAnthropic(env: NodeJS.ProcessEnv): boolean {
   return (env['LOOPRAG_LLM_PROVIDER'] ?? '').toLowerCase() === 'anthropic' && (env['ANTHROPIC_API_KEY'] ?? '').length > 0;
+}
+
+export interface AnswerModels {
+  /** The model that chooses the passages. */
+  readonly choose: string;
+  /** The model that writes the answer. */
+  readonly write: string;
+}
+
+/** The models of the two steps of an answer, of the provider that the environment selects (#543). */
+export function selectAnswerModels(env: NodeJS.ProcessEnv = process.env): AnswerModels {
+  const byDefault = selectsAnthropic(env) ? ANTHROPIC_DEFAULT_MODEL : OPENAI_DEFAULT_MODEL;
+  // `||`: a chart renders an unset value as an empty string.
+  return { choose: env['LOOPRAG_CHOICE_MODEL'] || byDefault, write: env['LOOPRAG_ANSWER_MODEL'] || byDefault };
 }
 
 export function selectLlmProvider(opts: SelectLlmProviderOptions = {}): LlmProvider {

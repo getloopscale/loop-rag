@@ -15,7 +15,7 @@ import type { GenerateOptions } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
-import { closest, firstSearch, gatherEvidence } from './_internal/evidence.js';
+import { closest, firstSearch, gatherEvidence, withModel } from './_internal/evidence.js';
 import { buildMessages } from './_internal/prompt.js';
 import { isRefusal, mayBeRefusal, refusalFor } from './_internal/refusal.js';
 import { standaloneQuestion } from './_internal/standalone-question.js';
@@ -51,7 +51,7 @@ export async function* answerStreamImpl(
     yield { type: 'done', id: ansId, trace_id: traceId, created_at: createdAt, outcome: 'no_evidence', has_sources: false, ...about };
     return;
   }
-  const { attempts } = await gatherEvidence(deps, question, found, opts, generateOpts);
+  const { attempts } = await gatherEvidence(deps, question, found, opts, withModel(generateOpts, deps.models?.choose));
   let chunks = attempts[0]!;
   let shortIdMap = new Map<string, ScoredChunk>();
   let fullText = '';
@@ -62,7 +62,7 @@ export async function* answerStreamImpl(
     const built = buildMessages(question, attempt);
     shortIdMap = built.shortIdMap;
     fullText = '';
-    for await (const delta of deps.llmProvider.generateStream(built.messages, generateOpts)) {
+    for await (const delta of deps.llmProvider.generateStream(built.messages, withModel(generateOpts, deps.models?.write))) {
       if (delta.text !== '') {
         fullText += delta.text;
         if (shown === 0 && mayBeRefusal(fullText)) continue;

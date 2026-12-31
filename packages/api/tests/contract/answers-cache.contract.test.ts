@@ -6,7 +6,7 @@
 import { createMemoryCache, createNoopCache } from 'looprag-core/caches';
 import type { Answer } from 'looprag-contract/answer';
 import type { Pipeline } from 'looprag-core/pipeline';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
 import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
@@ -50,6 +50,8 @@ describe('POST /v1/answers — exact cache (M9 T4.2)', () => {
     colId = (await collectionsRepo.create('default', { name: 'c', metadata: {} })).id;
   });
 
+  afterEach(() => vi.unstubAllEnvs());
+
   it('a second identical request is a cache hit (pipeline runs once)', async () => {
     const { pipeline, answer } = spyPipeline();
     const app = createApp({ collectionsRepository: collectionsRepo, pipeline, cache: createMemoryCache() });
@@ -68,6 +70,24 @@ describe('POST /v1/answers — exact cache (M9 T4.2)', () => {
     await app.request('/v1/answers', ask(req)); // miss → compute (epoch 0)
     await collectionsRepo.bumpCacheEpoch('default', colId); // corpus mutation
     await app.request('/v1/answers', ask(req)); // epoch 1 → miss → compute
+    expect(answer).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([['LOOPRAG_ANSWER_MODEL'], ['LOOPRAG_CHOICE_MODEL']])('does not serve the answer of another model (%s)', async (setting) => {
+    const { pipeline, answer } = spyPipeline();
+    const cache = createMemoryCache();
+    const req = { question: 'what is loopscale?', collection_id: colId, top_k: 5 };
+    const askWith = async (model: string): Promise<void> => {
+      vi.stubEnv(setting, model);
+      const app = createApp({ collectionsRepository: collectionsRepo, pipeline, cache });
+      expect((await app.request('/v1/answers', ask(req))).status).toBe(200);
+    };
+    await askWith('');
+    await askWith('gpt-6-luna');
+    expect(answer, 'the default, by its name').toHaveBeenCalledTimes(1);
+    await askWith('gpt-6.1-sol');
+    expect(answer).toHaveBeenCalledTimes(2);
+    await askWith('gpt-6.1-sol');
     expect(answer).toHaveBeenCalledTimes(2);
   });
 

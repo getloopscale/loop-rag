@@ -45,6 +45,8 @@ export interface PipelineDeps {
    * runs post-retrieval reranking. When absent, reranking is skipped. */
   reranker?: Reranker;
   llmProvider: LlmProvider;
+  /** The models of the two steps of an answer. Without one, the provider uses its default. */
+  models?: { readonly choose?: string; readonly write?: string };
   /** M0 self-rag-self-check: optional groundedness grader. When present AND
    * AnswerOptions.self_check is true, answer()/answerStream() grade groundedness
    * and populate Answer.confidence. When absent, self_check is a no-op.

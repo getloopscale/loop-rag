@@ -82,6 +82,27 @@ describe('the evidence of an answer', () => {
     expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([LARK.id]);
   });
 
+  it.each([
+    [{ write: 'strong' }, {}, [undefined, undefined, 'strong']],
+    [{ choose: 'strong' }, {}, ['strong', 'strong', undefined]],
+    [undefined, {}, [undefined, undefined, undefined]],
+    [{ write: 'strong' }, { model: 'of-the-call' }, ['of-the-call', 'of-the-call', 'of-the-call']],
+  ])('calls the model of each step: %o, %o', async (models, opts, expected) => {
+    const replies = ['USE: lark001\nSEARCH: cars at Wren', 'USE: lark001 wren001', ANSWER];
+    const ask = async (run: (deps: PipelineDeps) => Promise<unknown>): Promise<(string | undefined)[]> => {
+      const { deps } = setUp(...replies);
+      const called: (string | undefined)[] = [];
+      const { generate, generateStream } = deps.llmProvider;
+      deps.llmProvider.generate = (messages, options) => (called.push(options?.model), generate(messages, options));
+      deps.llmProvider.generateStream = (messages, options) => (called.push(options?.model), generateStream!(messages, options));
+      await run(models === undefined ? deps : { ...deps, models });
+      return called;
+    };
+
+    expect(await ask((deps) => answerImpl(deps, QUESTION, opts))).toEqual(expected);
+    expect(await ask((deps) => streamed(deps, QUESTION, opts))).toEqual(expected);
+  });
+
   it('includes what a further search found', async () => {
     const { deps, asked, searched } = setUp('USE: lark001\nSEARCH: cars at Wren', 'USE: lark001 wren001', ANSWER);
 
