@@ -90,11 +90,11 @@ describe('server.ts boot-path invariants (v9-M1)', () => {
     expect(guardAt).toBeLessThan(queueAt);
   });
 
-  it('never calls process.exit — the failure status is set via process.exitCode (EC-1)', () => {
-    // process.exit() discards buffered stdout on a pipe (Docker/k8s/CI), which would
-    // drop the refusal message in exactly the context that made this defect high-risk.
+  it('ends a failed start through endProcess, which writes the message before it exits (#565)', () => {
+    // A bare process.exit() drops what is still on its way to a pipe (Docker, k8s, CI), and an exit
+    // code alone leaves the process up while a connection is open.
     expect(SERVER_SOURCE).not.toContain('process.exit(');
-    expect(SERVER_SOURCE).toContain('process.exitCode');
+    expect(SERVER_SOURCE).toContain('endProcess(1)');
   });
 
   it('routes boot warnings through the structured logger, not console.warn', () => {
