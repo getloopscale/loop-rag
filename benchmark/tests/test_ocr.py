@@ -1,4 +1,4 @@
-from looprag_benchmark.ocr_pages import beside, half_of, reference_of
+from looprag_benchmark.ocr_pages import beside, half_of, reference_of, rows_of
 from looprag_benchmark.ocr_score import by_page, compare, report
 
 LEFT = "O contrato de 1.250,40 reais começa em março e termina quando João assina"
@@ -103,3 +103,14 @@ def test_two_columns_are_told_from_two_paragraphs_and_a_line_with_both_is_counte
     assert (good["sentences"], good["joined"]) == (1.0, 0)
     assert compare(page, f"{right}\n{left}")["sentences"] == 0.0
     assert compare(page, "the harbour opened early a new library has\nfifty desks")["joined"] == 1
+
+
+def test_a_row_of_a_table_is_kept_when_its_cells_are_on_one_line():
+    page = {"blocks": ["Rent 1200 Water 80"], "aside": "", "rows": ["Rent 1200", "Water 80"]}
+    assert compare(page, "Rent   1200\nWater   80")["rows"] == 1
+    assert compare(page, "Rent\nWater\n1200\n80")["rows"] == 0.5
+
+
+def test_a_row_with_one_cell_is_not_a_row_of_the_table():
+    table = "<table><tr><td colspan='2'>Costs</td></tr><tr><td>Rent</td><td><b>1200</b></td></tr></table>"
+    assert rows_of([{"html": table}, {"text": "after"}]) == ["Rent 1200"]

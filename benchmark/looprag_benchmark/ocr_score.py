@@ -66,6 +66,13 @@ def joined(pairs: list[list[str]], text: str) -> int:
                for line in lines)
 
 
+def rows_kept(rows: list[str], text: str) -> float:
+    """How much of a row of a table is on one line of the reading. The mean of the rows."""
+    lines = [Counter(words(line)) for line in text.splitlines()] or [Counter()]
+    wanted = [Counter(words(row)) for row in rows]
+    return statistics.fmean(max((row & line).total() for line in lines) / max(1, row.total()) for row in wanted)
+
+
 def compare(page: dict, text: str) -> dict:
     """`blocks` is the text of the page in its order, and `aside` what the reference does not ask for."""
     found, wanted = words(text), words(" ".join(page["blocks"]))
@@ -78,6 +85,8 @@ def compare(page: dict, text: str) -> dict:
         result["order"] = in_order(wanted, found)
     if page.get("beside"):
         result |= {"sentences": sentences_in_order(page["blocks"], found), "joined": joined(page["beside"], text)}
+    if page.get("rows"):
+        result["rows"] = rows_kept(page["rows"], text)
     accented = [word for word in wanted if plain(word) != word]
     if accented:
         result["accents"] = shared(accented, found)
@@ -120,7 +129,24 @@ def report(pages: list[dict], readings: dict[str, list[dict]]) -> str:
                      f"{statistics.median(row['seconds'] for row in rows):.1f}",
                      round(max(row["megabytes"] for row in rows))]
             lines.append(" | ".join(["| " + engine, language, kind, *map(str, cells)]) + " |")
-    return "\n".join(lines + without_words) + "\n"
+    return "\n".join([*lines, *without_words, *layout(pages, readings)]) + "\n"
+
+
+def layout(pages: list[dict], readings: dict[str, list[dict]]) -> list[str]:
+    """The pages with columns or tables. Each share is the mean of the pages."""
+    lines = ["", "Columns and tables:", "",
+             "| Engine | Pages with columns | Sentences in order | Lines that join columns | Pages with one | "
+             "Pages with tables | Rows on one line |", "|---|---|---|---|---|---|---|"]
+    for engine, rows in readings.items():
+        read = {row["id"]: row["text"] for row in rows}
+        scores = [compare(page, read.get(page["id"], "")) for page in pages]
+        columns = [score for score in scores if "joined" in score]
+        in_order_ = [score["sentences"] for score in columns if score["sentences"] is not None]
+        tables = [score["rows"] for score in scores if "rows" in score]
+        lines.append(f"| {engine} | {len(columns)} | {percent(in_order_, statistics.fmean)} | "
+                     f"{sum(score['joined'] for score in columns)} | {sum(score['joined'] > 0 for score in columns)} | "
+                     f"{len(tables)} | {percent(tables, statistics.fmean)} |")
+    return lines
 
 
 def by_page(pages: list[dict], readings: dict[str, list[dict]]) -> list[dict]:
@@ -140,8 +166,8 @@ def main() -> None:
         with open(path, encoding="utf-8") as file:
             readings[engine] = [json.loads(line) for line in file]
     with open(sys.argv[1], "w", encoding="utf-8", newline="") as file:
-        columns = ["engine", "id", "language", "kind", "words", "order", "sentences", "joined", "accents", "invented",
-                   "read", "lines", "turns", "confidence", "seconds", "megabytes"]
+        columns = ["engine", "id", "language", "kind", "words", "order", "sentences", "joined", "rows", "accents",
+                   "invented", "read", "lines", "turns", "confidence", "seconds", "megabytes"]
         writer = csv.DictWriter(file, columns)
         writer.writeheader()
         writer.writerows(by_page(pages, readings))

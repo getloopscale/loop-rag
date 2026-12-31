@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A connection whose run stopped because the database did not answer no longer says that the source did not answer. The log of the worker says that it was the database (#578).
+- A connection whose run stopped because the database did not answer no longer says that the source did not answer. The log of the worker says that it was the database. (#578)
 - A document is found by a number after a hyphen in its name: `2025` finds `policy-2025.txt`. A question can use a hyphen, an underscore or a space where the name has another one. The migration writes again the passages of the documents with such a name: 3 seconds for 60,000 passages in our measurement. (#575)
 
 ## [0.0.0-rc.112] - 2026-12-31
