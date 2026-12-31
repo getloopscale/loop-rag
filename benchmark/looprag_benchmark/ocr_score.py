@@ -153,8 +153,8 @@ def by_page(pages: list[dict], readings: dict[str, list[dict]]) -> list[dict]:
     known = {page["id"]: page for page in pages}
     return [{"engine": engine, "id": row["id"], "language": known[row["id"]]["language"],
              "kind": known[row["id"]]["kind"], **compare(known[row["id"]], row["text"]),
-             "read": len(words(row["text"])), "lines": row.get("lines"), "turns": row.get("turns"),
-             "confidence": row.get("confidence"), "seconds": row["seconds"], "megabytes": row["megabytes"]}
+             "read": len(words(row["text"])), "letters": sum(map(str.isalnum, row["text"])),
+             "lines": row.get("lines"), "turns": row.get("turns"), "confidence": row.get("confidence"), "seconds": row["seconds"], "megabytes": row["megabytes"]}
             for engine, rows in readings.items() for row in rows]
 
 
@@ -167,7 +167,7 @@ def main() -> None:
             readings[engine] = [json.loads(line) for line in file]
     with open(sys.argv[1], "w", encoding="utf-8", newline="") as file:
         columns = ["engine", "id", "language", "kind", "words", "order", "sentences", "joined", "rows", "accents",
-                   "invented", "read", "lines", "turns", "confidence", "seconds", "megabytes"]
+                   "invented", "read", "letters", "lines", "turns", "confidence", "seconds", "megabytes"]
         writer = csv.DictWriter(file, columns)
         writer.writeheader()
         writer.writerows(by_page(pages, readings))
