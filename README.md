@@ -197,7 +197,7 @@ with zero external calls** in unit tests.
 
 | Stage | Implementations |
 |---|---|
-| **Loaders** | Text · Markdown (`remark`) · HTML (`rehype`) · PDF (`unpdf`) · Office `docx/pptx/xlsx` (`officeparser`) · CSV (`papaparse`) · Images (`tesseract.js` OCR) · Audio (Whisper) · Video (`ffmpeg` frames + Whisper) · Docling (opt-in, high fidelity) |
+| **Loaders** | Text · Markdown (`remark`) · HTML (`rehype`) · PDF (`unpdf`) · Office `docx/pptx/xlsx` (`officeparser`) · CSV (`papaparse`) · Images (OCR with PP-OCRv6, or `tesseract.js`) · Audio (Whisper) · Video (`ffmpeg` frames + Whisper) · Docling (opt-in, high fidelity) |
 | **Chunkers** | Recursive-character · Heading-aware · tiktoken token counting |
 | **Embedders** | OpenAI (`text-embedding-3-small` / `-large`) · Cohere · caching wrapper · deterministic stub |
 | **Retrievers** | Vector (pgvector HNSW) · Keyword (Postgres FTS) · Hybrid (RRF) + metadata filters (`$eq $ne $gt $gte $lt $lte $in $nin $and $or $not`, NULL-safe) |
@@ -219,7 +219,7 @@ A document is not always text. LoopRag turns each format into searchable chunks 
 | `.pdf` | Text layer plus reconstructed **tables** (guarded by a false-positive oracle); in `hi_res`, embedded images are OCR'd too | `text`, `table`, `image` |
 | `.docx` `.pptx` `.xlsx` | Text, with footnotes, headers, footers, comments and the notes of the speaker. **Hidden sheets and slides are indexed**, marked as hidden. A row of a sheet has the name of each column (`Product: Pen \| Price: 1.5`), and its passages have the name of the sheet. In `hi_res`, **tables** are passages of their own, with the raw matrix in metadata, and those of Word and PowerPoint are markdown grids; up to 50 embedded pictures are read with OCR, where they are in the document | `text`, `table`, `image` |
 | `.csv` | Rows rendered readable | `text` |
-| `.png` `.jpg` | OCR'd text (`tesseract.js`) | `image` |
+| `.png` `.jpg` | OCR'd text (PP-OCRv6, or `tesseract.js`) | `image` |
 | audio | Transcript | `audio` |
 | `.mp4` `.webm` `.ogg` `.mov` | Audio transcript **and** sampled key-frames OCR'd — pick tracks with `video_mode` (`audio_only` / `video_only` / `audio_video`) | `video` |
 
@@ -233,6 +233,12 @@ governed by `video_mode` instead.
 A page with next to no text and a picture over most of it is a scan, and the service reads it with
 OCR, in English, Portuguese and Spanish, also when the other pages have text. A PDF with next to no
 text at all has every picture read.
+
+The PP-OCRv6 models come with the image and read photos, pages on their side and columns, with no
+network. A page on its side is turned before it is read. The log has the engine and the confidence of each
+picture. What the models are not sure of is left out, because most of it would be words that the page does
+not have. They were measured in English, Spanish and Portuguese, and also know the letters of the other
+languages of Western Europe, Chinese and Japanese. They do not read Cyrillic, Arabic or Hebrew.
 
 When a scanned page gives no text, or comes after the first 50 pictures, the document gets
 `metadata.ocr_gap = true`: a part of it could not be read. Only the server sets it, and the log
@@ -248,8 +254,9 @@ when its text is there. When no text is found, it is `failed`, with the reason i
 | Variable | Value |
 | --- | --- |
 | `LOOPRAG_CONNECTOR_AUTHORS` | `off` does not keep who wrote each item of a connector. The next run removes the names of what it lists. On when absent. |
-| `LOOPRAG_OCR_ENGINES` | How many pictures a process reads at the same time. 1 when absent. Each one takes a processor and a few hundred megabytes. |
-| `LOOPRAG_OCR_PICTURE_SECONDS` | How long one picture may take. 60 when absent. A page that takes longer is left out, and the document gets `ocr_gap`. |
+| `LOOPRAG_OCR_ENGINES` | How many pictures a process reads at the same time. 1 when absent. Each one takes a processor and up to about 450 MB while it reads a large page. |
+| `LOOPRAG_OCR_MODELS` | The folder with the PP-OCRv6 models. The image sets it. When it is empty, Tesseract reads the pictures. Outside the image, `scripts/download-ocr-models.sh <folder>` downloads them. |
+| `LOOPRAG_OCR_PICTURE_SECONDS` | How long one picture may take. 120 when absent. A page that takes longer is left out, and the document gets `ocr_gap`. |
 
 For long or difficult scans, run an external
 [`docling-serve`](https://github.com/docling-project/docling-serve) and set `LOOPRAG_DOCLING_URL`. It then
