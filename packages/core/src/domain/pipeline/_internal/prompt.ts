@@ -16,8 +16,8 @@
 import { createHash } from 'node:crypto';
 
 import type { ScoredChunk } from 'looprag-contract/chunk';
-import type { Message } from '../../llm-providers/types.js';
 
+import type { Message } from '../../llm-providers/types.js';
 import type { EvidenceTrial } from '../types.js';
 
 import { formatChunksForPrompt, type FormattedChunks, promptLayout } from './citations.js';
