@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { textOfLines } from './picture-text.js';
-import { decode, linesOnMap, type PictureLine } from './ppocr-engine.js';
+import { decode, linesOnMap, partsOf, type Picture, type PictureLine, turnedLine } from './ppocr-engine.js';
 
 /** A map of text where the rectangles are text and the rest is not. */
 function mapWith(columns: number, rows: number, ...areas: [x: number, y: number, width: number, height: number][]): Float32Array {
@@ -11,6 +11,45 @@ function mapWith(columns: number, rows: number, ...areas: [x: number, y: number,
   }
   return map;
 }
+
+describe('partsOf', () => {
+  /** A page of `width` by `height` with a stripe of ink in each 40 rows, which leaves 10 rows blank. */
+  const striped = (width: number, height: number, onSide: boolean): Picture => {
+    const data = new Uint8Array(3 * width * height).fill(255);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) if ((onSide ? x : y) % 40 < 30 && (onSide ? y : x) % 7 < 3) data.fill(0, 3 * (y * width + x), 3 * (y * width + x) + 3);
+    }
+    return { data, width, height };
+  };
+
+  it('leaves a small page whole', () => {
+    expect(partsOf(striped(1000, 1400, false))).toEqual([{ left: 0, top: 0, width: 1000, height: 1400 }]);
+  });
+
+  it.each([false, true])('cuts a large page between two lines, and loses no pixel (on its side: %s)', (onSide) => {
+    const [width, height] = [1500, 2100];
+    const parts = partsOf(striped(width, height, onSide));
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every((part) => part.width * part.height <= 1_500_000)).toBe(true);
+    expect(parts.reduce((sum, part) => sum + part.width * part.height, 0)).toBe(width * height);
+    for (const { left, top } of parts) {
+      const cut = onSide ? left : top;
+      expect(cut === 0 || cut % 40 >= 30, `cut at ${String(cut)}`).toBe(true);
+    }
+  });
+});
+
+describe('turnedLine', () => {
+  it.each([
+    [0, 20, 30],
+    [1, 30, 80],
+    [2, 80, 170],
+    [3, 170, 20],
+  ])('gives the place of a line after %i quarters of a turn', (turns, x, y) => {
+    const line = { x: 20, y: 30, width: 50, height: 10, angle: (turns * Math.PI) / 2 };
+    expect(turnedLine(line, turns, { width: 100, height: 200 })).toEqual({ ...line, x, y, angle: 0 });
+  });
+});
 
 describe('linesOnMap', () => {
   it('gives each line of text a rectangle around it', () => {

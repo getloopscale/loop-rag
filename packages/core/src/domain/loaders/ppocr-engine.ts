@@ -54,7 +54,9 @@ const MIN_SIDE = 736;
 /** Letters this low are not found at `MAX_SIDE`, nor on a page that reads like this. They are searched once more, larger. */
 const LOW_LINE = 18;
 const LOST = 0.6;
-const MAX_SIDE_AGAIN = 2816;
+const MAX_SIDE_AGAIN = 4000;
+/** The lines are searched in one part of the page after the other. The memory grows with the pixels of a part. */
+const MAX_PART_PIXELS = 1_500_000;
 /** The sides of what the detector gets are multiples of this. */
 const STRIDE = 32;
 
@@ -67,7 +69,10 @@ const MAX_LINES = 1000;
 
 const LINE_HEIGHT = 48;
 const MIN_LINE_WIDTH = 320;
-const LINES_AT_ONCE = 6;
+/** A longer line is squeezed. It bounds the memory too: a rule across a page can look like a line. */
+const MAX_LINE_WIDTH = 3200;
+/** Lines are read together up to this width in total. */
+const MAX_WIDTH_AT_ONCE = 3200;
 /** A line much taller than wide is a line on its side. */
 const ON_ITS_SIDE = 1.5;
 /** Lines read to know whether the page is upside down. Below `SURE` they are read the other way too, which has to be surer by `SURER`. */
@@ -138,6 +143,43 @@ function sample(
       }
     }
   }
+}
+
+interface Part {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** How much the pixels change along a row or a column of a part: a cut there goes through this much ink. */
+function inkAlong({ data, width }: Picture, part: Part, across: 'row' | 'column', at: number): number {
+  const length = across === 'row' ? part.width : part.height;
+  const start = across === 'row' ? at * width + part.left : part.top * width + at;
+  const step = across === 'row' ? 1 : width;
+  let ink = 0;
+  // The green of each pixel is enough.
+  for (let k = 1; k < length; k += 1) ink += Math.abs(data[3 * (start + k * step) + 1]! - data[3 * (start + (k - 1) * step) + 1]!);
+  return ink / length;
+}
+
+/** Cuts a large page near its middle, between two lines when there is a place. A page on its side is cut from top to bottom. */
+export function partsOf(picture: Picture, part: Part = { left: 0, top: 0, width: picture.width, height: picture.height }): Part[] {
+  const { left, top, width, height } = part;
+  if (width * height <= MAX_PART_PIXELS) return [part];
+  let best: { across: 'row' | 'column'; at: number; ink: number } | undefined;
+  for (const [across, from, length] of [['row', top, height], ['column', left, width]] as const) {
+    for (let at = from + Math.floor(length * 0.4); at <= from + length * 0.6; at += 1) {
+      const ink = inkAlong(picture, part, across, at);
+      if (best === undefined || ink < best.ink) best = { across, at, ink };
+    }
+  }
+  const { across, at } = best!;
+  const halves =
+    across === 'row'
+      ? [{ ...part, height: at - top }, { ...part, top: at, height: top + height - at }]
+      : [{ ...part, width: at - left }, { ...part, left: at, width: left + width - at }];
+  return halves.flatMap((half) => partsOf(picture, half));
 }
 
 /** The corners of the convex hull, by Andrew's monotone chain. The points come sorted by row. */
@@ -321,26 +363,40 @@ export async function createEngine(folder: string, { finds, reads, doubts }: Eng
   const detector = await InferenceSession.create(readFileSync(join(folder, modelFile(`det_${finds}`))));
 
   const linesOf = async (small: Picture, picture: Picture): Promise<Rectangle[]> => {
-    const columns = Math.max(1, Math.round(small.width / STRIDE)) * STRIDE;
-    const rows = Math.max(1, Math.round(small.height / STRIDE)) * STRIDE;
-    const data = new Float32Array(3 * rows * columns);
-    const whole = { x: small.width / 2, y: small.height / 2, width: small.width, height: small.height, angle: 0 };
-    sample(small, whole, { data, offset: 0, stride: columns, plane: rows * columns, rows, columns });
-    const output = await detector.run({ [detector.inputNames[0]!]: new Tensor('float32', data, [1, 3, rows, columns]) });
-    const [sx, sy] = [picture.width / columns, picture.height / rows];
-    return linesOnMap(output[detector.outputNames[0]!]!.data as Float32Array, columns, rows).map((line) => ({
-      x: line.x * sx, y: line.y * sy, width: line.width * sx, height: line.height * sy, angle: line.angle,
-    }));
+    const scale = picture.width / small.width;
+    const found: Rectangle[] = [];
+    for (const { left, top, width, height } of partsOf(small)) {
+      const columns = Math.max(1, Math.round(width / STRIDE)) * STRIDE;
+      const rows = Math.max(1, Math.round(height / STRIDE)) * STRIDE;
+      const data = new Float32Array(3 * rows * columns);
+      const whole = { x: left + width / 2, y: top + height / 2, width, height, angle: 0 };
+      sample(small, whole, { data, offset: 0, stride: columns, plane: rows * columns, rows, columns });
+      const output = await detector.run({ [detector.inputNames[0]!]: new Tensor('float32', data, [1, 3, rows, columns]) });
+      const [sx, sy] = [width / columns, height / rows];
+      for (const line of linesOnMap(output[detector.outputNames[0]!]!.data as Float32Array, columns, rows)) {
+        found.push({
+          x: (left + line.x * sx) * scale,
+          y: (top + line.y * sy) * scale,
+          width: line.width * sx * scale,
+          height: line.height * sy * scale,
+          angle: line.angle,
+        });
+      }
+    }
+    return found.slice(0, MAX_LINES);
   };
 
   const readLines = async (picture: Picture, lines: readonly Rectangle[], { session, characters } = reader): Promise<Read[]> => {
     const read: Read[] = [];
-    const widthOf = (line: Rectangle): number => Math.max(1, Math.round((LINE_HEIGHT * line.width) / line.height));
+    const widthOf = (line: Rectangle): number => Math.min(MAX_LINE_WIDTH, Math.max(1, Math.round((LINE_HEIGHT * line.width) / line.height)));
     // Lines of about the same width together: each one is as wide as the widest of its group.
     const order = lines.map((_, k) => k).sort((a, b) => widthOf(lines[a]!) - widthOf(lines[b]!));
-    for (let from = 0; from < order.length; from += LINES_AT_ONCE) {
-      const group = order.slice(from, from + LINES_AT_ONCE);
-      const columns = Math.max(MIN_LINE_WIDTH, ...group.map((k) => widthOf(lines[k]!)));
+    while (order.length > 0) {
+      const wide = (k: number): number => Math.max(MIN_LINE_WIDTH, widthOf(lines[k]!));
+      let size = 1;
+      while (size < order.length && (size + 1) * wide(order[size]!) <= MAX_WIDTH_AT_ONCE) size += 1;
+      const group = order.splice(0, size);
+      const columns = wide(group.at(-1)!);
       const plane = LINE_HEIGHT * columns;
       const data = new Float32Array(group.length * 3 * plane);
       group.forEach((k, place) => {
