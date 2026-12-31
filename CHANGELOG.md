@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A Google Drive file that somebody shared a few minutes before the first run of the connection comes in a later run. Google lists it late, and it never came. Each connection lists the Drive one more time, 30 minutes after the first one. (#579)
 - OCR reads the columns of a page one after the other when little space is between them. It had joined their lines
   (#563).
 - A dense table or list in a picture keeps its rows apart when its columns are not level. OCR had put all of it on one

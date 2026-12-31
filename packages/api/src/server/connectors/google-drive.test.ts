@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import type { SourceRef } from 'looprag-core/connectors';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makePdf, proseLines } from '../../../tests/support/pdf.js';
 
@@ -65,6 +65,47 @@ describe('a Google Drive connection', () => {
   it('lists the whole Drive once for a connection from before, which missed files', async () => {
     answer = () => ({ body: { files: [doc('a')] } });
     expect((await list('39')).sources).toHaveLength(1);
+  });
+
+  describe('when the list of files is late', () => {
+    const START = Date.parse('2026-12-01T12:00:00Z');
+    const at = (minutes: number) => vi.setSystemTime(START + minutes * 60_000);
+    /** `a` was in the list from the start and `b` was not. `c` is in the changes, and `gone` is still in the list. */
+    const drive = (url: URL) =>
+      url.pathname.endsWith('/changes')
+        ? { body: { changes: [{ fileId: 'c', removed: false, file: doc('c') }, { fileId: 'gone', removed: true }], newStartPageToken: '41' } }
+        : { body: { files: [doc('a'), doc('b'), doc('gone')] } };
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+    afterEach(() => vi.useRealTimers());
+
+    it('lists the whole Drive once more, some minutes later, and then asks only for the changes', async () => {
+      at(0);
+      answer = () => ({ body: { files: [doc('a')] } });
+      let { nextCursor } = await list();
+      answer = drive;
+      at(1);
+      const soon = await list(nextCursor);
+      expect(soon.sources.map(({ externalId }) => externalId)).toEqual(['c', 'gone']);
+      ({ nextCursor } = soon);
+      at(60);
+      const again = await list(nextCursor);
+      expect(again.sources.map(({ externalId, removed }) => [externalId, removed ?? false])).toEqual([
+        ['c', false], ['gone', true], ['a', false], ['b', false],
+      ]);
+      expect(again.isComplete?.(), 'a late list removes nothing').not.toBe(true);
+      asked = [];
+      at(120);
+      await list(again.nextCursor);
+      expect(asked.map((url) => url.pathname.split('/').at(-1))).toEqual(['changes']);
+    });
+
+    it('lists it once more for a connection that asked only for the changes', async () => {
+      answer = drive;
+      const again = await list('v2:40');
+      expect(again.sources.map(({ externalId }) => externalId)).toContain('b');
+      expect(again.isComplete?.()).not.toBe(true);
+      expect((await list(again.nextCursor)).sources.map(({ externalId }) => externalId)).toEqual(['c', 'gone']);
+    });
   });
 
   it('removes what is in the trash and leaves out what has no text', async () => {
