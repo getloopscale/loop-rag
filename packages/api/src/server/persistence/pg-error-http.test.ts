@@ -35,6 +35,13 @@ describe('mapPgError (T0.1)', () => {
     }
   });
 
+  it('asks to try again when the connection to the database breaks', () => {
+    for (const code of ['08006', '53300', '57P01', '57P03']) {
+      expect(mapPgError({ cause: { code } }), code).toMatchObject({ status: 503, headers: { 'Retry-After': '1' } });
+    }
+    expect(mapPgError({ code: '57014' }), 'a query that took too long').toBeNull();
+  });
+
   it('test_mapPgError_unknown_code_and_non_pg_returns_null', () => {
     expect(mapPgError({ code: '22P02' })).toBeNull(); // invalid_text_representation — not mapped
     expect(mapPgError(new Error('boom'))).toBeNull();

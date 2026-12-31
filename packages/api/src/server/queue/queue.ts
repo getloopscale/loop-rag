@@ -28,6 +28,8 @@ import { redactUri } from '../shared/redact-uri.js';
  */
 export const JOB_NAMES = Object.freeze({
   INGEST_DOCUMENT: 'ingest_document',
+  // The same work, for a document whose file needs OCR first. It takes minutes, and apart it holds nobody back (#540).
+  INGEST_SCAN: 'ingest_scan',
   WEBHOOK_DELIVERY: 'webhook_delivery',
   // M12 connector-foundation: a per-connection incremental sync run.
   CONNECTOR_SYNC: 'connector_sync',
@@ -72,6 +74,12 @@ export const WEBHOOK_DELIVERY_DLQ_QUEUE_NAME = 'webhook_delivery_dlq' as const;
 export const INGEST_SEND_OPTIONS: Readonly<Pick<PgBoss.SendOptions, 'retryLimit'>> = Object.freeze({
   retryLimit: 0,
 });
+
+/**
+ * A long scan can take longer than the 15 minutes that pg-boss gives a job. The lease of the document,
+ * and not this, tells that a worker died (#347).
+ */
+export const SCAN_EXPIRES_IN_SECONDS = 6 * 60 * 60;
 
 /**
  * R4.1.6 T0.2 — send-options for `loopscale_webhook_delivery` jobs.
@@ -220,6 +228,7 @@ export function resolveQueue(deps: ResolveQueueDeps): PgBoss | undefined {
  */
 export async function ensureQueues(boss: Pick<PgBoss, 'createQueue'>): Promise<void> {
   await boss.createQueue(JOB_NAMES.INGEST_DOCUMENT);
+  await boss.createQueue(JOB_NAMES.INGEST_SCAN);
   await boss.createQueue(JOB_NAMES.WEBHOOK_DELIVERY);
   await boss.createQueue(WEBHOOK_DELIVERY_DLQ_QUEUE_NAME);
   await boss.createQueue(JOB_NAMES.CONNECTOR_SYNC);

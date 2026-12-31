@@ -16,6 +16,7 @@ import {
   resolveIngest,
   type DocumentVersionCreatedEmitter,
 } from '../ingest/resolve-ingest.js';
+import type { WaitingFiles } from '../ingest/waiting-files.js';
 import type { Originals } from '../originals/originals.js';
 import { isRestrictedDocumentKey } from '../store/document-readers.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -67,6 +68,8 @@ export interface DocumentsRoutesDeps {
   readonly collectionsRepo?: CollectionsRepository;
   /** Keeps the uploaded files (#423). Without it only their text is kept. */
   readonly originals?: Originals | undefined;
+  /** Holds the files that need OCR until the worker reads them. Absent, they are read in the request. */
+  readonly waitingFiles?: WaitingFiles | undefined;
   /** Where a deleted wiki page goes (#345). Without it every deletion is final. */
   readonly trash?: Pick<TrashRepository, 'deletePage'> | undefined;
   /** The pages with their stored links. Without it the links are read from every text. */
@@ -223,7 +226,7 @@ export function elementAfterCreate(
  * re-extract (mirrors the chunk re-ingest already in the PUT paths). Best-effort.
  */
 export async function reextractElements(
-  deps: DocumentsRoutesDeps,
+  deps: Pick<DocumentsRoutesDeps, 'elementIngest'>,
   workspaceId: string,
   documentId: string,
   collectionId: string,

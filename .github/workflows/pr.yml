@@ -91,6 +91,10 @@ jobs:
       - name: Isolation (nothing from other modules)
         if: ${{ !cancelled() }}
         run: .github/scripts/check_isolation.py
+      # Nothing else runs this script before a release needs it.
+      - name: Tests of the copy into the production registry
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/test_mirror_image.py
       # Same image digest as actionlint.yml, which keeps running on push to develop and main.
       - name: actionlint (workflows + shellcheck of run blocks)
         if: ${{ !cancelled() && steps.affected.outputs.workflows == 'true' }}

@@ -47,7 +47,7 @@ import {
   type DocumentVersionCreatedEmitter,
 } from '../ingest/resolve-ingest.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
-import { JOB_NAMES } from '../queue/queue.js';
+import { laneFor, queueNameOf } from '../queue/ingest-jobs.js';
 import { relinkAfterRename } from '../queue/wiki-relink.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import { changedReservedKeys } from '../store/document-metadata.js';
@@ -739,7 +739,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       if (jobId !== undefined) {
         try {
           // pg-boss v10 cancel signature: cancel(name, id)
-          await deps.queue.cancel(JOB_NAMES.INGEST_DOCUMENT, jobId);
+          await deps.queue.cancel(queueNameOf(laneFor(doc.metadata, 'import')), jobId);
         } catch {
           // best-effort: log + continue with delete
         }

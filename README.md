@@ -240,6 +240,15 @@ has a line that starts with `[ingest] ocr_gap detected`.
 "Next to no text" is fewer than 300 characters in the page. For the whole PDF it is the average, and
 `LOOPRAG_OCR_GAP_CHARS_PER_PAGE` changes it.
 
+The worker reads these files, and so do the pictures and every PDF or Office file sent with
+`ingest_mode=hi_res`. The upload answers at once with the status `pending`, and the document is `ready`
+when its text is there. When no text is found, it is `failed`, with the reason in `failure`.
+
+| Variable | Value |
+| --- | --- |
+| `LOOPRAG_OCR_ENGINES` | How many pictures a process reads at the same time. 1 when absent. Each one takes a processor and a few hundred megabytes. |
+| `LOOPRAG_OCR_PICTURE_SECONDS` | How long one picture may take. 60 when absent. A page that takes longer is left out, and the document gets `ocr_gap`. |
+
 For long or difficult scans, run an external
 [`docling-serve`](https://github.com/docling-project/docling-serve) and set `LOOPRAG_DOCLING_URL`. It then
 reads the scans, and every PDF sent with `ingest_mode=hi_res`. When it fails, the built-in OCR takes over.
@@ -251,7 +260,7 @@ reads the scans, and every PDF sent with `ingest_mode=hi_res`. When it fails, th
 
 ### Keeping the uploaded files
 
-LoopRag stores the text of a file and drops the file. To keep it too, give the server and the worker a bucket that speaks the S3 protocol:
+LoopRag stores the text of a file and drops the file. One that needs OCR waits in the database until the worker has read it. To keep the files, give the server and the worker a bucket that speaks the S3 protocol:
 
 | Variable | Value |
 | --- | --- |

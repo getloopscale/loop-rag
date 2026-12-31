@@ -68,6 +68,11 @@ describe('office loader (real officeparser)', () => {
     expect(text).toContain('Client: Bia | Start: 2024-02-29 | Rate: 7%');
   });
 
+  it('keeps the currency and the unit of a number', async () => {
+    const text = await extract(fixture('units.xlsx'));
+    expect(text).toContain('Fee: R$ 1234.5 | Price: € 10 | Weight: 2.5 kg | Cost: $ -7 | Sales: 1234500');
+  });
+
   it.each([true, false])('gives every passage of a sheet the name of its sheet (textOnly: %s)', async (textOnly) => {
     const chunker = createRecursiveCharacterChunker({ tokenizer: createTiktokenTokenizer() });
     const cut: ChunkedFragment[] = [];

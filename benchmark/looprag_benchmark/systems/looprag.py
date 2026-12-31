@@ -46,7 +46,8 @@ class LoopRag:
         answer = call("POST", f"{self.url}/v1/answers", self.key, body)
         passages = [{"document": self.names[chunk["document_id"]], "text": as_the_model_read(chunk)}
                     for chunk in answer.get("retrieved_chunks") or []]
-        return Reply(answer["answer"], passages)
+        cited = list(dict.fromkeys(self.names[one["document_id"]] for one in answer["citations"]))
+        return Reply(answer["answer"], passages, cited)
 
     def ranks(self, question: str, group: str) -> dict[str, list[str]]:
         """The document of each passage that a search returns, best first."""

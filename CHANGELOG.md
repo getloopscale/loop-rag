@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A file that needs OCR is accepted at once and read by the worker: a picture, a PDF with scanned pages, and every PDF or Office file in `hi_res`. The upload answered only after the last page, which could take minutes and end in a timeout. Now it answers `202`, and the document becomes `ready` when its text is there. A file in which no text is found was refused with `422`. It now becomes a document with the status `failed` and the reason in `failure`. (#540)
+- Update the worker before the server, because a worker from before this version does not read the files that wait. (#540)
+- A file that needs OCR and has no `external_id` is known by its bytes and no longer by its text. Sending one that is already indexed creates a second document, once. (#540)
+
+### Added
+
+- `LOOPRAG_OCR_ENGINES` sets how many pictures a process reads at the same time, 1 by default. Each upload started an engine of its own, so many uploads at once could use all the memory. `LOOPRAG_OCR_PICTURE_SECONDS` sets how long one picture may take, 60 by default. A page that takes longer is left out and the document gets `ocr_gap`. (#540)
+
+### Fixed
+
+- A worker that stops while it reads a scan no longer loses the file. Another worker reads it from the start, and each page is indexed once. (#540)
+- A request gets `503` with `Retry-After` when the connection to the database breaks, as in a restart of PostgreSQL. It got `500` in plain text. (#555)
+- A number of a spreadsheet keeps its currency or its unit (`R$ 1234.5`, `2.5 kg`). The number alone was indexed. A number that its format shows in thousands or millions still has no unit, because the whole number is indexed. Ingest a spreadsheet again to get the new text. (#550)
+
 ## [0.0.0-rc.110] - 2026-12-30
 
 ### Changed

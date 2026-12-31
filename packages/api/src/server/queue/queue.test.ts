@@ -71,7 +71,8 @@ describe('ensureQueues (issue #118 — createQueue every app queue at boot BEFOR
     // …alongside the webhook + DLQ queues (regression: don't drop the existing ones).
     expect(created).toContain(JOB_NAMES.WEBHOOK_DELIVERY);
     expect(created).toContain(WEBHOOK_DELIVERY_DLQ_QUEUE_NAME);
-    expect(boss.createQueue).toHaveBeenCalledTimes(5);
+    expect(created).toContain(JOB_NAMES.INGEST_SCAN);
+    expect(boss.createQueue).toHaveBeenCalledTimes(6);
   });
 });
 

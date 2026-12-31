@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-import { call, step, useKeyOf, waitUntilReady } from './client.mjs';
+import { call, step, useKeyOf, waitUntilEnd, waitUntilReady } from './client.mjs';
 
 const { EXPECT_NO_EGRESS } = process.env;
 
@@ -54,21 +54,22 @@ await step('open the cited passage', async () => {
 
 // The image has a line in Portuguese, one in Spanish and one in English.
 const scan = await readFile('/fixtures/three-languages.png');
-const upload = (bytes, name, expected) => {
+const upload = (bytes, name) => {
   const form = new FormData();
   form.set('collection_id', collection.id);
   form.set('file', new File([bytes], name, { type: 'image/png' }));
-  return call('POST', '/v1/documents', expected, form);
+  return call('POST', '/v1/documents', 202, form);
 };
 
-await step('refuse an image that cannot be read, and keep running', async () => {
-  const refused = await upload(scan.subarray(0, 1_000), 'cut.png', 422);
-  assert.equal(refused.error, 'empty_content');
+await step('say why an image cannot be read, and keep running', async () => {
+  const cut = await upload(scan.subarray(0, 1_000), 'cut.png');
+  const { status, failure } = await waitUntilEnd(cut.id);
+  assert.deepEqual([status, failure?.code], ['failed', 'no_text']);
   await call('GET', '/v1/healthz', 200);
 });
 
 await step('read an image and find it by its words', async () => {
-  const image = await upload(scan, 'scan.png', 202);
+  const image = await upload(scan, 'scan.png');
   await waitUntilReady(image.id);
   for (const query of ['avaliação automática revisão técnica', 'próximo habrá más información']) {
     const found = await call('POST', '/v1/search', 200, { query });

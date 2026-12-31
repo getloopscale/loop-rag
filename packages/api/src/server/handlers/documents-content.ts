@@ -11,6 +11,7 @@ import type PgBoss from 'pg-boss';
 import type { ElementIngestDeps } from '../ingest/element-ingest.js';
 import { isSupportedMime } from '../ingest/file-to-text.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
+import type { WaitingFiles } from '../ingest/waiting-files.js';
 import type { Originals } from '../originals/originals.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 
@@ -28,6 +29,8 @@ export interface DocumentsContentDeps {
   readonly elementIngest?: ElementIngestDeps | undefined;
   /** Keeps the uploaded files (#423). Without it only their text is kept. */
   readonly originals?: Originals | undefined;
+  /** Holds the files that need OCR until the worker reads them. Absent, they are read in the request. */
+  readonly waitingFiles?: WaitingFiles | undefined;
 }
 
 // r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route defs.
@@ -164,8 +167,8 @@ export function registerDocumentsContentRoutes(
       return c.json({ error: 'invalid_ingest_mode', detail: 'ingest_mode must be fast or hi_res' }, 422);
     }
     const uploaded = { bytes: buf, mime, name: file.name };
-    return replaceWithFile(c, { ...deps, queue: deps.queue }, doc, uploaded, ingestMode, () =>
-      keepOriginal(c, deps.originals, getPrincipal(c).workspaceId, uploaded),
+    return replaceWithFile(c, { ...deps, queue: deps.queue }, doc, uploaded, ingestMode, (waits) =>
+      keepOriginal(c, waits ? deps.waitingFiles?.originals : deps.originals, getPrincipal(c).workspaceId, uploaded),
     );
   });
 }

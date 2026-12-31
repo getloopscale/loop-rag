@@ -75,6 +75,7 @@ import { questionQuota } from './middleware/question-quota.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { requestBodyLimit } from './middleware/request-body-limit.js';
 import { workspaceScope } from './middleware/workspace-scope.js';
+import type { WaitingFiles } from './ingest/waiting-files.js';
 import type { Originals } from './originals/originals.js';
 import { mapPgError } from './persistence/pg-error-http.js';
 import { resolveAnalyticsSink } from './providers/analytics-selection.js';
@@ -218,6 +219,8 @@ export interface CreateAppOptions {
   readonly queue?: PgBoss;
   /** Keeps the uploaded files (#423). Without it only their text is kept. */
   readonly originals?: Originals | undefined;
+  /** Holds the files that need OCR until the worker reads them (#540). */
+  readonly waitingFiles?: WaitingFiles | undefined;
   /**
    * F-arch-10 fix: thread the documents-handler test seams (fetcher +
    * dnsResolver) through composition root so production callers can
@@ -685,6 +688,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     collectionsRepo,
     ...(trash === undefined ? {} : { trash }),
     originals: options.originals,
+    waitingFiles: options.waitingFiles,
   };
   if (options.queue !== undefined) {
     const versionCreatedQueue = options.queue;
@@ -877,12 +881,14 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     // r4-api-elements T4.2: re-extract elements on PUT /file content replacement.
     elementIngest: { repository: elementsRepo },
     originals: options.originals,
+    waitingFiles: options.waitingFiles,
   });
   registerOriginalsRoutes(app, {
     repository: documentsRepo,
     queue: options.queue,
     elementIngest: { repository: elementsRepo },
     originals: options.originals,
+    waitingFiles: options.waitingFiles,
   });
 
   return app;

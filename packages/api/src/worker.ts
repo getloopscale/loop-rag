@@ -42,6 +42,7 @@
  */
 import type { ConnectorProvider } from 'looprag-contract/connector';
 import type { Connector } from 'looprag-core/connectors';
+import { ocrEngineLimit } from 'looprag-core/loaders';
 import type { StoreResult } from 'looprag-core/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
@@ -56,10 +57,12 @@ import {
 } from './server/ingest/ingest-state-machine.js';
 import { warnWithoutFfmpeg } from './server/ingest/video-frames.js';
 import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
-import { originalStorageFrom } from './server/originals/original-storage.js';
+import { reextractElements } from './server/handlers/documents-ingest-shared.js';
+import { createWaitingFiles, readWaitingFile } from './server/ingest/waiting-files.js';
+import { createWaitingStorage, originalStorageFrom } from './server/originals/original-storage.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
-import { type IngestJobData, parseIngestConcurrency, reachTurn } from './server/queue/ingest-jobs.js';
+import { type IngestJobData, parseIngestConcurrency, reachTurn, WAITING_FILE } from './server/queue/ingest-jobs.js';
 import {
   holdIngestLease,
   isPassingFailure,
@@ -76,6 +79,7 @@ import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-s
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
 import type { CollectionsRepository } from './server/store/collections-store.js';
 import type { Document, DocumentsRepository } from './server/store/documents-store.js';
+import { createPostgresElementsRepository } from './server/store/elements-store-pg.js';
 import { createWikiPagesReader } from './server/store/wiki-pages.js';
 // r5 L2: types now live in worker-types.ts (breaks the worker<->stage-executor
 // type cycle). Re-exported here so existing `from './worker.js'` importers
@@ -142,6 +146,8 @@ interface IngestJobDeps {
   /** Sends the document again after a failure that is likely to pass. False when that is over. */
   readonly retryLater?: (job: IngestJobPayload) => Promise<boolean>;
   readonly holdLease?: (workspaceId: string, documentId: string) => Promise<{ readonly stop: () => void }>;
+  /** Reads the file of a document that waits for OCR, and stores its text (#540). */
+  readonly readWaitingFile?: (doc: Document) => Promise<void>;
 }
 
 // Q3/T3.3 — tokenBucket consume moved INTO embedStage (lib closure
@@ -269,6 +275,13 @@ export function createIngestJobHandler(
       // T3.2 — per-job AbortController + background status poll (extracted for CC). Only from here on:
       // before, the document is still `pending`, which the poll takes for a newer job.
       poll = createStatusPoll(workspaceId, docId, job.id, deps);
+
+      if (initial.metadata[WAITING_FILE] === true) {
+        const claimed = await deps.docsRepo.get(workspaceId, docId);
+        if (claimed === undefined || claimed.status !== 'processing' || isSupersededByReingest(claimed, job.id)) return;
+        // The loop below reads the document again, and stops if a newer version took it meanwhile.
+        if (claimed.metadata[WAITING_FILE] === true) await deps.readWaitingFile?.(claimed);
+      }
 
       let ctx: PipelineCtx = {};
 
@@ -438,6 +451,8 @@ interface SetupWorkerDeps {
   readonly batchSize?: number;
   /** How many documents this process indexes at once (#422). */
   readonly concurrency?: number;
+  /** How many files that need OCR this process reads at once (#540). */
+  readonly scanConcurrency?: number;
   readonly logger: DrainLogger;
   readonly drainTimeoutMs?: number;
   /** Test seam — production uses the default `setupGracefulDrain` from T2.6. */
@@ -517,6 +532,9 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   // Each call is a loop of its own that takes a job as soon as it ends one.
   for (let loop = 0; loop < (deps.concurrency ?? 1); loop += 1) {
     await deps.queue.work<IngestJobData>(JOB_NAMES.INGEST_DOCUMENT, { batchSize, pollingIntervalSeconds: 0.5 }, runJobs);
+  }
+  for (let loop = 0; loop < (deps.scanConcurrency ?? 1); loop += 1) {
+    await deps.queue.work<IngestJobData>(JOB_NAMES.INGEST_SCAN, { batchSize: 1, pollingIntervalSeconds: 0.5 }, runJobs);
   }
   // M12 connector-foundation: register the connector-sync handler when wired.
   if (deps.connectorSync !== undefined) {
@@ -948,6 +966,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       logger: { info: logger.info, warn: logger.info, error: logger.error },
     }),
   });
+  const originalStorage = originalStorageFrom(deps.env);
+  const waitingFiles = createWaitingFiles(pool, originalStorage);
+  const elements = createPostgresElementsRepository(pool);
   const buildIngestHandler = (): ((job: IngestJobPayload) => Promise<void>) => {
     const executeStage = buildDefaultStageExecutor({
       pool,
@@ -976,6 +997,16 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       logger,
       analyticsSink,
       reachTurn: (data) => reachTurn(pool, data),
+      readWaitingFile: (doc) =>
+        readWaitingFile(
+          {
+            documents: docsRepo,
+            files: waitingFiles,
+            onText: ({ id, workspace_id, collection_id }, text) =>
+              reextractElements({ elementIngest: { repository: elements } }, workspace_id, id, collection_id, text, 'text'),
+          },
+          doc,
+        ),
       retryLater: (job) => retryIngestLater(pool, queue, job),
       holdLease: (workspaceId, documentId) =>
         holdIngestLease(pool, workspaceId, documentId, (err) =>
@@ -1206,6 +1237,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     handlerFactory: buildIngestHandler,
     batchSize: ingestBatchSize,
     concurrency: parseIngestConcurrency(deps.env['LOOPRAG_INGEST_CONCURRENCY']),
+    // One document for each engine: a second one would only wait for it.
+    scanConcurrency: ocrEngineLimit(),
     logger,
     ...(connectorSync !== undefined ? { connectorSync } : {}),
     wikiRelink: (job) => relinkPages({ pages: createWikiPagesReader(pool), repository: docsRepo, queue }, job),
@@ -1220,7 +1253,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     startMaintenance: () =>
       startMaintenance({
         pool,
-        originalStorage: originalStorageFrom(deps.env),
+        originalStorage: originalStorage ?? createWaitingStorage(pool),
         connectorQueue: connectorSync === undefined ? undefined : queue,
         info: (message) => log.info(`[worker] ${message}`),
         warn: (message) => log.warn(`[worker] ${message}`),

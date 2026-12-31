@@ -342,6 +342,7 @@ export function createPostgresDocumentsRepository(
         ingest_job_id: jobIdOf(metadata),
         version: input.bump_version === true ? existing.version + 1 : existing.version,
         ...(input.owner_id === undefined ? {} : { owner_id: input.owner_id }),
+        ...(input.size_bytes === undefined ? {} : { size_bytes: input.size_bytes }),
         ...nextVerification(existing.verification, input.verification, input.reason === undefined && changesText(existing, metadata)),
         updated_at: changesDocument(input) ? new Date() : sql`${documents.updated_at}`,
       })

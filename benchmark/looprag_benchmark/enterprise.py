@@ -14,9 +14,11 @@ import hashlib
 import json
 import random
 import re
+import statistics
 import sys
 import urllib.request
 import zipfile
+from collections.abc import Iterable
 from pathlib import Path
 
 RELEASE = "https://github.com/onyx-dot-app/EnterpriseRAG-Bench/releases/download/v1.0.0"
@@ -61,7 +63,8 @@ def write_set(archive: Path, questions: list[dict], folder: Path, size: int) -> 
         for identifier in identifiers:
             member = Path(members[identifier])
             content = documents.read(members[identifier])
-            (files / f"{LANGUAGE}-{member.name}").write_bytes(content)
+            # The place of a document in its source is a part of what it says, as in a connector.
+            (files / f"{LANGUAGE}-{member.parent.name}-{member.name}").write_bytes(content)
             # The script that scores reads the documents in this form, to check a document we found.
             place = sources / member.parent.name
             place.mkdir(parents=True, exist_ok=True)
@@ -85,19 +88,46 @@ def build(folder: Path, size: int) -> dict[str, int]:
     return written
 
 
+def identifiers_in(names: Iterable[str]) -> list[str]:
+    return list(dict.fromkeys(match[0] for name in names if (match := IDENTIFIER.search(name))))
+
+
 def write_answers(folder: Path, records: list[dict], output: Path) -> None:
-    """The answers of the first round, and the questions that were asked."""
+    """The answers of the first round, and the questions that were asked. It calls no model, so a saved run can be
+    written again. A run without the citations, saved before they were or of a system that has none, has the documents
+    that were given to the model in their place."""
     first = [record for record in records if record["round"] == 1]
-    lines = []
-    for record in first:
-        found = (IDENTIFIER.search(passage["document"]) for passage in record["passages"])
-        documents = list(dict.fromkeys(match[0] for match in found if match))
-        lines.append({"question_id": record["id"], "answer": record["answer"], "document_ids": documents})
+    given = {record["id"]: identifiers_in(p["document"] for p in record["passages"]) for record in first}
+    cites = any("cited" in record for record in first)
+    lines = [{"question_id": record["id"], "answer": record["answer"],
+              "document_ids": identifiers_in(record.get("cited", [])) if cites else given[record["id"]]}
+             for record in first]
+    (output / "enterprise-given.json").write_text(json.dumps({"cites": cites, "documents": given}) + "\n")
     asked = {line["question_id"] for line in lines}
     (output / "enterprise-answers.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lines))
     questions = (folder / "questions.jsonl").read_text().splitlines(keepends=True)
     (folder / "asked.jsonl").write_text(
         "".join(line for line in questions if json.loads(line)["question_id"] in asked))
+
+
+def shares_of_documents(folder: Path, output: Path) -> str:
+    """How much of what the questions need was in the citations, and how much was given to the model."""
+    needed = {question["question_id"]: set(question["expected_doc_ids"]) for question in map(
+        json.loads, (folder / "asked.jsonl").read_text().splitlines()) if question["expected_doc_ids"]}
+    answers = map(json.loads, (output / "enterprise-answers.jsonl").read_text().splitlines())
+    cited = {answer["question_id"]: answer["document_ids"] for answer in answers}
+    given = json.loads((output / "enterprise-given.json").read_text())
+
+    def share(documents: dict[str, list[str]]) -> float:
+        return 100 * statistics.mean(len(wanted & set(documents[one])) / len(wanted) for one, wanted in needed.items())
+
+    text = "Of the documents that a question needs, by the references as published, on average. "
+    if not needed:
+        return text + "No question needs one."
+    if not given["cites"]:
+        return text + f"Given to the model: {share(given['documents']):.1f}%. The answers do not say what they cite, " \
+                      "so the documents of the table are the ones that were given."
+    return text + f"Cited: {share(cited):.1f}%. Given to the model: {share(given['documents']):.1f}%."
 
 
 def differences(size: dict, asked: int, judge: str, corrected: bool) -> list[str]:
@@ -122,7 +152,7 @@ def report(folder: Path, output: Path, judge: str, corrected: bool, dollars: flo
     spent = sum(system["dollars"] for system in json.loads((output / "spent.json").read_text()).values())
     # Its script counts a call that failed as a wrong answer, and does not say so.
     whole = total["completed_questions"] == asked and spent < dollars
-    lines = ["| Questions | Asked | Score | Correct | Complete | Documents found | Invalid documents |",
+    lines = ["| Questions | Asked | Score | Correct | Complete | Documents cited | Invalid documents |",
              "| --- | --- | --- | --- | --- | --- | --- |"]
     rows = [("all", {**total, "count": total["completed_questions"]}), *results["question_type_stats"].items()]
     for name, row in rows:
@@ -133,6 +163,7 @@ def report(folder: Path, output: Path, judge: str, corrected: bool, dollars: flo
         lines.append(f"| {name} | {row['count']} | {row['combined_correctness_completeness_score']:.1f} | "
                      f"{row['average_correctness_pct']:.1f}% | {row['average_completeness_pct']:.1f}% | "
                      f"{documents[0]} | {documents[1]} |")
+    lines += ["", shares_of_documents(folder, output)]
     reasons = differences(size, asked, judge, corrected)
     log = output / "proxy.log"
     refused = sum(line.startswith("judge:") for line in log.read_text().splitlines()) if log.exists() else 0

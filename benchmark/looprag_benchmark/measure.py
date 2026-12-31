@@ -52,6 +52,8 @@ def ask_one(system: System, question: dict, turn: int) -> dict:
     try:
         reply = system.ask(question["text"], group_of(question))
         record |= {"answer": reply.answer, "passages": reply.passages}
+        if reply.cited is not None:
+            record["cited"] = reply.cited
     except Exception as error:
         # A failed question counts as a wrong answer. The report gives how many there were.
         record |= {"answer": "", "passages": [], "error": f"{type(error).__name__}: {error}"[:300]}

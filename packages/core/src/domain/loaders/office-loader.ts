@@ -15,7 +15,7 @@
  */
 
 import { createRowWriter, type PlacedCell } from './named-rows.js';
-import { createOcrLoader } from './ocr-loader.js';
+import { pictureReader } from './picture-reader.js';
 import { gridOf, gridToMarkdown, isEmittableTable, placedRows, rowOfNames, textOf, withGaps } from './office-table.js';
 import type { OfficeNodeLike, TableGrid } from './office-table.js';
 import { LoaderError } from './types.js';
@@ -54,14 +54,6 @@ async function defaultParse(input: Buffer, withPictures: boolean): Promise<Offic
   return await op.parseOffice(input, { extractAttachments: withPictures });
 }
 
-/** Default recognize: OCR a single image buffer via the M0 loader, joining its text. */
-async function defaultRecognize(image: Buffer): Promise<string> {
-  const ocr = createOcrLoader();
-  let text = '';
-  for await (const chunk of ocr.load(image)) text += chunk.text;
-  return text;
-}
-
 // Leaf node types whose `.text` is the content (do NOT recurse — would double-count).
 const TEXT_LEAF = new Set(['paragraph', 'heading', 'list', 'text', 'code', 'note', 'comment']);
 
@@ -71,7 +63,8 @@ interface WalkItem {
   text?: string;
   grid?: TableGrid;
   rows?: PlacedCell[][];
-  isSheet?: boolean;
+  /** Of a sheet: which row has the names of the columns, or -1. */
+  namesAt?: number;
   /** Of a sheet: its name as a heading, so that every passage cut from the sheet carries it. */
   heading?: string;
 }
@@ -130,10 +123,17 @@ function* walk(nodes: OfficeNodeLike[]): Generator<WalkItem> {
   for (const node of nodes) {
     if (node.type === 'table' || node.type === 'sheet') {
       const heading = headingOf(node);
-      const rows = placedRows(node).filter((row) => row.length > 0);
+      const rows = placedRows(node);
       const grid = gridOf(rows);
       if (grid !== null && isEmittableTable(grid)) {
-        yield { kind: 'table', grid, rows, isSheet: node.type === 'sheet', heading };
+        yield {
+          kind: 'table',
+          grid,
+          rows,
+          // The table of a document can have its labels in the first column, so only a sheet gets names.
+          ...(node.type === 'sheet' ? { namesAt: rowOfNames(node) } : {}),
+          heading,
+        };
       } else if (rows.length > 0) {
         // One row or one column is not a table. Its text stays.
         yield { kind: 'text', text: heading + rows.map((row) => row.map(([, value]) => value).join(' ')).join('\n') };
@@ -164,7 +164,6 @@ function* asText(lines: Iterable<string>): Generator<WalkItem> {
 
 export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffer> {
   const parse = opts.parse ?? defaultParse;
-  const recognize = opts.recognize ?? defaultRecognize;
   const textOnly = opts.textOnly ?? false;
   const maxTables = Math.max(0, opts.maxTables ?? 100);
   const maxImages = Math.max(0, opts.maxImages ?? 50);
@@ -182,13 +181,12 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
         );
       }
       const sourceUri = loadOpts?.sourceUri ?? 'memory://buffer';
+      const recognize = opts.recognize ?? pictureReader(sourceUri);
       let chunkIndex = 0;
       let tablesEmitted = 0;
       let textBuffer: string[] = [];
       const write = createRowWriter();
-      /** The table of a document can have its labels in the first column, so only a sheet gets names. */
-      const rowsToText = (rows: readonly PlacedCell[][], isSheet: boolean): string => {
-        const at = isSheet ? rowOfNames(rows) : -1;
+      const rowsToText = (rows: readonly PlacedCell[][], at = -1): string => {
         const names = at < 0 ? undefined : new Map(rows[at]);
         return rows.map((row, i) => (names !== undefined && i > at ? write(row, names) : write(withGaps(row)))).join('\n');
       };
@@ -236,7 +234,7 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
           continue;
         }
         if (item.kind === 'table' && item.grid !== undefined && item.rows !== undefined) {
-          const text = (): string => (item.heading ?? '') + rowsToText(item.rows!, item.isSheet === true);
+          const text = (): string => (item.heading ?? '') + rowsToText(item.rows!, item.namesAt);
           // The fast tier has no table passages, and neither has a table above the limit.
           if (textOnly || tablesEmitted >= maxTables) {
             textBuffer.push(text());
@@ -246,7 +244,7 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
           tablesEmitted++;
           yield {
             // A sheet can be long, and only its rows with names can be cut. The grid has the start of it.
-            text: item.isSheet === true ? text() : gridToMarkdown(item.grid),
+            text: item.namesAt !== undefined ? text() : gridToMarkdown(item.grid),
             meta: {
               sourceUri,
               chunkIndex: chunkIndex++,

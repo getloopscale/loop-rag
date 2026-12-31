@@ -24,15 +24,19 @@ export async function step(name, run) {
   return result;
 }
 
-export async function waitUntilReady(id, timeoutMs = 90_000) {
+export async function waitUntilEnd(id, timeoutMs = 90_000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const { status } = await call('GET', `/v1/documents/${id}`, 200);
-    if (status === 'ready') return;
-    assert.notEqual(status, 'failed', `indexing of ${id} failed`);
-    assert.ok(Date.now() < deadline, `${id} is still ${status} after ${timeoutMs} ms`);
+    const document = await call('GET', `/v1/documents/${id}`, 200);
+    if (document.status === 'ready' || document.status === 'failed') return document;
+    assert.ok(Date.now() < deadline, `${id} is still ${document.status} after ${timeoutMs} ms`);
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
+}
+
+export async function waitUntilReady(id, timeoutMs) {
+  const { status, failure } = await waitUntilEnd(id, timeoutMs);
+  assert.equal(status, 'ready', `indexing of ${id} failed: ${JSON.stringify(failure)}`);
 }
 
 /** Creates a key for a workspace. The calls after this one use it. */
