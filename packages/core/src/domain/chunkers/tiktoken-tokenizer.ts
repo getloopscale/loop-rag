@@ -64,7 +64,8 @@ export function createTiktokenTokenizer(
   return {
     encode(text: string): number[] {
       ensureLive('encode');
-      return Array.from(enc.encode(text));
+      // `encode` refuses the name of a special token, and prepares the rules for them in each call: 30 times slower on words.
+      return Array.from(enc.encode_ordinary(text));
     },
     decode(tokens: number[]): string {
       ensureLive('decode');

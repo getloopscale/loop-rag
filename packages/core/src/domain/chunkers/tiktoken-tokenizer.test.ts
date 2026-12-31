@@ -22,3 +22,10 @@ it('builds the table of an encoding once, however many tokenizers ask for it', (
   expect(second.decode(second.encode('política'))).toBe('política');
   expect(other.decode(other.encode('política'))).toBe('política');
 });
+
+it('reads the name of a special token as any other text, because a document can write about one', () => {
+  const tokenizer = createTiktokenTokenizer();
+  const text = 'The model stops at <|endoftext|> and nothing follows.';
+
+  expect(tokenizer.decode(tokenizer.encode(text))).toBe(text);
+});

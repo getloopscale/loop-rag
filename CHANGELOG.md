@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A text with the name of a special token of a model, such as `<|endoftext|>`, is indexed. It was refused. A long document is also cut in passages in much less time: 0.4 seconds, and not 7.4, for one with 195,000 characters. (#558)
 - A worker that stops while it reads a scan no longer loses the file. Another worker reads it from the start, and each page is indexed once. (#540)
 - A request gets `503` with `Retry-After` when the connection to the database breaks, as in a restart of PostgreSQL. It got `500` in plain text. (#555)
 - A number of a spreadsheet keeps its currency or its unit (`R$ 1234.5`, `2.5 kg`). The number alone was indexed. A number that its format shows in thousands or millions still has no unit, because the whole number is indexed. Ingest a spreadsheet again to get the new text. (#550)
