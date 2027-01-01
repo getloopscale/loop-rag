@@ -43,7 +43,7 @@ finish() {
   local status=$?
   if [ "$status" -ne 0 ]; then
     stack ps --all >&2 || true
-    stack logs --no-color --tail 60 >&2 || true
+    stack logs --no-color --tail 200 >&2 || true
     tail -20 "$output/proxy.log" >&2 || true
   fi
   stack down --volumes --remove-orphans >/dev/null 2>&1 || true

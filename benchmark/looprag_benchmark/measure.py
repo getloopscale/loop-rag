@@ -72,11 +72,14 @@ def measure(system: System, folder: Path, output: Path, rounds: int, per_kind: i
         with output.with_name("ranks.jsonl").open("w") as lines, ThreadPoolExecutor(AT_ONCE) as pool:
             for found in pool.map(lambda one: {"id": one["id"]} | system.ranks(one["text"], group_of(one)), questions):
                 lines.write(json.dumps(found) + "\n")
-    failures = 0
+    failures = asked = 0
     with output.open("w") as lines, ThreadPoolExecutor(AT_ONCE) as pool:
         for turn in range(1, rounds + 1):
             for record in pool.map(lambda question, turn=turn: ask_one(system, question, turn), questions):
                 failures += "error" in record
+                asked += 1
+                if asked % 50 == 0:
+                    print(f"{asked} answers", file=sys.stderr, flush=True)
                 lines.write(json.dumps(record, ensure_ascii=False) + "\n")
     return {"questions": len(questions), "rounds": rounds, "failures": failures, "seconds_to_index": round(indexed),
             "files_refused": len(refused), "reasons": sorted(set(refused.values()))[:5]}
