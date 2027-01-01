@@ -19,10 +19,16 @@ from .compare import interval
 
 #: How the prompt that chooses the passages starts (packages/core/src/domain/pipeline/_internal/evidence.ts).
 CHOOSER = "You choose the evidence for a question."
-#: A passage in that prompt: its marker, then its document and headings (citations.ts beside it).
-PASSAGE = re.compile(r"^\[([a-z0-9_]{7,8})\] \((.+?)(?: > .*)?\)$", re.MULTILINE)
+#: A passage in that prompt: its marker, then its document, headings and origin (citations.ts beside it).
+PASSAGE = re.compile(
+    r"^\[([a-z0-9_]{7,8})\] \((.+?)(?: > .*|; (?:from|by|last changed on|written on) .*)?\)$", re.MULTILINE)
 SEARCHES = ("vector", "keyword", "hybrid")
 DEPTHS = (5, 20, 50)
+
+
+def row_of(question: dict) -> str:
+    """Where a question counts in the table: with the documents it searches, unless its set says otherwise."""
+    return question.get("row", question["group"])
 
 
 def stem(name: str) -> str:
@@ -87,12 +93,12 @@ def report(folder: Path, output: Path) -> str:
     kept = stages_of(questions, output)
     answers, verdicts = lines_of(output / "answers.jsonl"), lines_of(output / "verdicts.jsonl")
     choices = per_answer(lines_of(output / "choices.jsonl"))
-    groups = list(dict.fromkeys(one["group"] for one in questions.values()))
+    groups = list(dict.fromkeys(map(row_of, questions.values())))
     lines = [f"| Every expected document | all | {' | '.join(groups)} |", "| --- |" + " --- |" * (len(groups) + 1)]
     for name, found in kept.items():
         shares = []
         for group in (None, *groups):
-            marks = [mark for key, mark in found if group in (None, questions[key]["group"])]
+            marks = [mark for key, mark in found if group in (None, row_of(questions[key]))]
             shares.append(f"{100 * statistics.mean(marks):.1f}%" if marks else "")
         lines.append(f"| {name} | {' | '.join(shares)} |")
     if not answers:
@@ -125,8 +131,8 @@ def difference(folder: Path, before: Path, after: Path) -> str:
             continue  # One of the runs only searched.
         if old.keys() != new.keys():
             raise SystemExit(f"{name}: {len(old)} questions before and {len(new)} after, or not the same ones")
-        for group in ("all", *dict.fromkeys(one["group"] for one in questions.values())):
-            asked = [key for key in sorted(old) if group in ("all", questions[key]["group"])]
+        for group in ("all", *dict.fromkeys(map(row_of, questions.values()))):
+            asked = [key for key in sorted(old) if group in ("all", row_of(questions[key]))]
             if asked:
                 points = [100 * (new[key] - old[key]) for key in asked]
                 low, high = interval(points)
