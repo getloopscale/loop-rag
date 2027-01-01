@@ -1,9 +1,10 @@
 """Documents that do not say when they were written, by whom, or that they replace another one (#544).
 
-  python -m looprag_benchmark.history <folder>
+  python -m looprag_benchmark.history <folder> [draw]
 
 A source such as Slack or Drive knows the author and the date of a document, and the text often has neither.
 metadata.json has them, and a system that takes metadata gets them with the file. The facts come from a seed.
+Another draw has other facts and dates, to check a change that was made after reading the answers to the first one.
 Two kinds are traps for a rule that always takes the newest text: `before` asks for the old value, and in
 `elsewhere` the newer document is about another site.
 """
@@ -28,9 +29,9 @@ VALUES = ((20, 90, 5), (15, 60, 5), (200, 900, 50), (6, 30, 2), (10, 45, 5), (40
           (3, 21, 1), (50, 400, 25), (2, 14, 1), (30, 120, 10), (8, 40, 2), (100, 600, 20))
 
 
-def build(language: str) -> tuple[dict[str, str], dict[str, dict], list[dict]]:
+def build(language: str, draw: str = "history") -> tuple[dict[str, str], dict[str, dict], list[dict]]:
     """The text and the metadata of each file, and the questions."""
-    chance, texts = random.Random(f"history/{language}"), TEXTS[language]
+    chance, texts = random.Random(f"{draw}/{language}"), TEXTS[language]
     pairs = [(subject, site) for subject in range(len(VALUES)) for site in SITES]
     chance.shuffle(pairs)
     # A name that follows the order of writing would tell the age of a document.
@@ -96,14 +97,14 @@ def build(language: str) -> tuple[dict[str, str], dict[str, dict], list[dict]]:
 
 
 def main(arguments: list[str]) -> int:
-    if len(arguments) != 1:
+    if len(arguments) not in (1, 2):
         print(__doc__, file=sys.stderr)
         return 2
     folder = Path(arguments[0])
     (folder / "files").mkdir(parents=True, exist_ok=True)
     every_metadata, every_question = {}, []
     for language in LANGUAGES:
-        files, metadata, questions = build(language)
+        files, metadata, questions = build(language, *arguments[1:])
         for name, body in files.items():
             (folder / "files" / name).write_text(body)
         every_metadata |= metadata

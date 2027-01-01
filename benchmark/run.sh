@@ -65,8 +65,8 @@ elif [[ "$half" = practice* ]]; then
   cp "$output/set/questions.json" "$output/questions.json"
   if [ "$system" = looprag ]; then export STAGES=yes; fi
   if [ "$half" = practice-search ]; then set -- 0; JUDGE=no; fi
-elif [ "$half" = history ]; then
-  uv run --no-sync python -m looprag_benchmark.history "$output/set" | tee "$output/set.json"
+elif [[ "$half" = history* ]]; then
+  uv run --no-sync python -m looprag_benchmark.history "$output/set" "$half" | tee "$output/set.json"
   cp "$output/set/questions.json" "$output/questions.json"
 else
   uv run --no-sync python -m looprag_benchmark.build "$half" "$output/set"
@@ -138,7 +138,7 @@ fi
   if [[ "$half" = wixqa* || "$half" = vidore* ]]; then
     cat "$output/set.json"
     if [ "${JUDGE:-}" = yes ]; then uv run --no-sync python -m looprag_benchmark.external report "$output/set" "$output"; fi
-  elif [[ "$half" = practice* || "$half" = history ]]; then
+  elif [[ "$half" = practice* || "$half" = history* ]]; then
     cat "$output/set.json"
     uv run --no-sync python -m looprag_benchmark.stages "$output/set" "$output"
   else
