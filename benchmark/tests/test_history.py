@@ -7,8 +7,16 @@ from looprag_benchmark.score import states_the_fact
 from looprag_benchmark.stages import choice_in
 from looprag_benchmark.world import LANGUAGES
 
-SETS = {language: build(language) for language in LANGUAGES}
+SETS = {f"{draw}/{language}": build(language, draw) for draw in ("history", "history-check") for language in LANGUAGES}
 EACH = pytest.mark.parametrize("files, metadata, questions", SETS.values(), ids=SETS)
+
+
+def test_another_draw_has_other_facts():
+    for language in LANGUAGES:
+        first, second = ({one["text"]: one["answer"] for one in build(language, draw)[2]}
+                         for draw in ("history", "history-check"))
+        same = [text for text in first.keys() & second.keys() if first[text] == second[text]]
+        assert len(same) < len(first) / 10
 
 
 @EACH

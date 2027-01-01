@@ -174,3 +174,20 @@ def test_an_earlier_verdict_gets_only_the_noise_that_it_does_not_have(monkeypatc
     verdicts = asyncio.run(judge.judge_all({"q": QUESTION}, records, 1, kept))
     assert verdicts == [kept["q", 1] | {"noise_in_question": 0.25}, kept["q", 2]]
     assert asked == ["noise_in_question"]
+
+
+@pytest.mark.parametrize("failures, outcome, asked", [(1, "correct", 2), (9, None, 3)])
+def test_a_verdict_that_did_not_come_is_asked_for_again_and_not_forever(monkeypatch, failures, outcome, asked):
+    calls = []
+
+    async def judge_one(_llm, _question, record, _with_noise):
+        calls.append(record["id"])
+        if len(calls) <= failures:
+            raise RuntimeError("the output is incomplete")
+        return {"id": record["id"], "round": record["round"], "outcome": "correct"}
+
+    monkeypatch.setattr(judge, "the_judge", lambda: None)
+    monkeypatch.setattr(judge, "judge_one", judge_one)
+    [verdict] = asyncio.run(judge.judge_all({"q": {"id": "q", "kind": "one"}}, [{"id": "q", "round": 1}], 0, {}))
+    assert (verdict.get("outcome"), len(calls)) == (outcome, asked)
+    assert ("error" in verdict) == (outcome is None)
