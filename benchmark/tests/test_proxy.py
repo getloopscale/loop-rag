@@ -131,3 +131,11 @@ def test_the_choice_of_passages_is_kept_and_the_text_of_the_documents_is_not(tmp
     kept = (tmp_path / "choices.jsonl").read_text()
     assert [json.loads(line)["chosen"] for line in kept.splitlines()] == [["news-1"]]
     assert "private text" not in kept
+
+
+def test_the_price_of_the_embeddings_is_told_apart(tmp_path):
+    ledger = Ledger(tmp_path / "spent.json", 1.0)
+    ledger.add("looprag", "text-embedding-3-small", {"prompt_tokens": 1_000_000})
+    ledger.add("looprag", "gpt-6-luna", {"prompt_tokens": 1_000_000, "completion_tokens": 0})
+    assert ledger.systems["looprag"]["embedding_dollars"] == pytest.approx(0.02)
+    assert ledger.systems["looprag"]["dollars"] == pytest.approx(0.12)

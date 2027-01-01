@@ -46,19 +46,13 @@ export function shortIdFor(chunkId: string): string {
 /** `[abc1234]`, and also the passages that a model writes together: `[abc1234, def5678]`. */
 const CITATION_PATTERN = /\[([a-z0-9_]{7,8}(?:\s*[,;]\s*[a-z0-9_]{7,8})*)\]/gi;
 
-/** Between two passages of a document with text between them that is not there. */
-const MISSING_TEXT = '[...]';
-
-/** What the prompt shows next to the text of a passage. Both are being measured, and off by default. */
+/** What the prompt shows next to the text of a passage. It is being measured, and off by default. */
 export interface PromptLayout {
-  /** Marks where a document has text between two of its passages that is not there. */
-  readonly showGaps?: boolean;
   /** Shows the place, the author and the date that a connector or a client gave with the document. */
   readonly showOrigins?: boolean;
 }
 
 export const promptLayout = (trials: ReadonlySet<EvidenceTrial> | undefined): PromptLayout => ({
-  showGaps: trials?.has('ordered') === true,
   showOrigins: trials?.has('origins') === true,
 });
 
@@ -74,16 +68,16 @@ function sourceOf(metadata: ScoredChunk['document_metadata']): string {
   return `${path && `; from ${path}`}${author && `; by ${author}`}${date}`;
 }
 
+/** Whether the prompt can say where a passage comes from. */
+export const hasOrigin = (chunk: ScoredChunk): boolean => sourceOf(chunk.document_metadata) !== '';
+
 export function formatChunksForPrompt(
   chunks: ScoredChunk[],
-  { showGaps = false, showOrigins = false }: PromptLayout = {},
+  { showOrigins = false }: PromptLayout = {},
 ): FormattedChunks {
   const shortIdMap = new Map<string, ScoredChunk>();
   const lines: string[] = [];
-  let before: ScoredChunk | undefined;
   for (const chunk of chunks) {
-    if (showGaps && before?.document_id === chunk.document_id && chunk.index !== before.index + 1) lines.push(MISSING_TEXT);
-    before = chunk;
     const source = showOrigins ? sourceOf(chunk.document_metadata) : '';
     const passage = `(${originOf(chunk.document_name, chunk.metadata['headingPath'])}${source})\n${chunk.text}`;
     const shortId = shortIdFor(chunk.id);
