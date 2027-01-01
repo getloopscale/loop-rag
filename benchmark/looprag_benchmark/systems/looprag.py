@@ -2,11 +2,15 @@
 
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
 from ..stages import DEPTHS, SEARCHES, stem
 from .base import Refused, Reply, call
+
+#: How many seconds without one more file ready mean that the indexing stopped.
+STALLED = 900
 
 
 class LoopRag:
@@ -36,15 +40,18 @@ class LoopRag:
             else:
                 waiting[stored["id"]] = file.name
         self.names |= waiting
-        deadline = time.monotonic() + 900 + len(waiting)
-        for identifier, name in waiting.items():
+        for position, (identifier, name) in enumerate(waiting.items()):
+            # The files are indexed in this order, so each one is ready soon after the one before it.
+            deadline = time.monotonic() + STALLED
             while (status := call("GET", f"{self.url}/v1/documents/{identifier}", self.key)["status"]) != "ready":
                 if status == "failed":
                     refused[name] = "the indexing failed"
                     break
                 if time.monotonic() > deadline:
-                    raise TimeoutError(f"{name} is still not indexed")
+                    raise TimeoutError(f"{name} is still {status}, {STALLED} seconds after {position} of "
+                                       f"{len(waiting)} files were ready")
                 time.sleep(1)
+        print(f"{group}: {len(waiting)} files indexed", file=sys.stderr, flush=True)
         return refused
 
     def ask(self, question: str, group: str) -> Reply:
