@@ -77,6 +77,9 @@ class Ledger:
             entry = self.systems.setdefault(system, {"dollars": 0.0, "calls": 0, "without_usage": 0})
             entry["calls"] += 1
             entry["dollars"] += cost(model, usage, tier)
+            if model == EMBEDDING_MODEL:
+                # Nearly all of it is the indexing, which a customer pays once and not for each answer.
+                entry["embedding_dollars"] = entry.get("embedding_dollars", 0.0) + cost(model, usage, tier)
             entry["without_usage"] += not usage
             self.path.write_text(json.dumps(self.systems, indent=1) + "\n")
 

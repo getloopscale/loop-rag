@@ -74,5 +74,12 @@ class LoopRag:
 
 
 def as_the_model_read(chunk: dict) -> str:
-    """The model gets the headings above a passage, so the judge gets them as well."""
-    return "\n\n".join([*([" > ".join(path)] if (path := chunk["metadata"].get("headingPath")) else []), chunk["text"]])
+    """The model gets the headings above a passage and where its document comes from, so the judge gets them as well."""
+    known = chunk.get("document_metadata") or {}
+    changed, written = known.get("source_modified_at"), known.get("source_created_at")
+    origin = [f"from {known['source_path']}" if known.get("source_path") else "",
+              f"by {known['source_author']}" if known.get("source_author") else "",
+              f"last changed on {changed[:10]}" if changed else f"written on {written[:10]}" if written else ""]
+    source = "; ".join(filter(None, origin))
+    above = [source[:1].upper() + source[1:], " > ".join(chunk["metadata"].get("headingPath") or [])]
+    return "\n\n".join([*filter(None, above), chunk["text"]])

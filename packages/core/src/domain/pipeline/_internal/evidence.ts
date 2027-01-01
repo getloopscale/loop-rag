@@ -14,7 +14,7 @@ import { neighbourPassages } from '../../retrievers/neighbour-passages.js';
 import { DEFAULT_TOP_K, queryImpl } from '../query.js';
 import type { AnswerOptions, EvidenceTrial, PipelineDeps } from '../types.js';
 
-import { formatChunksForPrompt } from './citations.js';
+import { formatChunksForPrompt, hasOrigin } from './citations.js';
 
 /**
  * The least passages of the first search. The model chooses from them, so the caller does not get them all.
@@ -63,11 +63,9 @@ SEARCH: a short search for one thing that is still missing, in the language of t
 - Search for each document, place or item apart, and use the names that the passages gave you.
 - For something with a number or a code, write only what it is and that number, such as "invoice 4417".`;
 
+/** For the trial `origins`, when a passage shows where it comes from. Without that, nothing says which one is newer. */
 export const DISAGREEING_CHOICE_RULE =
   '- When two passages disagree about the same thing, choose both, so that the answer can say which one changed last.';
-
-/** Asks for the passages of each part of the question, and not of the question as a whole (#541). */
-export const PARTS_RULE = `- First find the parts of the question: each thing, person, period or condition that it asks about. Then choose for each part. No part stays without a passage when one deals with it.`;
 
 /** How much to add of what was found and not chosen: about 3,000 tokens. */
 export const CLOSEST_CHARACTERS = 12_000;
@@ -88,17 +86,6 @@ function closestOfTheRest(found: readonly ScoredChunk[], given: readonly ScoredC
     added.push(passage);
   }
   return added;
-}
-
-/** The passages of each document together and in its order. The first document stays the first. */
-function inTheOrderOfTheDocument(passages: readonly ScoredChunk[]): ScoredChunk[] {
-  const byDocument = new Map<string, ScoredChunk[]>();
-  for (const passage of passages) {
-    const known = byDocument.get(passage.document_id);
-    if (known === undefined) byDocument.set(passage.document_id, [passage]);
-    else known.push(passage);
-  }
-  return [...byDocument.values()].flatMap((ofOne) => ofOne.sort((a, b) => a.index - b.index));
 }
 
 /** The options of the first search of an answer. */
@@ -173,9 +160,7 @@ export async function gatherEvidence(
   const chosen = new Map<string, ScoredChunk>();
   const seen = new Map(first.map((passage) => [passage.id, passage]));
   const trials = deps.trials ?? new Set<EvidenceTrial>();
-  const rules = [...(trials.has('parts') ? [PARTS_RULE] : []), ...(trials.has('origins') ? [DISAGREEING_CHOICE_RULE] : [])];
-  const system = EVIDENCE_PROMPT.replace('\n- Choose each', () => ['', ...rules, '- Choose each'].join('\n'));
-  const layout = { showOrigins: trials.has('origins') };
+  const showOrigins = trials.has('origins');
   let candidates = first;
   let usage: Usage;
   const search = ({ text, all }: Search): Promise<ScoredChunk[]> => {
@@ -192,7 +177,10 @@ export async function gatherEvidence(
   let made = '';
   for (let round = 0; ; round += 1) {
     const shown = [...chosen.values(), ...candidates];
-    const { text, shortIdMap } = formatChunksForPrompt(shown, layout);
+    const { text, shortIdMap } = formatChunksForPrompt(shown, { showOrigins });
+    const system = showOrigins && shown.some(hasOrigin)
+      ? EVIDENCE_PROMPT.replace('\n- Choose each', () => `\n${DISAGREEING_CHOICE_RULE}\n- Choose each`)
+      : EVIDENCE_PROMPT;
     const reply = await deps.llmProvider.generate(
       [
         { role: 'system', content: system },
@@ -214,24 +202,22 @@ export async function gatherEvidence(
 
     made += searches.map(({ text, all }) => `${all ? 'ALL' : 'SEARCH'} already made: ${text}\n`).join('');
     const found = await Promise.all(searches.map(search));
-    const offered = new Map<string, ScoredChunk>();
+    candidates = [];
     for (const passage of found.flat()) {
-      if (trials.has('again') ? chosen.has(passage.id) : seen.has(passage.id)) continue;
-      if (!seen.has(passage.id)) seen.set(passage.id, passage);
-      offered.set(passage.id, passage);
+      if (seen.has(passage.id)) continue;
+      seen.set(passage.id, passage);
+      candidates.push(passage);
     }
-    candidates = [...offered.values()];
     if (candidates.length === 0) break;
   }
   const found = [...seen.values()];
   // The rest of a chosen document costs little, and often has the sentence next to the chosen one.
   const documents = new Set([...chosen.values()].map((passage) => passage.document_id));
   const evidence = found.filter((passage) => documents.has(passage.document_id));
-  const arranged = trials.has('ordered') ? inTheOrderOfTheDocument : (passages: ScoredChunk[]): ScoredChunk[] => passages;
   const withNeighbours = async (passages: ScoredChunk[], around: Iterable<ScoredChunk>): Promise<ScoredChunk[]> => {
     const read = await neighbourPassages(deps.pool, [...around].slice(0, READ_AROUND), opts);
     const known = new Set(passages.map((passage) => passage.id));
-    return arranged([...passages, ...read.filter((passage) => !known.has(passage.id))]);
+    return [...passages, ...read.filter((passage) => !known.has(passage.id))];
   };
   if (evidence.length === 0) return { attempts: [await withNeighbours(found, first)], usage };
   const rest = trials.has('closest') ? closestOfTheRest(found, evidence) : [];

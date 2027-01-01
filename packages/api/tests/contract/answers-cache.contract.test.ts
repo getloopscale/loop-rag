@@ -94,7 +94,7 @@ describe('POST /v1/answers — exact cache (M9 T4.2)', () => {
   it('does not serve the answer of before to a change that is being measured', async () => {
     const { pipeline, answer } = spyPipeline();
     const cache = createMemoryCache();
-    for (const trials of ['', 'closest', 'closest, again', 'again,closest']) {
+    for (const trials of ['', 'closest', 'closest, joined', 'joined,closest']) {
       vi.stubEnv('LOOPRAG_TRIALS', trials);
       const app = createApp({ collectionsRepository: collectionsRepo, pipeline, cache });
       await app.request('/v1/answers', ask({ question: 'q', collection_id: colId }));

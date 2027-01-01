@@ -20,7 +20,7 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { Message } from '../../llm-providers/types.js';
 import type { EvidenceTrial } from '../types.js';
 
-import { formatChunksForPrompt, type FormattedChunks, promptLayout } from './citations.js';
+import { formatChunksForPrompt, type FormattedChunks, hasOrigin, promptLayout } from './citations.js';
 import { EVIDENCE_PROMPT } from './evidence.js';
 import { STANDALONE_PROMPT } from './standalone-question.js';
 
@@ -54,23 +54,9 @@ Then write the answer in the language of the question.
 - When the rule itself is the answer, write it as the passage does, with the place it is for or the date it applies from, and stop there.
 - Put a calculation in one sentence. When you compare, name both sides, as in "A took longer than B", and do not call one the longest or the largest of all.`;
 
-/** For the trial `origins`, where a passage can have the date of its document. */
+/** For the trial `origins`, when a passage shows where it comes from. Without that, the prompt is the one of today. */
 export const DISAGREEING_RULE =
   '- When two passages disagree about the same thing, answer with the one that changed last, and say from which date it is. Without both dates, give the two and say that they disagree.';
-
-/** For the trial `partial`: the prompt has a refusal and an answer, and no way to say that a part is missing (#484). */
-export const PARTIAL_RULE =
-  '- When the passages answer one part of the question and not another, answer that part, and then say in one sentence which part the passages do not have. The refusal is only for a question of which they answer no part.';
-
-/** For the trial `results`: the answer listed the numbers of an average that the question asked for (#484). */
-export const RESULTS_RULE =
-  '- When the question asks for a total, an average, a difference or another result that the passages do not write, calculate it from their numbers and give the result.';
-
-const rulesOf = (trials: ReadonlySet<EvidenceTrial> | undefined): string[] => [
-  ...(trials?.has('partial') === true ? [PARTIAL_RULE] : []),
-  ...(trials?.has('results') === true ? [RESULTS_RULE] : []),
-  ...(trials?.has('origins') === true ? [DISAGREEING_RULE] : []),
-];
 
 /** Identifies the prompts, so that a cached answer is not served after one of them changes. */
 export const ANSWER_PROMPT_ID = createHash('sha256').update(STANDALONE_PROMPT + EVIDENCE_PROMPT + SYSTEM_PROMPT).digest('hex').slice(0, 12);
@@ -85,11 +71,12 @@ export function buildMessages(
   chunks: ScoredChunk[],
   trials?: ReadonlySet<EvidenceTrial>,
 ): BuildMessagesResult {
-  const formatted = formatChunksForPrompt(chunks, promptLayout(trials));
+  const layout = promptLayout(trials);
+  const formatted = formatChunksForPrompt(chunks, layout);
   const userContent = `Context:\n${formatted.text}\n\nQuestion: ${question}`;
   return {
     messages: [
-      { role: 'system', content: [SYSTEM_PROMPT, ...rulesOf(trials)].join('\n') },
+      { role: 'system', content: layout.showOrigins === true && chunks.some(hasOrigin) ? `${SYSTEM_PROMPT}\n${DISAGREEING_RULE}` : SYSTEM_PROMPT },
       { role: 'user', content: userContent },
     ],
     shortIdMap: formatted.shortIdMap,

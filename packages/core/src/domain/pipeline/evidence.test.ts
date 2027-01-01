@@ -6,8 +6,8 @@ import type { LlmProvider, Message } from '../llm-providers/types.js';
 import { answerStreamImpl } from './answer-stream.js';
 import { answerImpl } from './answer.js';
 import { JOINED_TOP_K } from './_internal/corrective-retrieve.js';
-import { CLOSEST_CHARACTERS, DISAGREEING_CHOICE_RULE, FIRST_TOP_K, MAX_CHOSEN, MAX_CHOSEN_PER_DOCUMENT, PARTS_RULE } from './_internal/evidence.js';
-import { DISAGREEING_RULE, PARTIAL_RULE, REFUSAL_ANSWER, RESULTS_RULE } from './_internal/prompt.js';
+import { CLOSEST_CHARACTERS, DISAGREEING_CHOICE_RULE, FIRST_TOP_K, MAX_CHOSEN, MAX_CHOSEN_PER_DOCUMENT } from './_internal/evidence.js';
+import { DISAGREEING_RULE, REFUSAL_ANSWER } from './_internal/prompt.js';
 import type { AnswerDelta, AnswerOptions, PipelineDeps } from './types.js';
 
 const passage = (id: string, text: string): ScoredChunk => ({
@@ -84,8 +84,6 @@ describe('the evidence of an answer', () => {
   });
 
   describe('with a change that is being measured', () => {
-    const [first, second, third] = [1, 2, 6].map((index) => ({ ...passage(`lark00${index}`, `Part ${index}.`), document_id: 'doc_lark', index }));
-
     it('joins the search by meaning with the one by words, and offers no more than its limit', async () => {
       const { deps, asked } = setUp('USE: wren001', 'Wren has 65. [wren001]');
       const searches: (string | undefined)[] = [];
@@ -100,16 +98,6 @@ describe('the evidence of an answer', () => {
       expect(searches).toEqual(['vector', 'keyword']);
       expect(asked[0]![1]!.content.match(/^\[/gmu)).toHaveLength(JOINED_TOP_K);
       expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([WREN.id]);
-    });
-
-    it.each([['partial', PARTIAL_RULE], ['results', RESULTS_RULE]] as const)('gives the rule of `%s` to who writes', async (trial, rule) => {
-      const now = setUp('USE: wren001', ANSWER);
-      await answerImpl(now.deps, QUESTION);
-      const { deps, asked } = setUp('USE: wren001', ANSWER);
-      await answerImpl({ ...deps, trials: new Set([trial]) }, QUESTION);
-
-      expect(asked[1]![0]!.content).toBe(`${now.asked[1]![0]!.content}\n${rule}`);
-      expect(asked[0], 'the choice does not change').toEqual(now.asked[0]);
     });
 
     it('shows the source, the author and the date of a passage, with the rule for two that disagree', async () => {
@@ -140,17 +128,13 @@ describe('the evidence of an answer', () => {
       expect(asked[1]![0]!.content).toContain(DISAGREEING_RULE);
     });
 
-    it('offers again a passage that a further search finds a second time', async () => {
-      const replies = ['USE: none\nSEARCH: room at Lark', 'USE: lark001', 'Lark has 39. [lark001]'];
-      const now = setUp(...replies);
+    it('asks the same as today when no passage shows where it comes from', async () => {
+      const replies = ['USE: lark001', 'Lark has 39. [lark001]'];
+      const [now, { deps, asked }] = [setUp(...replies), setUp(...replies)];
       await answerImpl(now.deps, QUESTION);
-      expect(now.asked, 'today the search finds nothing new, and the choice ends').toHaveLength(2);
+      await answerImpl({ ...deps, trials: new Set(['origins']) }, QUESTION);
 
-      const { deps, asked } = setUp(...replies);
-      const answer = await answerImpl({ ...deps, trials: new Set(['again']) }, QUESTION);
-      expect(asked).toHaveLength(3);
-      expect(asked[1]![1]!.content.split(LARK.text)).toHaveLength(2);
-      expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([LARK.id]);
+      expect(asked).toEqual(now.asked);
     });
 
     it('gives the closest passage of each document that was not chosen, up to a limit', async () => {
@@ -163,25 +147,6 @@ describe('the evidence of an answer', () => {
       const given = answer.retrieved_chunks!.map((chunk) => chunk.id);
       expect(given.slice(0, 4)).toEqual([LARK, ...others.slice(0, 3)].map((chunk) => chunk.id));
       expect(given).toHaveLength(1 + CLOSEST_CHARACTERS / 1_000);
-    });
-
-    it('asks for the passages of each part of the question', async () => {
-      const { deps, asked } = setUp('USE: lark001', ANSWER);
-      await answerImpl({ ...deps, trials: new Set(['parts']) }, QUESTION);
-      expect(asked[0]![0]!.content).toContain(PARTS_RULE);
-      expect(asked[0]![0]!.content.startsWith('You choose the evidence for a question.')).toBe(true);
-    });
-
-    it('gives the passages of a document in its order, and shows where text is missing', async () => {
-      const { deps, asked } = setUp('USE: lark006 wren001 lark001 lark002', 'Done. [lark002]');
-      deps.retriever.retrieve = () => Promise.resolve([third!, WREN, first!, second!]);
-
-      const answer = await answerImpl({ ...deps, trials: new Set(['ordered']) }, QUESTION);
-
-      expect(answer.retrieved_chunks?.map((chunk) => chunk.id)).toEqual([first!, second!, third!, WREN].map((chunk) => chunk.id));
-      const context = asked[1]![1]!.content;
-      expect(context).toMatch(/Part 1\.\n\n\[lark002\][^[]*Part 2\.\n\n\[\.\.\.\]\n\n\[lark006\][^[]*Part 6\.\n\n\[wren001\]/u);
-      expect(answer.citations?.map((citation) => citation.chunk_id)).toEqual([second!.id]);
     });
   });
 
