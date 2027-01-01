@@ -73,6 +73,10 @@ def model_of(name: str, tier: str = "flex", effort: str = "low"):
     return llm_factory(name, client=client, max_tokens=8000, service_tier=tier, reasoning_effort=effort)
 
 
+#: Now and then the judge reaches its limit of tokens before the verdict, and one missing verdict fails the run.
+TRIES = 3
+
+
 def the_judge():
     # With little thought it called claims unsupported that a passage states word for word.
     return model_of(JUDGE_MODEL, effort="medium")
@@ -208,12 +212,14 @@ async def judge_all(questions: dict[str, dict], records: list[dict], noise: int,
     async def limited(record: dict) -> dict:
         async with slots:
             with_noise = record["round"] == 1 and record["id"] in noisy
-            try:
-                if verdict := kept.get((record["id"], record["round"])):
-                    return await with_all_noise(llm, questions[record["id"]], record, verdict)
-                return await judge_one(llm, questions[record["id"]], record, with_noise)
-            except Exception as error:
-                return {"id": record["id"], "round": record["round"], "error": f"{type(error).__name__}: {error}"[:300]}
+            for _ in range(TRIES):
+                try:
+                    if verdict := kept.get((record["id"], record["round"])):
+                        return await with_all_noise(llm, questions[record["id"]], record, verdict)
+                    return await judge_one(llm, questions[record["id"]], record, with_noise)
+                except Exception as error:
+                    failure = f"{type(error).__name__}: {error}"[:300]
+            return {"id": record["id"], "round": record["round"], "error": failure}
 
     return await asyncio.gather(*map(limited, records))
 
