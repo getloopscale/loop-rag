@@ -1,5 +1,6 @@
 """LoopRag as docker-compose.yaml starts it, with the defaults of `POST /v1/answers`."""
 
+import json
 import os
 import time
 from pathlib import Path
@@ -21,10 +22,15 @@ class LoopRag:
         collection = call("POST", f"{self.url}/v1/collections", self.key, {"name": group})["id"]
         self.collections[group] = collection
         waiting, refused = {}, {}
+        # What a source knows about a file and its text does not say. Only the set of history.py has it.
+        known = files[0].parent.with_name("metadata.json") if files else None
+        metadata = json.loads(known.read_text()) if known and known.exists() else {}
         for file in files:
+            fields = {"collection_id": collection}
+            if file.name in metadata:
+                fields["metadata"] = json.dumps(metadata[file.name])
             try:
-                stored = call("POST", f"{self.url}/v1/documents", self.key, file=file,
-                              fields={"collection_id": collection})
+                stored = call("POST", f"{self.url}/v1/documents", self.key, file=file, fields=fields)
             except Refused as reason:
                 refused[file.name] = str(reason)
             else:

@@ -3,7 +3,7 @@
 #
 #   OPENAI_API_KEY=... benchmark/run.sh <system> <questions> <dollars> <output folder> [rounds] [per kind]
 #
-# <questions> is tuning, held_out, proof, enterprise, or a set of external.py: wixqa, vidore and their -pilot,
+# <questions> is tuning, held_out, proof, enterprise, history, or a set of external.py: wixqa, vidore and their -pilot,
 # or one of the parts of practice.py, to improve LoopRag with: their report has the stages of stages.py.
 # Needs Docker and uv. The system reaches the models only through the proxy, which holds the key
 # and stops at the given number of dollars. JUDGE=yes judges the answers with RAGAS, NOISE_QUESTIONS
@@ -65,6 +65,9 @@ elif [[ "$half" = practice* ]]; then
   cp "$output/set/questions.json" "$output/questions.json"
   if [ "$system" = looprag ]; then export STAGES=yes; fi
   if [ "$half" = practice-search ]; then set -- 0; JUDGE=no; fi
+elif [ "$half" = history ]; then
+  uv run --no-sync python -m looprag_benchmark.history "$output/set" | tee "$output/set.json"
+  cp "$output/set/questions.json" "$output/questions.json"
 else
   uv run --no-sync python -m looprag_benchmark.build "$half" "$output/set"
 fi
@@ -135,7 +138,7 @@ fi
   if [[ "$half" = wixqa* || "$half" = vidore* ]]; then
     cat "$output/set.json"
     if [ "${JUDGE:-}" = yes ]; then uv run --no-sync python -m looprag_benchmark.external report "$output/set" "$output"; fi
-  elif [[ "$half" = practice* ]]; then
+  elif [[ "$half" = practice* || "$half" = history ]]; then
     cat "$output/set.json"
     uv run --no-sync python -m looprag_benchmark.stages "$output/set" "$output"
   else

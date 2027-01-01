@@ -27,7 +27,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["looprag_benchmark/texts.py"]
+extend-exclude = ["looprag_benchmark/texts.py", "looprag_benchmark/history_texts.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
