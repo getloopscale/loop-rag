@@ -12,7 +12,7 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { GenerateOptions, LlmResponse } from '../../llm-providers/types.js';
 import { neighbourPassages } from '../../retrievers/neighbour-passages.js';
 import { DEFAULT_TOP_K, queryImpl } from '../query.js';
-import type { AnswerOptions, EvidenceTrial, PipelineDeps } from '../types.js';
+import type { AnswerOptions, PipelineDeps } from '../types.js';
 
 import { formatChunksForPrompt, hasOrigin } from './citations.js';
 
@@ -66,27 +66,6 @@ SEARCH: a short search for one thing that is still missing, in the language of t
 /** For the trial `origins`, when a passage shows where it comes from. Without that, nothing says which one is newer. */
 export const DISAGREEING_CHOICE_RULE =
   '- When two passages disagree about the same thing, choose both, so that the answer can say which one changed last.';
-
-/** How much to add of what was found and not chosen: about 3,000 tokens. */
-export const CLOSEST_CHARACTERS = 12_000;
-
-/**
- * The closest passage of each document that was found and not chosen. The document that an answer lacks is
- * most often among the first of them (#541), and a second passage of one document would take its place.
- */
-function closestOfTheRest(found: readonly ScoredChunk[], given: readonly ScoredChunk[]): ScoredChunk[] {
-  const documents = new Set(given.map((passage) => passage.document_id));
-  let left = CLOSEST_CHARACTERS;
-  const added: ScoredChunk[] = [];
-  for (const passage of found) {
-    if (documents.has(passage.document_id)) continue;
-    left -= passage.text.length;
-    if (left < 0) break;
-    documents.add(passage.document_id);
-    added.push(passage);
-  }
-  return added;
-}
 
 /** The options of the first search of an answer. */
 export function firstSearch(opts: AnswerOptions): AnswerOptions {
@@ -159,8 +138,7 @@ export async function gatherEvidence(
 ): Promise<Evidence> {
   const chosen = new Map<string, ScoredChunk>();
   const seen = new Map(first.map((passage) => [passage.id, passage]));
-  const trials = deps.trials ?? new Set<EvidenceTrial>();
-  const showOrigins = trials.has('origins');
+  const showOrigins = deps.trials?.has('origins') === true;
   let candidates = first;
   let usage: Usage;
   const search = ({ text, all }: Search): Promise<ScoredChunk[]> => {
@@ -220,8 +198,7 @@ export async function gatherEvidence(
     return [...passages, ...read.filter((passage) => !known.has(passage.id))];
   };
   if (evidence.length === 0) return { attempts: [await withNeighbours(found, first)], usage };
-  const rest = trials.has('closest') ? closestOfTheRest(found, evidence) : [];
-  const attempt = [...(await withNeighbours(evidence, chosen.values())), ...rest];
+  const attempt = await withNeighbours(evidence, chosen.values());
   if (evidence.length === found.length) return { attempts: [attempt], usage };
   return { attempts: [attempt, await withNeighbours(found, [...chosen.values(), ...first])], usage };
 }

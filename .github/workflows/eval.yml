@@ -102,7 +102,7 @@ on:
         type: string
         default: '0'
       benchmark_settings:
-        description: Settings of LoopRag to try, as in "LOOPRAG_TRIALS=closest LOOPRAG_ANSWER_MODEL=gpt-6.1-sol"
+        description: Settings of LoopRag to try, as in "LOOPRAG_TRIALS=origins LOOPRAG_ANSWER_MODEL=gpt-6.1-sol"
         type: string
       benchmark_answers_run:
         description: Judge the answers of this earlier run again, and do not ask the system
