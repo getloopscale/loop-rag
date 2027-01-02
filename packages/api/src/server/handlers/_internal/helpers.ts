@@ -16,6 +16,7 @@ import type { ZodType } from 'zod';
 import { isCancellable, type DocumentStatus } from '../../ingest/ingest-state-machine.js';
 import { enqueueIngestJob } from '../../ingest/resolve-ingest.js';
 import { getPrincipal } from '../../middleware/auth.js';
+import { mapPgError } from '../../persistence/pg-error-http.js';
 import { laneFor, queueNameOf, WAITING_FILE } from '../../queue/ingest-jobs.js';
 import { isInfraRetrieverError } from '../../shared/handler-errors.js';
 import type { DocumentsRepository } from '../../store/documents-store.js';
@@ -171,6 +172,8 @@ export function mapDomainErrorToResponse(
         { status: 503, headers: { 'Retry-After': '5' } },
       );
     }
+    const refused = mapPgError(err);
+    if (refused?.body.error === 'invalid_text') return c.json(refused.body, refused.status);
     return c.json({ error: 'retrieval_failed', detail: err.message }, 422);
   }
   if (err instanceof LlmProviderError) {

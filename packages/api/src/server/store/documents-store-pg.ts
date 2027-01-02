@@ -118,8 +118,16 @@ interface DocumentText {
   readonly loaded_chunks: string | null;
 }
 
+/** An escaped null character in JSON, and not the text `\\u0000`, whose backslash is the one that is escaped. */
+const NULL_IN_JSON = /(?<!\\)((?:\\\\)*)\\u0000/g;
+
+/** PostgreSQL keeps no null character. A space in its place leaves `page_starts` and the other places as they are. */
 function textOf({ raw_content: content, loaded_chunks: chunks }: Readonly<Record<string, unknown>>): DocumentText | null {
-  return typeof content === 'string' ? { content, loaded_chunks: typeof chunks === 'string' ? chunks : null } : null;
+  if (typeof content !== 'string') return null;
+  return {
+    content: content.replaceAll('\0', ' '),
+    loaded_chunks: typeof chunks === 'string' ? chunks.replace(NULL_IN_JSON, '$1 ') : null,
+  };
 }
 
 /** The text of the version the document is at, and never of an earlier one. */
