@@ -1,4 +1,5 @@
 from collections import Counter
+from itertools import combinations
 
 import pytest
 
@@ -7,16 +8,17 @@ from looprag_benchmark.score import states_the_fact
 from looprag_benchmark.stages import choice_in
 from looprag_benchmark.world import LANGUAGES
 
-SETS = {f"{draw}/{language}": build(language, draw) for draw in ("history", "history-check") for language in LANGUAGES}
+DRAWS = ("history", "history-check", "history-last")
+SETS = {f"{draw}/{language}": build(language, draw) for draw in DRAWS for language in LANGUAGES}
 EACH = pytest.mark.parametrize("files, metadata, questions", SETS.values(), ids=SETS)
 
 
 def test_another_draw_has_other_facts():
     for language in LANGUAGES:
-        first, second = ({one["text"]: one["answer"] for one in build(language, draw)[2]}
-                         for draw in ("history", "history-check"))
-        same = [text for text in first.keys() & second.keys() if first[text] == second[text]]
-        assert len(same) < len(first) / 10
+        answers = [{one["text"]: one["answer"] for one in build(language, draw)[2]} for draw in DRAWS]
+        for first, second in combinations(answers, 2):
+            same = [text for text in first.keys() & second.keys() if first[text] == second[text]]
+            assert len(same) < len(first) / 10
 
 
 @EACH

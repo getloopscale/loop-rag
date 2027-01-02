@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A picture where the reader sees only one or two letters or digits, such as the wheel of a bicycle read as an `O`, no longer gives a passage. Two characters are still enough in Chinese, Japanese and Korean. (#563)
+- A document whose text has a null character (U+0000) is saved, with a space in its place. The upload ended in `500` and the document was lost. In a name, in `metadata`, in `external_id`, in a query or in a filter, the answer is now `422`, `invalid_text`. (#589)
 
 ## [0.0.0-rc.113] - 2026-12-31
 

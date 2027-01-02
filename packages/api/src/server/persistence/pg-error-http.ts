@@ -38,6 +38,9 @@ export function mapPgError(err: unknown): PgErrorHttp | null {
       return { status: 409, body: { error: 'conflict', detail: 'unique constraint violation' } };
     case '23503': // foreign_key_violation
       return { status: 422, body: { error: 'foreign_key_violation', detail: 'a referenced row does not exist' } };
+    case '22021': // character_not_in_repertoire
+    case '22P05': // untranslatable_character, in a jsonb value
+      return { status: 422, body: { error: 'invalid_text', detail: 'a field has a null character (U+0000), which cannot be stored' } };
     case '40001': // serialization_failure
     case '40P01': // deadlock_detected
       return TRY_AGAIN;

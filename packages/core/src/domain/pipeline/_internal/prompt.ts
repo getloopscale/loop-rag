@@ -56,7 +56,7 @@ Then write the answer in the language of the question.
 
 /** For the trial `origins`, when a passage shows where it comes from. Without that, the prompt is the one of today. */
 export const DISAGREEING_RULE =
-  '- When two passages disagree about the same thing, answer with the one that changed last, or with the one before it when the question asks how it was earlier. Say on which date its document last changed. That is not the date from which a rule applies, so never write that it applies since then. Without both dates, give the two and say that they disagree.';
+  '- When two passages disagree about the same thing, answer with the one that changed last, or with the one before it when the question asks how it was earlier. Say which document that is by its date, as in "According to the document of <date>, ...". That is not the date from which a rule applies, so never write that it applies since then. Without both dates, give the two and say that they disagree.';
 
 /** Identifies the prompts, so that a cached answer is not served after one of them changes. */
 export const ANSWER_PROMPT_ID = createHash('sha256').update(STANDALONE_PROMPT + EVIDENCE_PROMPT + SYSTEM_PROMPT).digest('hex').slice(0, 12);

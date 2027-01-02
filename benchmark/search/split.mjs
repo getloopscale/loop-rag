@@ -17,6 +17,7 @@ for (const name of readdirSync(folder).sort()) {
   const loader = name.endsWith('.pdf') ? loaders.pdf : loaders.text;
   const parsed = await parseStage({ loader }, { source: readFileSync(join(folder, name)), sourceUri: name });
   const { fragments } = await chunkStage({ chunker }, parsed, name);
-  const passages = fragments.map(({ text, meta }) => ({ text, section: sectionOf(meta.headingPath) ?? null }));
+  // The product keeps a space in the place of a null character, which PostgreSQL does not take.
+  const passages = fragments.map(({ text, meta }) => ({ text: text.replaceAll('\0', ' '), section: sectionOf(meta.headingPath) ?? null }));
   if (!process.stdout.write(`${JSON.stringify({ name, passages })}\n`)) await new Promise((done) => process.stdout.once('drain', done));
 }
