@@ -84,7 +84,7 @@ on:
       benchmark_half:
         description: Half of the hard questions (held_out and proof are for final results only), or a set that others wrote. practice is to improve with
         type: choice
-        options: [tuning, held_out, proof, enterprise, history, history-check, wixqa-pilot, vidore-pilot, wixqa, vidore, practice-pilot, practice, practice-check, practice-search, practice-new, practice-sealed]
+        options: [tuning, held_out, proof, enterprise, history, history-check, wixqa-pilot, vidore-pilot, wixqa, vidore, practice-pilot, practice, practice-check, practice-search, practice-new, practice-sealed, many-documents]
         default: tuning
       benchmark_dollars:
         description: The run stops calling the models at this cost
@@ -102,7 +102,7 @@ on:
         type: string
         default: '0'
       benchmark_settings:
-        description: Settings of LoopRag to try, as in "LOOPRAG_TRIALS=closest LOOPRAG_ANSWER_MODEL=gpt-6.1-sol"
+        description: Settings of LoopRag to try, as in "LOOPRAG_TRIALS=origins LOOPRAG_ANSWER_MODEL=gpt-6.1-sol"
         type: string
       benchmark_answers_run:
         description: Judge the answers of this earlier run again, and do not ask the system
@@ -184,9 +184,64 @@ jobs:
           name: ocr-${{ inputs.ocr_half }}
           path: ${{ runner.temp }}/ocr
 
+  search:
+    name: search by words with 50,000 documents
+    if: ${{ inputs.benchmark && inputs.benchmark_half == 'many-documents' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg19-trixie@sha256:ace863afa68a13560603dc7366fad0adb4f5ddd0a21c8f06418195f32e03fa08
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+          --shm-size 1g
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # The last merge before the search by names and by rare words (#545).
+          ref: 36794320929f34574c2bfbc0a42e4716978c7eff
+          path: before
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        with:
+          version: 10.34.4
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+        working-directory: before
+      - name: Measure
+        env:
+          DATABASE: postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}
+        run: |
+          pipx install uv==0.12.17
+          benchmark/search/run.sh before "$RUNNER_TEMP/search"
+          cat "$RUNNER_TEMP/search/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the ranks of each question
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: search-50000
+          path: ${{ runner.temp }}/search
+
   benchmark:
     name: benchmark, ${{ inputs.benchmark_system }} on the ${{ inputs.benchmark_half }} half
-    if: ${{ inputs.benchmark }}
+    if: ${{ inputs.benchmark && inputs.benchmark_half != 'many-documents' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -15,7 +15,7 @@
 # `enterprise` is EnterpriseRAG-Bench (enterprise.py): DOCUMENTS is how many of its documents to index,
 # 0 for all, and its own script judges, with JUDGE_MODEL and, with CORRECTION=yes, its own correction
 # of the reference documents. The leaderboard has scores of all the documents, with gpt-5.4 and CORRECTION.
-# SETTINGS changes LoopRag for this run, as in "LOOPRAG_TRIALS=closest LOOPRAG_ANSWER_MODEL=gpt-6.1-sol".
+# SETTINGS changes LoopRag for this run, as in "LOOPRAG_TRIALS=origins LOOPRAG_ANSWER_MODEL=gpt-6.1-sol".
 set -euo pipefail
 cd "$(dirname "$0")"
 system=$1 half=$2 dollars=$3 output=$4

@@ -94,15 +94,15 @@ describe('POST /v1/answers — exact cache (M9 T4.2)', () => {
   it('does not serve the answer of before to a change that is being measured', async () => {
     const { pipeline, answer } = spyPipeline();
     const cache = createMemoryCache();
-    for (const trials of ['', 'closest', 'closest, joined', 'joined,closest']) {
+    for (const trials of ['', 'origins', ' origins,']) {
       vi.stubEnv('LOOPRAG_TRIALS', trials);
       const app = createApp({ collectionsRepository: collectionsRepo, pipeline, cache });
       await app.request('/v1/answers', ask({ question: 'q', collection_id: colId }));
     }
-    expect(answer, 'the last two are the same changes').toHaveBeenCalledTimes(3);
+    expect(answer, 'the last two are the same change').toHaveBeenCalledTimes(2);
 
-    vi.stubEnv('LOOPRAG_TRIALS', 'closets');
-    expect(() => createApp({ collectionsRepository: collectionsRepo, pipeline, cache })).toThrow(/LOOPRAG_TRIALS.*closets/u);
+    vi.stubEnv('LOOPRAG_TRIALS', 'origin');
+    expect(() => createApp({ collectionsRepository: collectionsRepo, pipeline, cache })).toThrow(/LOOPRAG_TRIALS.*origin\./u);
   });
 
   it('a no-op cache disables caching (pipeline runs every time)', async () => {

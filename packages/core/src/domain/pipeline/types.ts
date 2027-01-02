@@ -27,7 +27,7 @@ import type { Reranker } from '../rerankers/types.js';
 import type { Retriever } from '../retrievers/types.js';
 import type { WebSearch } from '../web-search/types.js';
 
-export const EVIDENCE_TRIALS = ['closest', 'origins', 'joined'] as const;
+export const EVIDENCE_TRIALS = ['origins'] as const;
 export type EvidenceTrial = (typeof EVIDENCE_TRIALS)[number];
 
 /** Dependencies injected by the consumer. Pool + 4 R1.x impls + LlmProvider.
